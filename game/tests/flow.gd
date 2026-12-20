@@ -1,0 +1,187 @@
+extends SceneTree
+## Exercise screen transitions without touching the player's running session.
+var errors := 0
+
+func _initialize() -> void:
+    run.call_deferred()
+
+func expect(ok: bool, description: String) -> void:
+    if not ok:
+        errors += 1
+        push_error(description)
+
+func right_button(control: Control, pos: Vector2, pressed: bool) -> void:
+    mouse_button(control, pos, pressed, MOUSE_BUTTON_RIGHT)
+
+func mouse_button(control: Control, pos: Vector2, pressed: bool, button := MOUSE_BUTTON_LEFT) -> void:
+    var event := InputEventMouseButton.new()
+    event.position = pos
+    event.button_index = button
+    event.pressed = pressed
+    control._gui_input(event)
+
+func right_motion(control: Control, pos: Vector2) -> void:
+    var event := InputEventMouseMotion.new()
+    event.position = pos
+    event.button_mask = MOUSE_BUTTON_MASK_RIGHT
+    control._gui_input(event)
+
+func check_right_gestures(ui) -> void:
+    var a := Vector2i(17, 0)
+    var b := Vector2i(23, 0)
+    expect(ui._submit({"op":"dig","a":a,"b":b}), "queue test excavation")
+    var orders: Array = ui.state.orders.duplicate(true)
+    expect(orders.size() == 7, "seven excavation orders")
+    if orders.size() != 7:
+        return
+    ui._action("next")
+    var top: Dictionary = orders.pop_back()
+    orders.push_front(top)
+    ui._action("top:%d" % top.id)
+    expect(ui.state.orders == orders, "prioritize preserves order data and relative order of other jobs")
+    expect(ui.page == 0 and ui.selected_order == top.id and ui.state.forecast.assigned[top.id] == top.work,
+        "prioritize locates the job and updates forecast")
+    expect(not ui.session.preview({"op":"prioritize","id":top.id,"revision":ui.state.revision}).ok,
+        "already first")
+    ui._tool("dig")
+    right_button(ui.board, Vector2(560, 16), true)
+    right_motion(ui.board, Vector2(800, 16))
+    right_button(ui.board, Vector2(800, 16), false)
+    expect(ui.tool == "select" and ui.state.orders.size() == 7, "right tool cancel does not begin a sweep")
+    right_button(ui.board, Vector2(560, 16), true)
+    right_motion(ui.board, Vector2(800, 16))
+    right_button(ui.board, Vector2(800, 16), false)
+    expect(ui.state.orders.is_empty() and ui.state.gold == 90, "right sweep cancels skipped-over excavation orders")
+
+    for x in [9, 13]:
+        expect(ui._submit({"op":"build","type":"MINE","anchor":Vector2i(x, 7),
+            "shape":"SQUARE","rotation":0,"mirror":false}), "queue a paid building")
+    expect(ui.state.orders.size() == 2 and ui.state.gold < 90, "paid orders reserved")
+    right_button(ui.board, Vector2(272, 240), true)
+    right_motion(ui.board, Vector2(464, 240))
+    right_motion(ui.board, Vector2(272, 240))
+    right_button(ui.board, Vector2(272, 240), false)
+    expect(ui.state.orders.is_empty() and ui.state.gold == 90 and ui.state.ledger.size() == 4,
+        "crossing multi-cell projects twice refunds each exactly once")
+
+    ui._action("army")
+    await process_frame
+    var army: Control = ui.overlay
+    var first_pool := Vector2(570, 195)
+    var last_pool := first_pool + Vector2(3 * 53, 0)
+    right_button(army, first_pool, true)
+    right_motion(army, last_pool)
+    expect(ui.state.squads.is_empty(), "swept recruits stay in their visible slots until release")
+    right_button(army, last_pool, false)
+    expect(ui.state.squads == [[1,2,3,4]], "right sweep quickly assigns each crossed unit in order")
+    await process_frame
+    var first_team := Vector2(570, 450)
+    right_button(army, first_team, true)
+    right_motion(army, first_team + Vector2(3 * 53, 0))
+    right_motion(army, first_team)
+    right_button(army, first_team, false)
+    expect(ui.state.squads == [[]], "right sweep removes crossed squad members once each")
+    ui._return_to_game()
+
+func check_formation_widths(ui) -> void:
+    for month in range(1, 11):
+        if month == 1:
+            for pair in [["MINE", 9], ["RECRUIT", 13]]:
+                expect(ui._submit({"op":"build","type":pair[0],"shape":"SQUARE",
+                    "anchor":Vector2i(pair[1], 7),"rotation":0,"mirror":false}), "build formation fixture")
+        if month == 3:
+            expect(ui._submit({"op":"build","type":"DEN","shape":"SQUARE",
+                "anchor":Vector2i(9, 11),"rotation":0,"mirror":false}), "expand formation fixture")
+        if month in [4, 8]:
+            expect(ui._submit({"op":"recruit","type":"TROLL" if month == 4 else "ORC","count":1}),
+                "recruit wide unit")
+        expect(ui._submit({"op":"end"}), "advance fixture month")
+    expect(ui.state.units.size() == 6, "both wide unit types available")
+    if ui.state.units.size() != 6:
+        return
+    ui._action("army")
+    var army: Control = ui.overlay
+    army.command.emit({"op":"formation","squads":[[1,5,6]]})
+    await process_frame
+    var single: Rect2 = army.areas["slot:0:0:1"]
+    var troll: Rect2 = army.areas["slot:0:1:5"]
+    var orc: Rect2 = army.areas["slot:0:2:6"]
+    var empty: Rect2 = army.areas["slot:0:3:-1"]
+    expect(troll.size.x == single.size.x * 4 and orc.size.x == single.size.x * 2,
+        "wide units use four and two command cells")
+    expect(single.end.x == troll.position.x and troll.end.x == orc.position.x and orc.end.x == empty.position.x,
+        "wide units and remaining capacity pack without overlaps")
+    expect(army.areas["slot:0:11:-1"].end.x == single.position.x + 16 * single.size.x,
+        "team row ends at its command cap")
+
+    mouse_button(army, single.get_center(), true)
+    var destination := Vector2(troll.end.x - 8, troll.get_center().y)
+    var motion := InputEventMouseMotion.new()
+    motion.position = destination
+    motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+    army._gui_input(motion)
+    mouse_button(army, destination, false)
+    expect(ui.state.squads == [[5,1,6]], "right half of the four-cell card inserts after the troll")
+    await process_frame
+    right_button(army, Vector2(troll.position.x + 25, troll.get_center().y), true)
+    right_motion(army, destination - Vector2(single.size.x, 0))
+    right_button(army, destination - Vector2(single.size.x, 0), false)
+    expect(ui.state.squads == [[1,6]], "crossing multiple cells of one unit removes it once")
+    ui._return_to_game()
+
+func run() -> void:
+    var ui = load("res://main.tscn").instantiate()
+    root.add_child(ui)
+    await process_frame
+    await check_right_gestures(ui)
+    ui._reset()
+    await check_formation_widths(ui)
+    ui._reset()
+    await process_frame
+    for attempt in 2:
+        expect(ui.state.month == 1 and ui.state.gold == 90, "fresh start")
+        ui._action("army")
+        expect(ui.overlay != null, "open roster")
+        await process_frame
+        right_button(ui.overlay, Vector2(570, 195), true)
+        right_button(ui.overlay, Vector2(570, 195), false)
+        expect(ui.state.squads == [[1]], "quick join creates team")
+        ui.overlay._activate("new")
+        await process_frame
+        right_button(ui.overlay, Vector2(570, 195), true)
+        right_button(ui.overlay, Vector2(570, 195), false)
+        expect(ui.state.squads == [[1],[2]], "quick join newest team")
+        ui.overlay.command.emit({"op":"formation","squads":[]})
+        ui.overlay.closed.emit()
+        ui._action("end")
+        expect(ui.modal == "reminder" and ui.state.month == 1, "idle work warning")
+        ui._action("close")
+        ui._action("end")
+        ui._action("silence")
+        for i in 8:
+            ui._action("end")
+        expect(ui.modal == "intel" and ui.state.month == 10, "warning")
+        ui._action("close")
+        for i in 3:
+            ui._action("end")
+        expect(ui.modal == "prepare" and ui.state.phase == "prepare", "preparation")
+        ui._action("army")
+        if attempt:
+            ui.overlay.command.emit({"op":"formation","squads":[[1,2],[3,4]]})
+        ui.overlay.closed.emit()
+        expect(ui.modal == "prepare", "return to preparation")
+        ui._action("fight")
+        await process_frame
+        expect(ui.state.phase == "report", "fight locked")
+        expect(ui.state.result.encounters.size() == 2*attempt, "encounter count")
+        var after: Dictionary = ui.state.duplicate(true)
+        if ui.overlay: ui.overlay.finished.emit()
+        await process_frame
+        ui._action("replay")
+        await process_frame
+        if ui.overlay: ui.overlay.finished.emit()
+        expect(ui.state == after, "replay did not mutate session")
+        ui._action("yes")
+        await process_frame
+    print("Screen flow errors: ", errors)
+    quit(1 if errors else 0)

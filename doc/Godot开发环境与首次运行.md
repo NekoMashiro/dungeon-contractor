@@ -1,0 +1,29 @@
+# 地城承包商 · Godot 首次运行
+
+在 Windows 文件资源管理器中打开 `D:\DungeonContractor`。下面两个入口都可以直接双击。
+
+| 入口 | 用途 |
+| --- | --- |
+| [Open-Editor.cmd](../Open-Editor.cmd) | 用 Godot 4.8 标准版打开工程。首次导入请等进度结束 |
+| [Preview-Web.cmd](../Preview-Web.cmd) | 从磁盘重新导出 Web 版，启动仅限本机的服务并打开默认浏览器 |
+
+## 第一次打开编辑器
+
+1. 双击 Open-Editor.cmd。若没有自动打开场景，在左下角文件系统双击 `main.tscn`。
+2. 按 F5 运行项目。在左侧选择金矿，点击核心左上方的空地。右侧出现新工程，表示下单成功。按 F8 停止。
+3. 主界面在运行时绘制，编辑器的 2D 视口可能为空。双击 `main.gd` 查看操作流程，面板与地图分别在 `ui/hud.gd` 和 `ui/board.gd`。Ctrl+Z 撤销，Ctrl+S 保存。
+4. 如需切换编辑器语言，在 Editor → Editor Settings 中搜索 Language，选择简体中文并按提示重启。
+
+## 浏览器预览
+
+保存修改后双击 Preview-Web.cmd。保持终端窗口打开。若浏览器未自动打开，复制终端中 Preview 后的本机地址。每次启动端口可能变化。按 Ctrl+C 停止，改动后重新启动预览。直接双击导出的 HTML 可能无法加载 Wasm。
+
+当前为 [v0.0.1 三年试玩](地城承包商_v0.0.1_开发与验收.md)。预览脚本会自动转表。如果只用编辑器，改过数值表后先在仓库根目录运行 `python -X utf8 tools/export_rules.py`，再重新运行游戏。刷新页面会重开，不保留进度。
+
+## 本机配置
+
+- 编辑器位于 `%LOCALAPPDATA%\Programs\Godot\4.8\Godot_v4.8-stable_win64.exe`。启动脚本使用此路径，无需修改 PATH 或安装 .NET。
+- 工程入口为 [game/project.godot](../game/project.godot)，使用 Compatibility 渲染。若手动打开项目管理器，请选导入并指向此文件。
+- Web 预设使用单线程，未启用扩展。所需调试和发布模板位于 `%APPDATA%\Godot\export_templates\4.8.stable\`。完整平台模板包未安装，若需其他平台，再使用编辑器的导出模板管理器安装同版完整包。
+- 预览脚本使用本机 Python 3.11 标准库。生成的 `build/web/` 和 `game/.godot/` 已加入 Git 忽略规则。
+- 若换机器，按 [Godot 官方版本页](https://godotengine.org/download/archive/4.8-stable/) 安装同版标准编辑器与导出模板，并确保脚本中的安装路径和 Python 命令可用。

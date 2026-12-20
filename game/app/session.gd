@@ -1,0 +1,327 @@
+extends RefCounted
+
+const Grid = preload("res://domain/world/grid.gd")
+const Month = preload("res://domain/economy/month.gd")
+const Army = preload("res://domain/army/army.gd")
+const Combat = preload("res://domain/combat/battle.gd")
+
+var _rules: Dictionary
+var _bounds: Rect2i
+var _next_id := 1
+var _state := {
+	"history": [], "ending": "",
+	"revision": 0, "year": 1, "month": 1, "gold": 0, "reserved": 0,
+	"phase": "manage", "units": [], "squads": [], "recruits": [], "result": {},
+	"roster": {}, "dug": {}, "buildings": [], "orders": [], "ledger": [], "last": {}
+}
+
+
+func _init(rules: Dictionary) -> void:
+	_rules = rules.duplicate(true)
+	var g: Dictionary = rules.globals
+	_bounds = Rect2i(0, 0, int(g.MAP_W), int(g.MAP_H))
+	_state.gold = int(g.START_GOLD)
+	for type in rules.initial:
+		if rules.monsters.has(type):
+			for i in int(rules.initial[type]):
+				Army.add_unit(_state, type)
+	for y in int(g.START_DUG_H):
+		for x in int(g.START_DUG_W):
+			_state.dug[Vector2i(int(g.START_DUG_X) + x, int(g.START_DUG_Y) + y)] = true
+	var core := Vector2i(int(g.CORE_X), int(g.CORE_Y))
+	var shape: String = rules.buildings.CORE.shapes[0]
+	var cells := Grid.footprint(rules.shapes[shape], core, 0, false)
+	_state.buildings.append(_item("CORE", cells, shape, 0, false))
+
+
+func view() -> Dictionary:
+	var result := _state.duplicate(true)
+	var forecast := Month.resolve(_state, _rules)
+	result.forecast = forecast
+	result.eta = _completion_times(forecast)
+	for key in ["population", "capacity", "labor", "recruit"]:
+		result[key] = forecast[key]
+	return result
+
+
+# Simulate both queues privately. Recruits can restart a stalled construction queue.
+func _completion_times(first: Dictionary) -> Dictionary:
+	var eta := {}
+	if _state.orders.is_empty() or _state.phase != "manage":
+		return eta
+	var sim := {"orders": _state.orders.duplicate(true), "buildings": _state.buildings.duplicate(),
+		"roster": _state.roster.duplicate(), "year": _state.year, "month": _state.month,
+		"gold": _state.gold, "units": _state.units.duplicate(), "reserved": _state.reserved,
+		"recruits": _state.recruits.duplicate(true)}
+	var report := first
+	var horizon := mini(3, int(_rules.globals.MONTHS_YEAR) - _state.month + 1)
+	for turns in range(1, horizon + 1):
+		if turns > 1:
+			report = Month.resolve(sim, _rules)
+		if report.spent == 0 and (sim.recruits.is_empty() or report.recruit == 0):
+			break
+		for id in report.completed:
+			eta[id] = turns
+		if turns == horizon or report.completed.size() == sim.orders.size():
+			break
+		_advance_orders(sim, report)
+		Army.advance(sim, report, _rules)
+	return eta
+
+
+func _item(type: String, cells: Array, shape: String, rotation: int, mirror: bool) -> Dictionary:
+	var cost := int(_rules.globals.DIG_GOLD)
+	var work := int(_rules.globals.DIG_WORK)
+	if type != "DIG":
+		cost = int(_rules.buildings[type].cost)
+		work = int(_rules.buildings[type].work)
+	var id := _next_id
+	_next_id += 1
+	return {
+		"id": id, "type": type, "shape": shape, "rotation": rotation, "mirror": mirror,
+		"cells": cells.duplicate(), "cost": cost, "work": work, "progress": 0
+	}
+
+
+func _index(items: Array, id: int) -> int:
+	for i in items.size():
+		if items[i].id == id:
+			return i
+	return -1
+
+
+func _occupied(except_id := -1) -> Dictionary:
+	var occupied := {}
+	for item in _state.buildings + _state.orders:
+		if item.id != except_id:
+			for cell in item.cells:
+				occupied[cell] = true
+	return occupied
+
+
+func _result(reason := "", cells: Array = []) -> Dictionary:
+	return {"ok": reason.is_empty(), "reason": reason, "cells": cells}
+
+
+func preview(cmd: Dictionary) -> Dictionary:
+	if cmd.get("revision") != _state.revision:
+		return _result("计划已更新，请重新操作")
+	if _state.phase == "report":
+		if cmd.get("op") == "next_year" and _state.ending == "continue":
+			return _result()
+		return _result("本局已结束")
+	if _state.phase == "prepare" and cmd.get("op") not in ["formation", "fight"]:
+		return _result("战前只能调整编队")
+	var id: int = cmd.id if cmd.get("id") is int else -1
+	match cmd.get("op"):
+		"dig":
+			if not cmd.get("a") is Vector2i or not cmd.get("b") is Vector2i:
+				return _result("缺少挖掘坐标")
+			if not _bounds.has_point(cmd.a) or not _bounds.has_point(cmd.b):
+				return _result("请在地图内挖掘")
+			var cells := Grid.dig_cells(cmd.a, cmd.b, _state.dug, _occupied())
+			if cells.is_empty():
+				return _result("此处已挖掘或已排队")
+			return _result("", cells)
+		"build", "move":
+			return _placement(cmd, id)
+		"recruit":
+			return _recruitment(cmd)
+		"formation":
+			return _result(Army.validate_formation(cmd.get("squads"), _state.units, _rules))
+		"fight":
+			if _state.phase != "prepare":
+				return _result("尚未进入战前确认")
+		"cancel", "reorder", "prioritize", "cancel_recruit", "reorder_recruit":
+			var queue: Array = _state.recruits if cmd.op.ends_with("_recruit") else _state.orders
+			var index := _index(queue, id)
+			if index < 0:
+				return _result("订单不存在")
+			if cmd.op == "prioritize" and index == 0:
+				return _result("已在队列首位")
+			if cmd.op.begins_with("reorder"):
+				if not cmd.get("delta") is int or cmd.delta not in [-1, 1]:
+					return _result("请选择上移或下移")
+				if index + cmd.delta < 0 or index + cmd.delta >= queue.size():
+					return _result("已经到达队列边界")
+		"demolish":
+			var index := _index(_state.buildings, id)
+			if index < 0:
+				return _result("建筑不存在")
+			var type: String = _state.buildings[index].type
+			if type == "CORE":
+				return _result("核心不可拆除")
+			var now := Month.resolve(_state, _rules)
+			if now.capacity - int(_rules.buildings[type].capacity) < now.population + _state.reserved:
+				return _result("拆除后人口容量不足")
+		"end":
+			pass
+		_:
+			return _result("未知操作")
+	return _result()
+
+
+func _recruitment(cmd: Dictionary) -> Dictionary:
+	if not cmd.get("type") is String or not _rules.monsters.has(cmd.type):
+		return _result("怪物类型无效")
+	if not cmd.get("count") is int or cmd.count <= 0:
+		return _result("招募数量应为正整数")
+	var stats: Dictionary = _rules.monsters[cmd.type]
+	var now := Month.resolve(_state, _rules)
+	var free: int = now.capacity - now.population - _state.reserved
+	if cmd.count > free or cmd.count * int(stats.population) > free:
+		return _result("人口容量不足，请先扩建巢穴")
+	if cmd.count * int(stats.cost) > maxi(0, _state.gold):
+		return _result("可用金币不足")
+	return _result()
+
+
+func _placement(cmd: Dictionary, id: int) -> Dictionary:
+	if not cmd.get("type") is String or not cmd.get("shape") is String:
+		return _result("缺少建筑类型或形状")
+	var type: String = cmd.type
+	if type == "CORE" or not _rules.buildings.has(type):
+		return _result("该建筑不可放置")
+	var definition: Dictionary = _rules.buildings[type]
+	var shape: String = cmd.shape
+	if not definition.shapes.has(shape) or not cmd.get("anchor") is Vector2i:
+		return _result("建筑形状或位置无效")
+	if not cmd.get("rotation") is int or cmd.rotation < 0 or cmd.rotation > 3 or not cmd.get("mirror") is bool:
+		return _result("建筑朝向无效")
+	var cells := Grid.footprint(_rules.shapes[shape], cmd.anchor, cmd.rotation, cmd.mirror)
+	if cmd.op == "move":
+		var index := _index(_state.buildings, id)
+		if index < 0:
+			return _result("建筑不存在", cells)
+		var source: Dictionary = _state.buildings[index]
+		if source.type != type or source.shape != shape:
+			return _result("搬迁时不可更换建筑种类或形状", cells)
+	var occupied := _occupied(id if cmd.op == "move" else -1)
+	for cell in cells:
+		if not _bounds.has_point(cell):
+			return _result("建筑超出边界", cells)
+		if not _state.dug.has(cell):
+			return _result("请先挖掘地块", cells)
+		if occupied.has(cell):
+			return _result("地块已占用或预留", cells)
+	if cmd.op == "build" and int(definition.cost) > maxi(0, _state.gold):
+		return _result("可用金币不足", cells)
+	return _result("", cells)
+
+
+func dispatch(cmd: Dictionary) -> Dictionary:
+	var result := preview(cmd)
+	if not result.ok:
+		return result
+	match cmd.op:
+		"dig":
+			for cell in result.cells:
+				_state.orders.append(_item("DIG", [cell], "", 0, false))
+		"build":
+			var order := _item(cmd.type, result.cells, cmd.shape, cmd.rotation, cmd.mirror)
+			_state.orders.append(order)
+			_record("build", -order.cost, order.id)
+		"move":
+			var building: Dictionary = _state.buildings[_index(_state.buildings, cmd.id)]
+			building.cells = result.cells.duplicate()
+			building.rotation = cmd.rotation
+			building.mirror = cmd.mirror
+		"cancel":
+			var order: Dictionary = _state.orders.pop_at(_index(_state.orders, cmd.id))
+			if order.type != "DIG":
+				_record("cancel", order.cost, order.id)
+		"demolish":
+			var building: Dictionary = _state.buildings.pop_at(_index(_state.buildings, cmd.id))
+			var refund := floori(building.cost * int(_rules.globals.REFUND_PCT) / 100.0)
+			_record("demolish", refund, building.id)
+		"recruit":
+			var stats: Dictionary = _rules.monsters[cmd.type]
+			for i in cmd.count:
+				var order := {"id": _next_id, "type": cmd.type, "progress": 0,
+					"work": int(stats.recruit), "cost": int(stats.cost)}
+				_next_id += 1
+				_state.reserved += int(stats.population)
+				_state.recruits.append(order)
+				_record("recruit", -order.cost, order.id)
+		"cancel_recruit":
+			var order: Dictionary = _state.recruits.pop_at(_index(_state.recruits, cmd.id))
+			_state.reserved -= int(_rules.monsters[order.type].population)
+			_record("cancel_recruit", order.cost, order.id)
+		"reorder", "reorder_recruit", "prioritize":
+			var queue: Array = _state.recruits if cmd.op == "reorder_recruit" else _state.orders
+			var index := _index(queue, cmd.id)
+			var order: Dictionary = queue.pop_at(index)
+			var destination := 0 if cmd.op == "prioritize" else index + int(cmd.delta)
+			queue.insert(destination, order)
+		"formation":
+			_state.squads = cmd.squads.duplicate(true)
+		"fight":
+			var outcome := Combat.simulate(_state, _rules)
+			if not outcome.ok:
+				push_error(outcome.reason)
+				return _result(outcome.reason)
+			_state.result = outcome
+			_archive_year(outcome)
+			_state.phase = "report"
+		"next_year":
+			# Damage belongs only to the combat snapshots. The roster stays intact.
+			_state.year += 1
+			_state.month = 1
+			_state.phase = "manage"
+			_state.result = {}
+			_state.ending = ""
+			_state.last = {}
+		"end":
+			_end_month()
+	_state.revision += 1
+	return result
+
+
+func _archive_year(outcome: Dictionary) -> void:
+	var totals := {"income":0,"upkeep":0,"build":0,"recruit":0,"cancel":0,"cancel_recruit":0,"demolish":0}
+	for entry in _state.ledger:
+		if entry.year == _state.year:
+			totals[entry.kind] += entry.amount
+	_state.ending = "defeat"
+	if outcome.won:
+		_state.ending = "victory" if _state.year >= int(_rules.globals.WIN_YEARS) else "continue"
+	_state.history.append({"year":_state.year, "won":outcome.won, "gold":_state.gold,
+		"totals":totals, "remaining":outcome.remaining, "workers":_state.units.size()})
+
+
+func _record(kind: String, amount: int, id := 0) -> void:
+	_state.gold += amount
+	_state.ledger.append({
+		"year": _state.year, "month": _state.month, "kind": kind,
+		"amount": amount, "balance": _state.gold, "id": id
+	})
+
+
+func _end_month() -> void:
+	var report := Month.resolve(_state, _rules)
+	_record("income", report.income)
+	_record("upkeep", -report.upkeep)
+	_advance_orders(_state, report)
+	Army.advance(_state, report, _rules)
+	_state.last = report
+	if _state.month == int(_rules.globals.MONTHS_YEAR):
+		_state.phase = "prepare"
+	else:
+		_state.month += 1
+
+
+static func _advance_orders(target: Dictionary, report: Dictionary) -> void:
+	var pending: Array = []
+	var completed: Array = []
+	for order in target.orders:
+		order.progress += report.assigned[order.id]
+		if order.progress < order.work:
+			pending.append(order)
+		elif order.type == "DIG":
+			if target.has("dug"):
+				target.dug[order.cells[0]] = true
+		else:
+			completed.append(order)
+	completed.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.id < b.id)
+	target.buildings.append_array(completed)
+	target.orders = pending

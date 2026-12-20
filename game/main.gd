@@ -1,0 +1,376 @@
+extends "res://ui/hud.gd"
+
+const Session = preload("res://app/session.gd")
+const Board = preload("res://ui/board.gd")
+const Army = preload("res://ui/army.gd")
+const Replay = preload("res://ui/battle.gd")
+var overlay: Control
+const INVALID := Vector2i(-1, -1)
+var session
+var board := Board.new()
+var cursor := INVALID
+var drag := INVALID
+var notice_time := 0.0
+var sweeping_orders := false
+
+func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	rules = JSON.parse_string(FileAccess.get_file_as_string("res://data/rules.json"))
+	board.position = Vector2(336, 140)
+	board.size = Vector2(768, 640)
+	add_child(board)
+	board.hovered.connect(_hover)
+	board.pressed.connect(_press)
+	board.released.connect(_release)
+	board.cancelled.connect(_cancel)
+	board.right_clicked.connect(_right_click)
+	board.right_dragged.connect(_right_drag)
+	portraits = preload("res://ui/units.gd").make_icons()
+	_reset()
+
+func _reset() -> void:
+	skip_reminders = false
+	report_page = 0
+	battle_error = ""
+	session = Session.new(rules)
+	state = {}
+	page = 0
+	_modal("")
+	_tool("select")
+	_sync()
+	_notice("年末勇者来袭。先建金矿和招募站，再按 A 招募怪物、编组出战。")
+
+func _sync() -> void:
+	state = session.view()
+	page = clampi(page, 0, maxi(0, (state.orders.size() - 1) / PAGE))
+	board.set_view(state, rules)
+	icons = board.building_icons()
+	_preview()
+	queue_redraw()
+
+func _notice(msg: String, bad := false) -> void:
+	notice = msg
+	warning = bad
+	notice_time = 5.0
+	queue_redraw()
+
+func _process(dt: float) -> void:
+	if notice_time > 0:
+		notice_time -= dt
+		if notice_time <= 0:
+			notice = ""
+			queue_redraw()
+
+func _tool(value: String) -> void:
+	tool = value
+	moving = -1
+	selected_order = -1
+	drag = INVALID
+	chosen = {}
+	board.set_selection([])
+	rotation_index = 0
+	mirror = false
+	shape = rules.buildings[value].shapes[0] if rules.buildings.has(value) else ""
+	notice = ""
+	_preview()
+	queue_redraw()
+
+func _right_click(cell: Vector2i) -> void:
+	sweeping_orders = tool == "select" and modal == ""
+	if not sweeping_orders or not _cancel_order_at(cell):
+		_cancel()
+
+
+func _right_drag(cell: Vector2i) -> void:
+	if sweeping_orders and tool == "select" and modal == "":
+		_cancel_order_at(cell)
+
+
+func _cancel_order_at(cell: Vector2i) -> bool:
+	for order in state.orders:
+		if cell in order.cells:
+			_action("cancel:%d" % order.id)
+			return true
+	return false
+
+func _cancel() -> void:
+	if modal in ["prepare","report"]:
+		return
+	if modal != "":
+		_modal("")
+	else:
+		_tool("select")
+
+func _modal(value: String) -> void:
+	if value == "" and not state.is_empty() and state.phase == "prepare":
+		value = "prepare"
+	modal = value
+	areas.clear()
+	board.visible = value == ""
+	queue_redraw()
+
+func _input(event: InputEvent) -> void:
+	if overlay != null:
+		if modal == "army" and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+			_return_to_game()
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_ESCAPE:
+			_cancel()
+		elif modal == "reminder" and event.keycode == KEY_SPACE:
+			_action("continue_month")
+			get_viewport().set_input_as_handled()
+		elif modal == "" and drag == INVALID and not event.is_command_or_control_pressed() and not event.alt_pressed:
+			match event.keycode:
+				KEY_R: _action("rotate")
+				KEY_F: _action("flip")
+				KEY_D: _tool("dig")
+				KEY_S: _tool("select")
+				KEY_A: _action("army")
+				KEY_SPACE: _action("end")
+				KEY_TAB:
+					if moving < 0 and rules.buildings.has(tool):
+						var options: Array = rules.buildings[tool].shapes
+						_action("shape:" + options[(options.find(shape)+1) % options.size()])
+				KEY_B, KEY_M:
+					if chosen.is_empty() or chosen.type == "CORE":
+						_notice("请先选中已完工的普通建筑。", true)
+					else:
+						_action("remove" if event.keycode == KEY_B else "relocate")
+				KEY_1, KEY_2, KEY_3, KEY_4:
+					_tool(BUILD_KEYS[event.keycode - KEY_1])
+				KEY_KP_1, KEY_KP_2, KEY_KP_3, KEY_KP_4:
+					_tool(BUILD_KEYS[event.keycode - KEY_KP_1])
+				_: return
+			get_viewport().set_input_as_handled()
+	if event is InputEventMouseMotion:
+		var next := hit(event.position)
+		if over != next:
+			over = next
+			queue_redraw()
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			var key := hit(event.position)
+			if key != "":
+				get_viewport().set_input_as_handled()
+				_action(key)
+		elif modal == "" and event.position.x > 1120 and event.position.y > 400:
+			if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+				_action("prev")
+			elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				_action("next")
+
+func _action(key: String) -> void:
+	var parts := key.split(":")
+	var arg := parts[1] if parts.size() > 1 else ""
+	match parts[0]:
+		"army":
+			_tool("select")
+			_modal("army")
+			var army := Army.new()
+			overlay = army
+			army.size = size
+			add_child(army)
+			army.closed.connect(_return_to_game)
+			army.command.connect(_army_command)
+			army.setup(state, rules, portraits)
+			return
+		"intel": _modal("intel")
+		"next_year":
+			if _submit({"op":"next_year"}):
+				report_page = 0
+				page = 0
+				battle_error = ""
+				_modal("")
+				_tool("select")
+				_notice("第 %d 年开始。全员已免费恢复，编队、建筑和订单进度均已保留。" % state.year)
+		"fight":
+			var outcome: Dictionary = session.dispatch({"op":"fight","revision":state.revision})
+			if not outcome.ok:
+				battle_error = outcome.reason
+			else:
+				_sync()
+				_replay()
+		"replay": _replay()
+		"earlier": report_page -= 1
+		"later": report_page += 1
+		"tool": _tool(arg)
+		"shape": shape = arg
+		"rotate": rotation_index = (rotation_index + 1) % 4
+		"flip":
+			# Grid stores local reflection before rotation. F R(a) = R(-a) F.
+			rotation_index = posmod(-rotation_index, 4)
+			mirror = not mirror
+		"reset": _modal("reset")
+		"yes": _reset()
+		"close": _cancel()
+		"history": _modal("history")
+		"locate":
+			_tool("select")
+			_locate(int(arg))
+		"end", "continue_month", "silence":
+			if parts[0] == "end" and not skip_reminders:
+				var f: Dictionary = state.forecast
+				idle_work = f.available - f.spent
+				idle_recruit = state.recruit
+				for order in state.recruits:
+					idle_recruit -= f.assigned[order.id]
+				if idle_recruit > 0:
+					var eligible := false
+					for kind in rules.monsters:
+						var check: Dictionary = session.preview({"op":"recruit","type":kind,"count":1,"revision":state.revision})
+						if check.ok:
+							eligible = true
+							break
+					if not eligible:
+						idle_recruit = 0
+				if idle_work > 0 or idle_recruit > 0:
+					_modal("reminder")
+					return
+			if parts[0] == "silence":
+				skip_reminders = true
+			_modal("")
+			_tool("select")
+			if _submit({"op":"end"}):
+				var f: Dictionary = state.last
+				if state.phase == "prepare":
+					_modal("prepare")
+				elif state.month == int(rules.globals.WARNING_MONTH):
+					_modal("intel")
+				_notice("%d 年 %d 月已结算    净收入 %+d    完工 %d 项    新兵 %d 名    剩余金币 %d" % [f.year, f.month, f.net, f.completed.size(), f.recruited.size(), state.gold])
+		"prev": page = maxi(0, page - 1)
+		"next":
+			if (page + 1) * PAGE < state.orders.size():
+				page += 1
+		"cancel", "up", "down", "top":
+			var cmd := {"op":"reorder", "id":int(arg), "delta":-1 if parts[0]=="up" else 1}
+			if parts[0] == "cancel":
+				cmd.op = "cancel"
+			elif parts[0] == "top":
+				cmd.op = "prioritize"
+			var before: int = state.gold
+			if _submit(cmd):
+				if cmd.op == "cancel":
+					if selected_order == cmd.id:
+						selected_order = -1
+						board.set_selection([])
+				else:
+					_tool("select")
+					_locate(cmd.id)
+				if cmd.op == "cancel":
+					_notice("已取消工程，退回 %d 金。" % (state.gold-before) if state.gold > before else "已取消工程。")
+				else:
+					_notice("已置顶工程。" if cmd.op == "prioritize" else "已调整施工顺序。")
+		"relocate":
+			var b := chosen
+			_tool(b.type)
+			moving = b.id
+			shape = b.shape
+			rotation_index = b.rotation
+			mirror = b.mirror
+			board.set_selection(b.cells)
+			_notice("正在搬迁，点击有效空地放下。右键取消。")
+		"remove": _modal("remove")
+		"confirm":
+			_modal("")
+			if _submit({"op":"demolish", "id":chosen.id}):
+				_tool("select")
+				_notice("已拆除建筑，退款已计入余额。")
+	_preview()
+	queue_redraw()
+
+func _return_to_game() -> void:
+	overlay.hide()
+	overlay.queue_free()
+	overlay = null
+	_modal("report" if state.phase == "report" else "")
+
+func _army_command(cmd: Dictionary) -> void:
+	cmd.revision = state.revision
+	var response: Dictionary = session.dispatch(cmd)
+	if response.ok:
+		_sync()
+	overlay.call("refresh", state, response.reason)
+
+func _replay() -> void:
+	_modal("report")
+	var replay := Replay.new()
+	overlay = replay
+	replay.size = size
+	add_child(replay)
+	replay.finished.connect(_return_to_game)
+	replay.setup(state.result.duplicate(true), rules)
+
+func _submit(cmd: Dictionary) -> bool:
+	cmd.revision = state.revision
+	var result: Dictionary = session.dispatch(cmd)
+	if not result.ok:
+		_notice(result.reason, true)
+		return false
+	_sync()
+	return true
+
+func _hover(cell: Vector2i) -> void:
+	cursor = cell
+	_preview()
+
+func _locate(id: int) -> void:
+	for i in state.orders.size():
+		var order: Dictionary = state.orders[i]
+		if order.id == id:
+			page = i / PAGE
+			selected_order = id
+			board.set_selection(order.cells)
+			var why := ""
+			if state.forecast.assigned[id] == 0 and state.forecast.available > 0:
+				why = "    本月工作量已分给前序工程。"
+			_notice("第 %d 项   %s   剩余工作量 %d%s" % [i+1, title_of(order.type), order.work-order.progress, why])
+			return
+
+func _cmd() -> Dictionary:
+	if tool == "dig":
+		return {"op":"dig","a":cursor if drag == INVALID else drag,"b":cursor,"revision":state.revision}
+	return {"op":"move" if moving >= 0 else "build","id":moving,"type":tool,"shape":shape,
+		"rotation":rotation_index,"mirror":mirror,"anchor":cursor,"revision":state.revision}
+
+func _preview() -> void:
+	if cursor == INVALID or tool == "select" or state.is_empty():
+		board.set_preview([], true)
+		return
+	var result: Dictionary = session.preview(_cmd())
+	board.set_preview(result.cells, result.ok)
+
+func _press(cell: Vector2i) -> void:
+	cursor = cell
+	if tool == "dig":
+		drag = cell
+		_preview()
+	elif tool == "select":
+		_tool("select")
+		for b in state.buildings:
+			if cell in b.cells:
+				chosen = b
+				board.set_selection(b.cells)
+				return
+		for i in state.orders.size():
+			var o: Dictionary = state.orders[i]
+			if cell in o.cells:
+				_locate(o.id)
+				return
+		_notice("已挖空地，可放置建筑。" if state.dug.has(cell) else "未挖岩层，按 D 开始挖掘。")
+	elif _submit(_cmd()):
+		var moved := moving >= 0
+		_tool("select")
+		_notice("搬迁完成。" if moved else "已支付造价并预留地块。结束月份以推进施工。")
+
+func _release(cell: Vector2i) -> void:
+	if tool != "dig" or drag == INVALID:
+		return
+	cursor = cell
+	var before: int = state.orders.size()
+	var cmd := _cmd()
+	drag = INVALID
+	if _submit(cmd):
+		_notice("已安排挖掘 %d 格。可继续框选，右键退出。" % (state.orders.size() - before))
+	_preview()

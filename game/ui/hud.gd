@@ -1,0 +1,350 @@
+extends Control
+
+const FACE = preload("res://fonts/DungeonSC.ttf")
+const PAGE := 4
+const BUILD_KEYS := ["MINE","DEN","DEN_L","RECRUIT"]
+const INK := Color("#10131d")
+const PANEL := Color("#191f2d")
+const EDGE := Color("#354054")
+const CARD := Color("#252e40")
+const PAPER := Color("#f5efdf")
+const SUB := Color("#acbbd0")
+const GOLD := Color("#ffcc70")
+const MINT := Color("#79dfba")
+const VIOLET := Color("#ceabff")
+const RED := Color("#ff9089")
+
+var icons := {}
+var portraits := {}
+var report_page := 0
+var battle_error := ""
+var skip_reminders := false
+var idle_work := 0
+var idle_recruit := 0
+var state := {}
+var rules := {}
+var chosen := {}
+var shape := ""
+var tool := "select"
+var notice := ""
+var warning := false
+var moving := -1
+var selected_order := -1
+var rotation_index := 0
+var mirror := false
+var page := 0
+var over := ""
+var modal := ""
+var areas := {}
+
+func hit(pos: Vector2) -> String:
+    for key in areas:
+        if areas[key].has_point(pos):
+            return key
+    return ""
+
+func title_of(kind: String) -> String:
+    return "挖掘" if kind == "DIG" else rules.buildings[kind].name
+
+func _box(x:int, y:int, w:int, h:int, fill:Color, edge:=Color.TRANSPARENT) -> void:
+    var rect := Rect2(x,y,w,h)
+    draw_rect(rect, fill)
+    if edge.a: draw_rect(rect, edge, false, 2)
+
+func _label(x:int, y:int, msg:String, fs:=18, tint:=PAPER, width:=-1, align:=HORIZONTAL_ALIGNMENT_LEFT) -> void:
+    draw_string(FACE, Vector2(x,y), msg, align, width, fs, tint)
+
+func _right(x:int, y:int, msg:String, fs:=18, tint:=PAPER) -> void:
+    _label(x-240,y,msg,fs,tint,240,HORIZONTAL_ALIGNMENT_RIGHT)
+
+func _button(key:String, x:int, y:int, w:int, h:int, msg:String, active:=false, primary:=false, fs:=17) -> void:
+    areas[key] = Rect2(x,y,w,h)
+    var fill := GOLD if primary else (Color("#453928") if active else CARD)
+    if over == key:
+        fill = fill.lightened(0.12)
+    _box(x,y,w,h,fill,GOLD if active or over == key else (fill if primary else EDGE))
+    _label(x,y+(h+fs)/2-2,msg,fs,INK if primary else (GOLD if active else PAPER),w,HORIZONTAL_ALIGNMENT_CENTER)
+
+func _draw() -> void:
+    if state.is_empty(): return
+    areas.clear()
+    _box(0,0,1440,900,INK)
+    if modal in ["prepare","intel","report","army"]:
+        if modal == "report":
+            _report()
+        elif modal != "army":
+            _briefing()
+        return
+    _header()
+    _box(24,100,292,680,PANEL,EDGE)
+    _box(1124,100,292,680,PANEL,EDGE)
+    _box(334,138,772,644,INK,EDGE)
+    _button("army",336,92,162,39,"招募与军团  A",true)
+    if not state.orders.is_empty():
+        _label(511,124,"预计完工   1 / 2 / 3 回合     ···  更久或停工",16,SUB)
+    if state.month >= rules.globals.WARNING_MONTH:
+        _button("intel",952,92,152,39,"勇者情报",true)
+    else:
+        _right(1104,120,"第 %d 月公布敌情" % rules.globals.WARNING_MONTH,16,SUB)
+    _tools()
+    _economy()
+    _queue()
+    _footer()
+    if modal != "":
+        _dialog()
+
+func _header() -> void:
+    _box(0,0,1440,80,PANEL)
+    _box(0,78,1440,2,EDGE)
+    draw_texture_rect(icons.CORE,Rect2(24,14,52,52),false)
+    _label(86,51,"地城承包商",27,GOLD)
+    var entries := [
+        [264,"金币",str(state.gold),GOLD],
+        [412,"人口  ·  已用 + 预留 / 上限","%d + %d / %d" % [state.population,state.reserved,state.capacity],MINT],
+        [650,"工作量","%d / 月" % state.labor,PAPER],
+        [830,"招募能力 · 在招 %d" % state.recruits.size(),"%d / 月" % state.recruit,VIOLET],
+        [1020,"经营日历","第 %d 年   %02d 月" % [state.year,state.month],PAPER]]
+    for item in entries:
+        _box(item[0]-18,18,1,44,EDGE)
+        _label(item[0],29,item[1],15,SUB)
+        _label(item[0],60,item[2],22,item[3])
+    _button("reset",1304,19,112,42,"重新开局")
+
+func _benefit(b: Dictionary) -> String:
+    if b.labor: return "%d 工作量产 %d 金" % [b.labor,b.labor*b.yield_per_work]
+    if b.recruit: return "招募能力 +%d / 月" % b.recruit
+    if b.income: return "月收入 +%d    人口上限 +%d" % [b.income,b.capacity]
+    return "人口上限 +%d" % b.capacity
+
+func _tools() -> void:
+    _label(42,137,"建造工坊",22)
+    _button("tool:select",42,156,120,44,"选择  S",tool=="select")
+    _button("tool:dig",178,156,120,44,"挖掘  D",tool=="dig")
+    var y := 220
+    for kind in BUILD_KEYS:
+        var b: Dictionary = rules.buildings[kind]
+        _button("tool:"+kind,42,y,256,76,"",kind==tool)
+        draw_texture_rect(icons[kind],Rect2(50,y+16,44,44),false)
+        _box(44,y+2,18,20,INK)
+        _label(49,y+17,str(BUILD_KEYS.find(kind)+1),14,GOLD)
+        _label(100,y+30,b.name,18)
+        _right(286,y+30,"%d 金" % b.cost,16,GOLD if b.cost<=state.gold else RED)
+        _label(100,y+58,"%d 格   %s" % [b.area,_benefit(b)],15,SUB)
+        y += 86
+    _box(42,571,256,1,EDGE)
+    if not chosen.is_empty():
+        _label(42,609,title_of(chosen.type),20,GOLD)
+        _label(42,642,_benefit(rules.buildings[chosen.type]),17,SUB)
+        if chosen.type != "CORE":
+            _button("relocate",42,690,120,48,"搬迁  M")
+            _button("remove",178,690,120,48,"拆除  B")
+        else:
+            _label(42,699,"核心位置固定",17,SUB)
+    elif rules.buildings.has(tool):
+        _label(42,607,"搬迁建筑" if moving>=0 else "选择占地",18,GOLD)
+        if moving<0 and rules.buildings[tool].shapes.size()>1:
+            _right(298,607,"Tab 切换",16,SUB)
+        var x := 42
+        for s in rules.buildings[tool].shapes:
+            if moving>=0 and s!=shape: continue
+            _button("shape:"+s,x,625,46,46,"",shape==s)
+            var extent := Vector2i.ZERO
+            for c in rules.shapes[s]:
+                extent = extent.max(Vector2i(c[0],c[1]))
+            for c in rules.shapes[s]:
+                _box(x+20-extent.x*4+int(c[0])*8,645-extent.y*4+int(c[1])*8,6,6,GOLD if s==shape else SUB)
+            x += 52
+        _button("rotate",42,700,120,46,"旋转  R")
+        _button("flip",178,700,120,46,"左右翻转 F",mirror)
+    else:
+        _label(42,610,"挖掘岩层" if tool=="dig" else "操作提示",18,GOLD)
+        var lines := ["左键拖动，框选挖掘区域","每格消耗 %d 点工作量" % rules.globals.DIG_WORK,"完工后可在空地建造"] if tool=="dig" else ["点击建筑可搬迁或拆除","左键工程查看排队位置","右键点击或划过工程可取消"]
+        for i in lines.size():
+            _label(42,649+i*37,lines[i],16,SUB)
+
+func _economy() -> void:
+    var f: Dictionary = state.forecast
+    _label(1142,137,"月末预测",22)
+    _button("history",1322,112,76,34,"账本",false,false,16)
+    _label(1142,184,"本月净收入",17,SUB)
+    _right(1398,186,"%+d 金" % f.net,26,MINT if f.net>=0 else RED)
+    _label(1142,222,"收入  +%d" % f.income,16)
+    _right(1398,222,"维护  -%d" % f.upkeep,16)
+    _label(1142,254,"预计余额",16,SUB)
+    _right(1398,254,"%d 金" % f.balance,17,GOLD)
+    _box(1142,275,256,1,EDGE)
+    _label(1142,306,"工作量分配",17)
+    _right(1398,306,"施工可用 %d" % f.available,16,SUB)
+    _box(1142,324,256,10,EDGE)
+    var unit := 256.0/maxi(1,state.labor)
+    var used := int(unit*f.production)
+    _box(1142,324,used,10,GOLD)
+    _box(1142+used,324,int(unit*f.spent),10,MINT)
+    _label(1142,363,"采金 %d" % f.production,16,GOLD)
+    _label(1234,363,"施工 %d" % f.spent,16,MINT)
+    _right(1398,363,"空闲 %d" % (f.available-f.spent),16,SUB)
+    _box(1125,387,290,2,EDGE)
+
+func _queue() -> void:
+    var orders: Array = state.orders
+    var f: Dictionary = state.forecast
+    _label(1142,429,"工程队列  %d" % orders.size(),20)
+    _right(1398,428,"预计完成 %d" % f.completed.size(),15,MINT)
+    if orders.is_empty():
+        _label(1124,559,"暂无工程",19,SUB,292,HORIZONTAL_ALIGNMENT_CENTER)
+        _label(1124,596,"从左侧选择挖掘或建造",16,SUB,292,HORIZONTAL_ALIGNMENT_CENTER)
+        return
+    for row in PAGE:
+        var i := page*PAGE+row
+        if i>=orders.size(): break
+        var o: Dictionary = orders[i]
+        var y := 447+row*68
+        var suffix := ":%d" % o.id
+        var key := "locate"+suffix
+        areas[key] = Rect2(1132,y,137,58)
+        if over == key or selected_order == o.id:
+            _box(1132,y,137,58,CARD)
+            _box(1132,y,3,58,GOLD)
+        var desc := title_of(o.type)
+        if o.type=="DIG":
+            desc += " (%d, %d)" % [o.cells[0].x,o.cells[0].y]
+        _label(1142,y+22,"%d. %s" % [i+1,desc],15)
+        var amount:int = f.assigned[o.id]
+        _label(1142,y+47,"%d/%d  +%d   已付%d金" % [o.progress,o.work,amount,o.cost],13,MINT if amount else SUB)
+        if i>0:
+            _button("top"+suffix,1272,y+9,45,37,"置顶",false,false,15)
+            _button("up"+suffix,1321,y+9,23,37,"↑")
+        if i<orders.size()-1: _button("down"+suffix,1348,y+9,23,37,"↓")
+        _button("cancel"+suffix,1375,y+9,23,37,"×",false,false,21)
+        _box(1142,y+60,256,1,EDGE)
+    if page>0: _button("prev",1142,727,72,34,"上一页",false,false,15)
+    if orders.size()>(page+1)*PAGE: _button("next",1326,727,72,34,"下一页",false,false,15)
+    _label(1124,750,"%d / %d" % [page+1,ceili(orders.size()/float(PAGE))],16,SUB,292,HORIZONTAL_ALIGNMENT_CENTER)
+
+func _footer() -> void:
+    _box(24,800,1080,76,PANEL,EDGE)
+    var hint := "点击空地放置    R 旋转    F 镜像    右键取消"
+    if tool=="select": hint = "选择建筑查看详情，或从左侧选择工具。"
+    if tool=="dig": hint = "在岩层上按住鼠标左键拖动，释放后提交挖掘。"
+    if notice!="": hint = notice
+    if state.forecast.available == 0 and not state.orders.is_empty():
+        _label(46,832,"施工暂停   ·   金矿占用了全部工作量，可招募工人或拆除金矿。",18,RED)
+        _label(46,860,hint,16,SUB)
+    else:
+        _label(46,845,hint,18,RED if warning and notice!="" else PAPER)
+    _button("end",1124,800,292,76,"进入战前确认    空格" if state.month == rules.globals.MONTHS_YEAR else "结束本月    空格",false,true,21)
+
+func _dialog() -> void:
+    areas.clear()
+    _box(0,0,1440,900,Color("#070a13d9"))
+    if modal == "reminder":
+        _box(382,272,676,356,PANEL,EDGE)
+        _label(420,330,"结束本月前",26,GOLD)
+        var y := 386
+        if idle_recruit > 0:
+            _label(420,y,"还可招募怪物，本月剩余 %d 点招募进度。" % idle_recruit,20,VIOLET)
+            y += 44
+        if idle_work > 0:
+            _label(420,y,"还有 %d 点空闲工作量，可安排挖掘或建造。" % idle_work,20,MINT)
+        _label(420,483,"未用的工作量和招募进度不会保留到下月。",17,SUB)
+        _button("close",420,531,164,54,"返回安排  Esc")
+        _button("silence",598,531,202,54,"结束并本局不再提醒")
+        _button("continue_month",814,531,206,54,"仍然结束  空格",false,true)
+        return
+    if modal == "history":
+        _box(410,152,620,596,PANEL,EDGE)
+        _label(444,208,"金币账本   /   最近 10 笔",24,GOLD)
+        _button("close",920,175,78,42,"返回")
+        var kinds := {"build":"建造","cancel":"取消工程","demolish":"拆除退款","income":"月收入","upkeep":"维护费","recruit":"招募","cancel_recruit":"取消招募"}
+        var y := 262
+        if state.ledger.is_empty(): _label(444,y,"本局暂无收支记录",18,SUB)
+        for i in mini(10,state.ledger.size()):
+            var e: Dictionary = state.ledger[-1-i]
+            _label(444,y,"%d 年 %02d 月     %s" % [e.year,e.month,kinds[e.kind]],18)
+            _right(825,y,"%+d" % e.amount,18,MINT if e.amount>=0 else RED)
+            _right(990,y,"余额 %d" % e.balance,18,SUB)
+            y += 46
+        return
+    _box(484,325,472,250,PANEL,EDGE)
+    var reset := modal=="reset"
+    _label(520,388,"重新开局？" if reset else "拆除%s？" % title_of(chosen.type),24,GOLD)
+    _label(520,438,"当前地下城与经营记录将清空。" if reset else "释放所有占地，退还 %d 金。" % floori(chosen.cost*rules.globals.REFUND_PCT/100.0),18)
+    _button("close",520,483,186,52,"取消")
+    _button("yes" if reset else "confirm",734,483,186,52,"确认",false,true)
+
+
+func _briefing() -> void:
+    var ready := modal == "prepare"
+    var wave: Array = rules.waves[str(state.year)]
+    _label(100,90,"第 %d 年  /  %02d 月    ·    %s" % [state.year,state.month,"月末结算完成" if ready else "斥候来报"],20,GOLD)
+    _label(100,160,"确认出战阵容" if ready else "年末入侵预警",40)
+    _label(100,210,"勇者按下列顺序迎战，左侧优先承伤。击败一支小队后，勇者保留剩余生命。",20,SUB)
+    var columns := mini(wave.size(), 6)
+    var w := 1240 / columns
+    for i in wave.size():
+        var x := 100 + w*(i % columns)
+        var hero: Dictionary = rules.heroes[wave[i]]
+        if wave.size() > 6:
+            var y := 246 + (i / columns)*154
+            _box(x,y,w-10,142,PANEL,EDGE)
+            draw_texture_rect(portraits[wave[i]],Rect2(x+8,y+6,54,54),false)
+            _label(x+65,y+39,"%02d  %s" % [i+1,hero.name],18,GOLD)
+            _label(x+14,y+87,"生命 %d    护甲 %d" % [hero.hp,hero.armor],16)
+            _label(x+14,y+119,"攻击 %d    间隔 %s 秒" % [hero.attack,str(hero.interval_ms/1000.0)],16,SUB)
+            continue
+        _box(x,250,w-14,286,PANEL,EDGE)
+        _label(x+20,285,"%02d" % (i+1),18,SUB)
+        draw_texture_rect(portraits[wave[i]],Rect2(x+w/2-55,271,96,96),false)
+        _label(x,405,hero.name,24,GOLD,w-14,HORIZONTAL_ALIGNMENT_CENTER)
+        _label(x,454,"生命 %d    护甲 %d" % [hero.hp,hero.armor],18,PAPER,w-14,HORIZONTAL_ALIGNMENT_CENTER)
+        _label(x,494,"攻击 %d    间隔 %s 秒" % [hero.attack,str(hero.interval_ms/1000.0)],18,SUB,w-14,HORIZONTAL_ALIGNMENT_CENTER)
+    var count := 0
+    var teams := 0
+    for squad in state.squads:
+        count += squad.size()
+        if not squad.is_empty(): teams += 1
+    _label(100,617,"防御军团     %d 支小队     %d 名出战     %d 名未编组" % [teams,count,state.units.size()-count],24,MINT)
+    var note := "未编组的怪物不会出战。"
+    if count == 0: note = "没有出战成员，直接迎战将导致防御失败。"
+    _label(100,664,note + ("确认后将锁定阵容。" if ready else "你仍可经营至 12 月底。"),20,RED if count==0 else SUB)
+    if battle_error != "": _label(100,706,battle_error,16,RED)
+    _button("army",100,745,300,72,"调整编队" if ready else "招募与军团",true,false,22)
+    _button("fight" if ready else "close",1020,745,320,72,"确认迎战" if ready else "继续经营",false,true,22)
+
+
+func _report() -> void:
+    var result: Dictionary = state.result
+    var totals: Dictionary = state.history.back().totals
+    _label(92,79,"地城承包商    /    第 %d 年年报" % state.year,21,GOLD)
+    var titles := {"continue":"成功守住地下城","defeat":"地下城失守","victory":"三年防御成功 · 通关"}
+    _label(92,150,titles[state.ending],40,MINT if result.won else RED)
+    for entry in state.history:
+        var x := 600 + (int(entry.year)-1)*258
+        _label(x,78,"第 %d 年   %s   %d 金" % [entry.year,"守住" if entry.won else "失守",entry.gold],17,MINT if entry.won else RED)
+    _right(1344,146,"勇者剩余生命   %d" % result.remaining,21)
+    _box(92,200,470,512,PANEL,EDGE)
+    _label(124,251,"年度收支",24,GOLD)
+    var rows := [["生产收入",totals.income],["怪物维护",totals.upkeep],["建造支出",totals.build],["招募支出",totals.recruit],["取消与拆除退款",totals.cancel+totals.cancel_recruit+totals.demolish],["年末金币",state.gold],["工人数量",state.units.size()],["人口占用 / 上限","%d / %d" % [state.population,state.capacity]]]
+    for i in rows.size():
+        _label(124,306+i*52,rows[i][0],19,SUB)
+        _right(523,306+i*52,str(rows[i][1]),20)
+    _box(588,200,756,512,PANEL,EDGE)
+    _label(620,251,"防御战况",24,GOLD)
+    var encounters: Array = result.encounters
+    if encounters.is_empty(): _label(620,370,"没有编组出战的怪物。",21,RED)
+    for i in 6:
+        var n := report_page*6+i
+        if n >= encounters.size(): break
+        var row: Dictionary = encounters[n]
+        _label(620,314+i*54,"第 %d 队      %.2f 秒      造成伤害 %d" % [row.index+1,row.duration/1000.0,row.damage],19)
+        _right(1306,314+i*54,"勇者剩余生命 %d" % row.remaining,18,SUB)
+    if report_page>0: _button("earlier",620,644,126,42,"上一页")
+    if encounters.size()>(report_page+1)*6: _button("later",1180,644,126,42,"下一页")
+    var advancing: bool = state.ending == "continue"
+    var notes := {"continue":"次年全员免费恢复，保留金币、建筑、编队与在途订单。",
+        "victory":"连续三年击退全部勇者，地下城已完成防御任务。",
+        "defeat":"第 %d 年防御失败，本局结束。可回看战斗或重新开局。" % state.year}
+    _label(92,796,notes[state.ending],19,SUB)
+    _button("replay",786,754,250,70,"回看战斗",true,false,21)
+    _button("next_year" if advancing else "yes",1064,754,280,70,
+        "进入第 %d 年" % (state.year+1) if advancing else "重新开局",false,true,21)

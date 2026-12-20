@@ -1,0 +1,349 @@
+{
+  "version": "0.0.1",
+  "globals": {
+    "MAP_W": 24,
+    "MAP_H": 20,
+    "START_DUG_X": 9,
+    "START_DUG_Y": 7,
+    "START_DUG_W": 6,
+    "START_DUG_H": 6,
+    "CORE_X": 11,
+    "CORE_Y": 9,
+    "START_GOLD": 90,
+    "MONTHS_YEAR": 12,
+    "WARNING_MONTH": 10,
+    "WIN_YEARS": 3,
+    "DIG_GOLD": 0,
+    "DIG_WORK": 1,
+    "BUILD_WORK": 1,
+    "SQUAD_CAP": 16,
+    "REFUND_PCT": 50,
+    "ATTACK_MIN": 0,
+    "MAINT_RATE": 1,
+    "WORK_PER_MONSTER": 1
+  },
+  "buildings": {
+    "CORE": {
+      "name": "地下城核心",
+      "area": 4,
+      "cost": 0,
+      "work": 0,
+      "income": 8,
+      "labor": 0,
+      "yield_per_work": 0,
+      "capacity": 8,
+      "recruit": 0,
+      "shapes": [
+        "SQUARE"
+      ]
+    },
+    "MINE": {
+      "name": "金矿",
+      "area": 4,
+      "cost": 28,
+      "work": 4,
+      "income": 0,
+      "labor": 2,
+      "yield_per_work": 6,
+      "capacity": 0,
+      "recruit": 0,
+      "shapes": [
+        "SQUARE",
+        "I",
+        "T",
+        "L",
+        "S"
+      ]
+    },
+    "DEN": {
+      "name": "怪物巢穴",
+      "area": 4,
+      "cost": 24,
+      "work": 4,
+      "income": 0,
+      "labor": 0,
+      "yield_per_work": 0,
+      "capacity": 4,
+      "recruit": 0,
+      "shapes": [
+        "SQUARE",
+        "I",
+        "T",
+        "L",
+        "S"
+      ]
+    },
+    "DEN_L": {
+      "name": "大型怪物巢穴",
+      "area": 8,
+      "cost": 42,
+      "work": 8,
+      "income": 0,
+      "labor": 0,
+      "yield_per_work": 0,
+      "capacity": 10,
+      "recruit": 0,
+      "shapes": [
+        "DEN8"
+      ]
+    },
+    "RECRUIT": {
+      "name": "招募站",
+      "area": 4,
+      "cost": 26,
+      "work": 4,
+      "income": 0,
+      "labor": 0,
+      "yield_per_work": 0,
+      "capacity": 0,
+      "recruit": 2,
+      "shapes": [
+        "SQUARE",
+        "I",
+        "T",
+        "L",
+        "S"
+      ]
+    }
+  },
+  "shapes": {
+    "SQUARE": [
+      [
+        0,
+        0
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        1
+      ]
+    ],
+    "I": [
+      [
+        0,
+        0
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        2,
+        0
+      ],
+      [
+        3,
+        0
+      ]
+    ],
+    "T": [
+      [
+        0,
+        0
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        2,
+        0
+      ],
+      [
+        1,
+        1
+      ]
+    ],
+    "L": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        1
+      ],
+      [
+        2,
+        1
+      ]
+    ],
+    "S": [
+      [
+        1,
+        0
+      ],
+      [
+        2,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        1
+      ]
+    ],
+    "DEN8": [
+      [
+        0,
+        0
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        2,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        1
+      ],
+      [
+        2,
+        1
+      ],
+      [
+        0,
+        2
+      ],
+      [
+        1,
+        2
+      ]
+    ]
+  },
+  "monsters": {
+    "GOBLIN": {
+      "name": "哥布林",
+      "hp": 22,
+      "attack": 5,
+      "armor": 0,
+      "interval_ms": 1000,
+      "population": 1,
+      "command": 1,
+      "cost": 10,
+      "recruit": 1,
+      "labor": 1,
+      "maintenance": 1
+    },
+    "SKELETON": {
+      "name": "骷髅战士",
+      "hp": 38,
+      "attack": 6,
+      "armor": 3,
+      "interval_ms": 2000,
+      "population": 1,
+      "command": 1,
+      "cost": 15,
+      "recruit": 1,
+      "labor": 1,
+      "maintenance": 1
+    },
+    "ORC": {
+      "name": "兽人",
+      "hp": 55,
+      "attack": 12,
+      "armor": 2,
+      "interval_ms": 2000,
+      "population": 2,
+      "command": 2,
+      "cost": 22,
+      "recruit": 2,
+      "labor": 1,
+      "maintenance": 2
+    },
+    "TROLL": {
+      "name": "巨魔",
+      "hp": 125,
+      "attack": 20,
+      "armor": 4,
+      "interval_ms": 3000,
+      "population": 4,
+      "command": 4,
+      "cost": 44,
+      "recruit": 4,
+      "labor": 1,
+      "maintenance": 4
+    }
+  },
+  "heroes": {
+    "GUARD": {
+      "name": "盾卫",
+      "hp": 42,
+      "attack": 8,
+      "armor": 3,
+      "interval_ms": 2000
+    },
+    "KNIGHT": {
+      "name": "骑士",
+      "hp": 70,
+      "attack": 12,
+      "armor": 4,
+      "interval_ms": 2500
+    },
+    "SCOUT": {
+      "name": "斥候",
+      "hp": 27,
+      "attack": 7,
+      "armor": 1,
+      "interval_ms": 1000
+    }
+  },
+  "waves": {
+    "1": [
+      "KNIGHT",
+      "GUARD",
+      "GUARD",
+      "SCOUT"
+    ],
+    "2": [
+      "KNIGHT",
+      "KNIGHT",
+      "GUARD",
+      "GUARD",
+      "GUARD",
+      "SCOUT",
+      "SCOUT",
+      "SCOUT"
+    ],
+    "3": [
+      "KNIGHT",
+      "KNIGHT",
+      "KNIGHT",
+      "GUARD",
+      "GUARD",
+      "GUARD",
+      "GUARD",
+      "SCOUT",
+      "SCOUT",
+      "SCOUT",
+      "SCOUT",
+      "SCOUT"
+    ]
+  },
+  "initial": {
+    "GOBLIN": 4,
+    "CORE": 1
+  },
+  "digest": "8526527985c96e9d800cd12199b87be47abc47184d7bee5ca368842bc288ab55"
+}
