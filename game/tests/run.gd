@@ -239,7 +239,19 @@ func _blocked() -> void:
     var next := Vector2i(7, 7)
     _submit({"op":"dig", "a":Vector2i(8,6), "b":Vector2i(8,6)}, false)
     _submit({"op":"dig", "a":next, "b":next}, false)
+    _submit({"op":"dig", "a":first, "b":first})
+    _submit({"op":"dig", "a":next, "b":next})
+    var single := game.view()
+    _check(not single.roads.has(first) and single.forecast.completed == [2,3],
+        "sequential clicks plan through pending excavation without opening roads")
+    _submit({"op":"dig", "a":Vector2i(7,6), "b":Vector2i(8,6)})
+    _check(game.view().orders.size() == 4, "box extends the same pending path")
+    _submit({"op":"cancel", "id":4})
+    _submit({"op":"cancel", "id":5})
+    game = Session.new(rules, single.seed)
     _submit({"op":"dig", "a":first, "b":next})
+    _check(game.view().orders == single.orders and game.view().forecast == single.forecast,
+        "clicks and box produce identical orders and forecast")
     _submit({"op":"prioritize", "id":3})
     var plan := game.view()
     _check(plan.forecast.blocked == 3 and plan.forecast.spent == 0 and plan.eta.is_empty(),
@@ -249,6 +261,10 @@ func _blocked() -> void:
     _check(game.view().forecast.completed == [2,3], "reordering opens a route within one month")
     _submit({"op":"cancel", "id":2})
     _check(game.view().forecast.blocked == 3, "cancelling access blocks the next dig")
+    _submit({"op":"dig", "a":Vector2i(7,6), "b":Vector2i(7,6)}, false)
+    _end()
+    _check(not game.view().dug.has(next) and game.view().orders.front().progress == 0,
+        "isolated plans cannot extend or advance")
     _submit({"op":"dig", "a":first, "b":first})
     _submit({"op":"prioritize", "id":4})
     _submit(_place("DEN", 9, 7))

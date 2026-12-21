@@ -138,10 +138,17 @@ func preview(cmd: Dictionary) -> Dictionary:
 				return _result("此处已挖掘或已排队")
 			if cmd.a == cmd.b and _state.terrain[cmd.a] == 0:
 				return _result("黑曜石不可挖掘", cells)
-			var free := Layout.free_cells(_state.dug, _state.buildings, _state.orders)
-			var connected := Layout.dig_cells(cells, _state.terrain, _roads(), free)
+			# Only planning can traverse queued digs. Flood from the core again
+			# so a cancelled bridge cannot leave an isolated starting point.
+			var planned: Dictionary = _state.dug.duplicate()
+			for order in _state.orders:
+				if order.type == "DIG":
+					planned[order.cells[0]] = true
+			var free := Layout.free_cells(planned, _state.buildings, _state.orders)
+			var reachable := Layout.roads(planned, _state.buildings, _state.orders)
+			var connected := Layout.dig_cells(cells, _state.terrain, reachable, free)
 			if connected.is_empty():
-				return _result("请从可达道路边缘开始挖掘", cells)
+				return _result("请从可达道路或与其相连的挖掘规划旁开始", cells)
 			return _result("", connected)
 		"build", "move":
 			return _placement(cmd, id)

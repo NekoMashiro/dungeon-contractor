@@ -268,7 +268,7 @@ func _footer() -> void:
     _box(24,800,1080,76,PANEL,EDGE)
     var hint := "点击空地放置    R 旋转    F 镜像    右键取消"
     if tool=="select": hint = "选择建筑查看详情，或从左侧选择工具。"
-    if tool=="dig": hint = "在岩层上按住鼠标左键拖动，释放后提交挖掘。"
+    if tool=="dig": hint = "单击或框选可沿已规划路线延伸。施工时必须先挖通前面的格子。"
     if debug_building: hint = "作弊放置   ·   点击地图立即完工   Tab 切换形状   R 旋转   F 镜像   右键取消"
     if notice!="": hint = notice
     if preview_error != "":
@@ -277,7 +277,7 @@ func _footer() -> void:
     _label(46,831,hint,17,tint,1034)
     var note := "地图角标为预计完工回合数，··· 表示超过三回合或暂时停工。"
     if state.forecast.blocked >= 0:
-        note = "挖掘等待通路。请调整队列，优先挖通前面的格子，或移开挡路的建筑。"
+        note = "等待通路。补挖缺口并将前置工程置顶，或移开挡路的建筑。"
     elif state.year == 1 and state.month == 1:
         note = "金矿能增加收入，招募站能招募更多工人。"
     if state.forecast.lord_hint != "":
