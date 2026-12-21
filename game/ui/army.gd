@@ -272,8 +272,12 @@ func _formation() -> void:
 		var members: Array = state.squads[i]
 		_box(544, y - 65, 850, 1, EDGE)
 		_label(546, y - 26, "第 %d 队" % (i + 1), 19, GOLD)
-		_label(666, y - 26, "指挥   %d / %d" % [_points(members), rules.globals.SQUAD_CAP], 16, MINT)
-		if members.is_empty():
+		var points := _points(members)
+		var capacity := int(rules.globals.SQUAD_CAP)
+		_label(666, y - 26, "指挥   %d / %d" % [points, capacity], 16, MINT)
+		if points == capacity:
+			_label(831, y - 26, "满编", 15, MINT)
+		elif members.is_empty():
 			_label(831, y - 26, "拖到下方空位加入", 15, SUB)
 		_button("rise:%d" % i, 1160, y - 50, 72, 34, "上移", false, 16, i > 0)
 		_button("fall:%d" % i, 1241, y - 50, 72, 34, "下移", false, 16, i + 1 < state.squads.size())

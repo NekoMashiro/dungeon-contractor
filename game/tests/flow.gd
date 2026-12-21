@@ -127,6 +127,26 @@ func check_formation_widths(ui) -> void:
     right_motion(army, destination - Vector2(single.size.x, 0))
     right_button(army, destination - Vector2(single.size.x, 0), false)
     expect(ui.state.squads == [[1,6]], "crossing multiple cells of one unit removes it once")
+
+    var full_squad: Dictionary = ui.state.duplicate(true)
+    full_squad.squads = [[5,7,8,9]]
+    for id in [7,8,9]:
+        full_squad.units.append({"id":id, "type":"TROLL"})
+    army.refresh(full_squad, "")
+    await process_frame
+    var cards := 0
+    var next_x := single.position.x
+    for key in army.areas:
+        if not key.begins_with("slot:0:"):
+            continue
+        var card: Rect2 = army.areas[key]
+        expect(int(key.get_slice(":", 3)) >= 0 and card.size.x == single.size.x * 4,
+            "a full troll squad has only four-cell cards")
+        expect(card.position.x == next_x, "troll cards fill every command cell in order")
+        next_x = card.end.x
+        cards += 1
+    expect(cards == 4 and next_x == single.position.x + 16 * single.size.x,
+        "four trolls fill the command row with no empty slots")
     ui._return_to_game()
 
 func run() -> void:
