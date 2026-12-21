@@ -4,6 +4,7 @@ signal command(cmd: Dictionary)
 signal closed()
 
 const FACE = preload("res://fonts/DungeonSC.ttf")
+const Resources = preload("res://ui/resources.gd")
 const INK := Color("#10131d")
 const PANEL := Color("#191f2d")
 const EDGE := Color("#354054")
@@ -146,16 +147,20 @@ func _draw() -> void:
 	_box(0, 78, 1440, 2, EDGE)
 	_label(32, 51, "战前编组" if state.phase == "prepare" else "军团管理", 28, GOLD)
 	var summary := [
-		[216, "金币", str(state.gold), GOLD],
-		[362, "人口  ·  已用 + 预留 / 上限", "%d + %d / %d" % [state.population, state.reserved, state.capacity], MINT],
-		[612, "招募能力", "%d / 月" % state.recruit, VIOLET],
-		[806, "编组人数", "%d / %d" % [state.units.size() - pool.size(), state.units.size()], PAPER],
-		[991, "经营日历", "第 %d 年   %02d 月" % [state.year, state.month], PAPER],
+		[216, "金币", str(state.gold), GOLD, "gold"],
+		[362, "人口  ·  已用 + 预留 / 上限", "%d + %d / %d" % [state.population, state.reserved, state.capacity], MINT, "population"],
+		[612, "招募速度", "%d 点 / 月" % state.recruit, VIOLET, "recruit"],
+		[806, "编组人数", "%d / %d" % [state.units.size() - pool.size(), state.units.size()], PAPER, ""],
+		[991, "经营日历", "第 %d 年   %02d 月" % [state.year, state.month], PAPER, ""],
 	]
 	for item in summary:
 		_box(item[0] - 18, 18, 1, 44, EDGE)
-		_label(item[0], 29, item[1], 15, SUB)
-		_label(item[0], 60, item[2], 22, item[3])
+		var text_x: int = item[0]
+		if item[4] != "":
+			Resources.draw(self, item[4], text_x, 28)
+			text_x += 32
+		_label(text_x, 29, item[1], 15, SUB)
+		_label(text_x, 60, item[2], 22, item[3])
 	_button("close", 1238, 17, 178, 46, "返回战前确认" if state.phase == "prepare" else "返回地下城", true, 18)
 	_recruitment()
 	_queue()
@@ -172,7 +177,11 @@ func _recruitment() -> void:
 	var managing: bool = state.phase == "manage"
 	_box(24, 100, 480, 438, PANEL, EDGE)
 	_label(42, 137, "怪物招募" if managing else "怪物图鉴", 21)
-	_label(187, 136, "下单扣款并预留人口" if managing else "战前仅可调整编组", 16, SUB)
+	if managing:
+		Resources.draw_inline(self, FACE, Vector2(187, 136),
+			"排队时支付{gold}，并预留{population}", 16, SUB)
+	else:
+		_label(187, 136, "战前仅可调整编组", 16, SUB)
 	var y := 152
 	for kind in rules.monsters:
 		var m: Dictionary = rules.monsters[kind]
@@ -195,7 +204,7 @@ func _recruitment() -> void:
 				action = "金币不足"
 			_button("order:" + kind, 334, y + 45, 147, 36, "%s  %d 金" % [action, price], true, 16, action == "招募")
 		else:
-			_label(342, y + 52, "工作量 %d / 月" % m.labor, 16, MINT)
+			_label(342, y + 52, "劳动力 %d 点 / 月" % m.labor, 16, MINT)
 		y += 95
 
 
@@ -208,7 +217,7 @@ func _queue() -> void:
 	if not managing:
 		_label(42, 622, "本月已结算，未完成的订单保留进度。", 15, SUB)
 	elif state.recruit == 0:
-		_label(42, 622, "暂无招募能力。可先排队，招募站完工次月推进。", 15, GOLD)
+		_label(42, 622, "本月招募速度为 0。可先排队，招募站完工次月开始招募。", 15, GOLD)
 	else:
 		_label(42, 622, "按顺序逐只招募，取消退全款并清空该笔进度。", 15, SUB)
 	if orders.is_empty():
@@ -257,7 +266,8 @@ func _formation() -> void:
 	_slots(-1, POOL_Y, pool, pool_page * SLOTS)
 	_box(524, 293, 892, 517, PANEL, EDGE)
 	_label(546, 333, "出战顺序", 21)
-	_label(690, 332, "先上后下  ·  左侧先承伤  ·  跳过空队  ·  每格 1 点", 16, SUB)
+	Resources.draw_inline(self, FACE, Vector2(654, 332),
+		"先上后下、左侧先承伤、空队跳过 · 每格 1 {command}", 15, SUB)
 	_button("new", 1053, 307, 158, 38, "+  新建小队", true, 17)
 	_pager("teams", 1244, 310, team_page, _page_count(state.squads.size(), TEAMS))
 	if state.squads.is_empty():
@@ -274,7 +284,8 @@ func _formation() -> void:
 		_label(546, y - 26, "第 %d 队" % (i + 1), 19, GOLD)
 		var points := _points(members)
 		var capacity := int(rules.globals.SQUAD_CAP)
-		_label(666, y - 26, "指挥   %d / %d" % [points, capacity], 16, MINT)
+		Resources.draw(self, "command", 666, y - 45)
+		_label(696, y - 26, "指挥点  %d / %d" % [points, capacity], 16, MINT)
 		if points == capacity:
 			_label(831, y - 26, "满编", 15, MINT)
 		elif members.is_empty():
@@ -344,7 +355,7 @@ func _footer() -> void:
 		var id := int(key.get_slice(":", 3))
 		if id >= 0 and picked < 0:
 			var m: Dictionary = rules.monsters[actors[id]]
-			message = "%s #%d    生命 %d    攻击 %d    护甲 %d    间隔 %.1f 秒    指挥 %d    工作量 %d" % [
+			message = "%s #%d    生命 %d    攻击 %d    护甲 %d    间隔 %.1f 秒    指挥点 %d    劳动力 %d" % [
 				m.name, id, m.hp, m.attack, m.armor, m.interval_ms / 1000.0, m.command, m.labor]
 			tint = PAPER
 	if not right_targets.is_empty():

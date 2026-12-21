@@ -387,8 +387,8 @@ func _locate(id: int) -> void:
 			board.set_selection(order.cells)
 			var why := ""
 			if state.forecast.assigned[id] == 0 and state.forecast.available > 0:
-				why = "    本月工作量已分给前序工程。"
-			_notice("第 %d 项   %s   剩余工作量 %d%s" % [i+1, title_of(order.type), order.work-order.progress, why])
+				why = "    本月劳动力已分给前面的工程。"
+			_notice("第 %d 项   %s   施工进度 %d/%d%s" % [i+1, title_of(order.type), order.progress, order.work, why])
 			return
 
 func _cmd() -> Dictionary:

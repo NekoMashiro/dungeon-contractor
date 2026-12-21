@@ -1,6 +1,7 @@
 extends Control
 
 const FACE = preload("res://fonts/DungeonSC.ttf")
+const Resources = preload("res://ui/resources.gd")
 const PAGE := 4
 const BUILD_KEYS := ["MINE","DEN","DEN_L","RECRUIT"]
 const INK := Color("#10131d")
@@ -100,15 +101,19 @@ func _header() -> void:
     draw_texture_rect(icons.CORE,Rect2(24,14,52,52),false)
     _label(86,51,"地城承包商",27,GOLD)
     var entries := [
-        [264,"金币",str(state.gold),GOLD],
-        [412,"人口  ·  已用 + 预留 / 上限","%d + %d / %d" % [state.population,state.reserved,state.capacity],MINT],
-        [650,"工作量","%d / 月" % state.labor,PAPER],
-        [830,"招募能力 · 在招 %d" % state.recruits.size(),"%d / 月" % state.recruit,VIOLET],
-        [1020,"经营日历","第 %d 年   %02d 月" % [state.year,state.month],PAPER]]
+        [264,"金币",str(state.gold),GOLD,"gold"],
+        [412,"人口  ·  已用 + 预留 / 上限","%d + %d / %d" % [state.population,state.reserved,state.capacity],MINT,"population"],
+        [650,"劳动力","%d 点 / 月" % state.labor,PAPER,"labor"],
+        [806,"招募速度 · 排队 %d 只" % state.recruits.size(),"%d 点 / 月" % state.recruit,VIOLET,"recruit"],
+        [1020,"经营日历","第 %d 年   %02d 月" % [state.year,state.month],PAPER,""]]
     for item in entries:
         _box(item[0]-18,18,1,44,EDGE)
-        _label(item[0],29,item[1],15,SUB)
-        _label(item[0],60,item[2],22,item[3])
+        var text_x: int = item[0]
+        if item[4] != "":
+            Resources.draw(self,item[4],text_x,28)
+            text_x += 32
+        _label(text_x,29,item[1],15,SUB)
+        _label(text_x,60,item[2],22,item[3])
     _cheats_button(1168,19)
     _button("reset",1304,19,112,42,"重新开局")
 
@@ -116,10 +121,13 @@ func _cheats_button(x: int, y: int) -> void:
     _button("cheats",x,y,122,42,"作弊已用  C" if state.debug_used else "作弊面板  C",state.debug_used,false,15)
 
 func _benefit(b: Dictionary) -> String:
-    if b.labor: return "%d 工作量产 %d 金" % [b.labor,b.labor*b.yield_per_work]
-    if b.recruit: return "招募能力 +%d / 月" % b.recruit
-    if b.income: return "月收入 +%d    人口上限 +%d" % [b.income,b.capacity]
-    return "人口上限 +%d" % b.capacity
+    if b.labor:
+        return "%d {work}产 %d {coin}" % [b.labor,b.labor*b.yield_per_work]
+    if b.recruit:
+        return "{recruit_speed} +%d 点/月" % b.recruit
+    if b.income:
+        return "月产 %d {coin} · {population_cap} +%d" % [b.income,b.capacity]
+    return "{population_cap} +%d" % b.capacity
 
 func _tools() -> void:
     _label(42,137,"建造工坊",22)
@@ -137,12 +145,13 @@ func _tools() -> void:
             _right(286,y+30,"免费",16,MINT)
         else:
             _right(286,y+30,"%d 金" % b.cost,16,GOLD if b.cost<=state.gold else RED)
-        _label(100,y+58,"%d 格   %s" % [b.area,_benefit(b)],15,SUB)
+        Resources.draw_inline(self,FACE,Vector2(100,y+58),
+            "%d 格 ·%s" % [b.area,_benefit(b)],14,SUB)
         y += 86
     _box(42,571,256,1,EDGE)
     if not chosen.is_empty():
         _label(42,609,title_of(chosen.type),20,GOLD)
-        _label(42,642,_benefit(rules.buildings[chosen.type]),17,SUB)
+        Resources.draw_inline(self,FACE,Vector2(42,642),_benefit(rules.buildings[chosen.type]),17,SUB)
         if chosen.type != "CORE":
             _button("relocate",42,690,120,48,"搬迁  M")
             _button("remove",178,690,120,48,"拆除  B")
@@ -164,9 +173,15 @@ func _tools() -> void:
             x += 52
         _button("rotate",42,700,120,46,"旋转  R")
         _button("flip",178,700,120,46,"左右翻转 F",mirror)
+    elif tool=="dig":
+        _label(42,610,"挖掘岩层",18,GOLD)
+        _label(42,649,"左键拖动，框选挖掘区域",16,SUB)
+        Resources.draw_inline(self,FACE,Vector2(42,686),
+            "每挖 1 格需 %d 点{work}" % rules.globals.DIG_WORK,16,SUB)
+        _label(42,723,"完工后可在空地建造",16,SUB)
     else:
-        _label(42,610,"挖掘岩层" if tool=="dig" else "操作提示",18,GOLD)
-        var lines := ["左键拖动，框选挖掘区域","每格消耗 %d 点工作量" % rules.globals.DIG_WORK,"完工后可在空地建造"] if tool=="dig" else ["点击建筑可搬迁或拆除","左键工程查看排队位置","右键点击或划过工程可取消"]
+        _label(42,610,"操作提示",18,GOLD)
+        var lines := ["点击建筑可搬迁或拆除","左键工程查看排队位置","右键点击或划过工程可取消"]
         for i in lines.size():
             _label(42,649+i*37,lines[i],16,SUB)
 
@@ -181,7 +196,8 @@ func _economy() -> void:
     _label(1142,254,"预计余额",16,SUB)
     _right(1398,254,"%d 金" % f.balance,17,GOLD)
     _box(1142,275,256,1,EDGE)
-    _label(1142,306,"工作量分配",17)
+    Resources.draw(self,"labor",1142,286)
+    _label(1172,306,"劳动力分配",17)
     _right(1398,306,"施工可用 %d" % f.available,16,SUB)
     _box(1142,324,256,10,EDGE)
     var unit := 256.0/maxi(1,state.labor)
@@ -237,7 +253,10 @@ func _footer() -> void:
     if debug_building: hint = "作弊放置   ·   点击地图立即完工   Tab 切换形状   R 旋转   F 镜像   右键取消"
     if notice!="": hint = notice
     if state.forecast.available == 0 and not state.orders.is_empty():
-        _label(46,832,"施工暂停   ·   金矿占用了全部工作量，可招募工人或拆除金矿。",18,RED)
+        var stalled := "本月没有劳动力，工程不会推进。"
+        if state.forecast.production > 0:
+            stalled = "本月劳动力都用于采金，工程不会推进。招募怪物可增加后续月份的劳动力。"
+        _label(46,832,stalled,18,RED)
         _label(46,860,hint,16,SUB)
     else:
         _label(46,845,hint,18,RED if warning and notice!="" else PAPER)
@@ -251,11 +270,13 @@ func _dialog() -> void:
         _label(420,330,"结束本月前",26,GOLD)
         var y := 386
         if idle_recruit > 0:
-            _label(420,y,"还可招募怪物，本月剩余 %d 点招募进度。" % idle_recruit,20,VIOLET)
+            Resources.draw_inline(self,FACE,Vector2(420,y),
+                "本月还可投入 %d 点{recruit}。" % idle_recruit,20,VIOLET)
             y += 44
         if idle_work > 0:
-            _label(420,y,"还有 %d 点空闲工作量，可安排挖掘或建造。" % idle_work,20,MINT)
-        _label(420,483,"未用的工作量和招募进度不会保留到下月。",17,SUB)
+            Resources.draw_inline(self,FACE,Vector2(420,y),
+                "还有 %d 点{work}可用于挖掘或建造。" % idle_work,20,MINT)
+        _label(420,483,"未用的劳动力和招募额度不会结转，已累积的进度会保留。",17,SUB)
         _button("close",420,531,164,54,"返回安排  Esc")
         _button("silence",598,531,202,54,"结束并本局不再提醒")
         _button("continue_month",814,531,206,54,"仍然结束  空格",false,true)
