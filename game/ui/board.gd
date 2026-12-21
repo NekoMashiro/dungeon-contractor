@@ -24,6 +24,7 @@ var _terrain: ImageTexture
 var _icons: Dictionary = {}
 var _state: Dictionary
 var _preview: Array = []
+var _affected: Array = []
 var _valid: bool
 var _selection: Array = []
 var _pointer := OUT
@@ -47,14 +48,15 @@ func building_icons() -> Dictionary:
 
 func set_view(snapshot: Dictionary, rules: Dictionary) -> void:
     var grid := Vector2i(int(rules.globals.MAP_W), int(rules.globals.MAP_H))
-    if not _terrain or _grid != grid or _state.dug != snapshot.dug:
+    if not _terrain or _grid != grid or _state.dug != snapshot.dug or _state.seed != snapshot.seed:
         _grid = grid
-        _make_terrain(snapshot.dug)
+        _make_terrain(snapshot.dug, snapshot.terrain)
     _state = snapshot
     queue_redraw()
 
 
-func set_preview(cells: Array, valid: bool) -> void:
+func set_preview(cells: Array, valid: bool, affected: Array = []) -> void:
+    _affected = affected.duplicate()
     _preview = cells.duplicate()
     _valid = valid
     queue_redraw()
@@ -135,7 +137,7 @@ func _sweep_to(pos: Vector2) -> void:
 
 
 # The stone work is baked only on excavation. Grid overlays can redraw independently.
-func _make_terrain(dug: Dictionary) -> void:
+func _make_terrain(dug: Dictionary, terrain: Dictionary) -> void:
     var dims := _grid * TILE
     var img := Image.create(dims.x, dims.y, false, Image.FORMAT_RGBA8)
     img.fill(Color("#111523"))
@@ -148,7 +150,7 @@ func _make_terrain(dug: Dictionary) -> void:
             if dug.has(cell):
                 _floor_tile(img, p, rng)
             else:
-                _rock_tile(img, p, rng)
+                _rock_tile(img, p, rng, terrain[cell])
     # Light cut edges show the perimeter of connected chambers.
     for cell: Vector2i in dug:
         var p := cell * TILE
@@ -175,10 +177,14 @@ func _box(img: Image, p: Vector2i, x: int, y: int, w: int, h: int, c: Color) -> 
         img.fill_rect(rect, c)
 
 
-func _rock_tile(img: Image, p: Vector2i, rng: RandomNumberGenerator) -> void:
+func _rock_tile(img: Image, p: Vector2i, rng: RandomNumberGenerator, cost: int) -> void:
     var offset := Vector2(p) / Vector2(img.get_size()) - Vector2(0.5, 0.5)
     var light := rng.randf_range(0.0, 0.052) - offset.length_squared() * 0.23
     var stone := Color("#252c3c").lightened(maxf(0.0, light)).darkened(maxf(0.0, -light) * 4)
+    if cost == 2:
+        stone = Color("#455b79").lightened(maxf(0.0, light))
+    elif cost == 0:
+        stone = Color("#21152f")
     var edge := stone.lightened(0.08)
     var shade := stone.darkened(0.31)
     _box(img, p, 1, 2, 30, 29, shade)
@@ -198,16 +204,15 @@ func _rock_tile(img: Image, p: Vector2i, rng: RandomNumberGenerator) -> void:
         var w := rng.randi_range(2, 6)
         _box(img, p, x, y, w, 2, shade)
         _box(img, p, x, y - 1, w - 1, 1, edge)
-    var roll := rng.randf()
-    if roll < 0.042:
-        var gem := Color("#668bb5") if roll < 0.029 else Color("#8b72ac")
-        _box(img, p, 4, 21, 22, 4, shade)
-        for i in 3:
-            var h := [8, 15, 6][i] as int
-            var x := 6 + i * 6
-            _box(img, p, x, 22 - h, 5, h, gem.darkened(0.43))
-            _box(img, p, x, 22 - h, 2, h - 2, gem)
-            _box(img, p, x + 1, 20 - h, 2, 3, gem.lightened(0.23))
+    # Cost markings remain distinguishable without colour.
+    if cost == 2:
+        for x in [11, 18]:
+            _box(img, p, x, 10, 4, 11, "#182337")
+            _box(img, p, x, 9, 4, 10, "#a6cbf4")
+    elif cost == 0:
+        for i in range(-3, 4):
+            _box(img, p, 14 + i*2, 13 + i*2, 4, 4, "#ce9bff")
+            _box(img, p, 14 - i*2, 13 + i*2, 4, 4, "#ce9bff")
 
 
 func _floor_tile(img: Image, p: Vector2i, rng: RandomNumberGenerator) -> void:
@@ -335,6 +340,8 @@ func _draw() -> void:
         return
     draw_set_transform(Vector2.ZERO, 0, size / Vector2(_grid * TILE))
     draw_texture(_terrain, Vector2.ZERO)
+    for cell: Vector2i in _state.roads:
+        draw_rect(Rect2(cell * TILE + Vector2i(13, 13), Vector2i(6, 6)), Color("#79dfba"))
     for building: Dictionary in _state.buildings:
         _room(building, false)
     for order: Dictionary in _state.orders:
@@ -349,6 +356,10 @@ func _draw() -> void:
     elif _pointer != OUT:
         _tile(_pointer, Color("#ffffff22"))
         _outline([_pointer], Color("#fff0c5"), 2)
+    if not _affected.is_empty():
+        for cell: Vector2i in _affected:
+            _tile(cell, Color("#ff5d6160"))
+        _outline(_affected, Color("#ff9089"), 4)
 
 
 func _tile(cell: Vector2i, c: Color) -> void:
@@ -409,7 +420,7 @@ func _room(item: Dictionary, pending: bool) -> void:
         pos.y -= 2
     var area := Rect2(pos, Vector2.ONE * icon_size)
     draw_texture_rect(_icons[item.type], area, false, Color.WHITE if not pending else Color("#ffffffa8"))
-    if pending and item.type != "DIG":
+    if pending and (item.type != "DIG" or item.work > 1):
         var bar := Rect2(origin.x * TILE + 4, origin.y * TILE + side - 8, side - 8, 5)
         draw_rect(bar, Color("#100e18"))
         bar.size.x *= float(item.progress) / maxf(1, item.work)

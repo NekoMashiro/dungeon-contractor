@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Layout = preload("res://domain/world/layout.gd")
+
 
 # Runs against completed facilities only. The session commits completions afterwards.
 static func resolve(state: Dictionary, rules: Dictionary) -> Dictionary:
@@ -28,14 +30,38 @@ static func resolve(state: Dictionary, rules: Dictionary) -> Dictionary:
         remaining -= work
         income += int(definition.income) + work * int(definition.yield_per_work)
 
+    var production := labor - remaining
+    var lord := 1 if remaining == 0 else 0
+    remaining += lord
     var available := remaining
     var completed: Array = []
+    var blocked := -1
+    var free := {}
+    var roads: Dictionary = {}
     for order in state.orders:
+        assigned[order.id] = 0
+        if remaining == 0 or blocked != -1:
+            continue
+        if order.type == "DIG":
+            if roads.is_empty():
+                free = Layout.free_cells(state.dug, state.buildings, state.orders)
+                roads = Layout.roads(state.dug, state.buildings, state.orders)
+            if not Layout.adjacent(order.cells[0], roads):
+                blocked = order.id
+                continue
         var work := mini(remaining, order.work - order.progress)
         assigned[order.id] = work
         remaining -= work
         if order.progress + work == order.work:
             completed.append(order.id)
+            if order.type == "DIG":
+                Layout.expand_roads(order.cells[0], roads, free)
+
+    var lord_hint := ""
+    if lord > 0 and remaining == 0 and not state.lord_used:
+        lord_hint = "所有人都去挖矿了，你只好亲自上工。本月仍可推进 1 点工程。"
+        if labor == 0:
+            lord_hint = "城主亲自上工，本月可推进 1 点工程。"
 
     # Recruiting uses station capacity, independently of mining and construction labor.
     var recruit_left := recruit
@@ -50,7 +76,8 @@ static func resolve(state: Dictionary, rules: Dictionary) -> Dictionary:
     return {
         "year": state.year, "month": state.month, "income": income, "upkeep": upkeep,
         "net": income - upkeep, "balance": state.gold + income - upkeep,
-        "production": labor - available, "available": available, "spent": available - remaining,
+        "lord": lord, "lord_hint": lord_hint, "blocked": blocked,
+        "production": production, "available": available, "spent": available - remaining,
         "completed": completed, "assigned": assigned, "population": population,
         "capacity": capacity, "labor": labor, "recruit": recruit, "recruited": recruited
     }

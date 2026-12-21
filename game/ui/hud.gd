@@ -29,6 +29,7 @@ var chosen := {}
 var shape := ""
 var tool := "select"
 var notice := ""
+var preview_error := ""
 var warning := false
 var moving := -1
 var selected_order := -1
@@ -83,8 +84,11 @@ func _draw() -> void:
     _box(1124,100,292,680,PANEL,EDGE)
     _box(334,138,772,644,INK,EDGE)
     _button("army",336,92,162,39,"招募与军团  A",true)
-    if not state.orders.is_empty():
-        _label(511,124,"预计完工   1 / 2 / 3 回合     ···  更久或停工",16,SUB)
+    _label(519,118,"松土 1 点",15,SUB)
+    _label(608,118,"Ⅱ 硬岩 2 点",15,Color("#a6cbf4"))
+    _label(710,118,"× 黑曜石不可挖",15,VIOLET)
+    _box(844,109,6,6,MINT)
+    _label(856,118,"核心通路",15,MINT)
     if state.month >= rules.globals.WARNING_MONTH:
         _button("intel",952,92,152,39,"勇者情报",true)
     else:
@@ -130,6 +134,15 @@ func _benefit(b: Dictionary) -> String:
         return "月产 %d {coin} · {population_cap} +%d" % [b.income,b.capacity]
     return "{population_cap} +%d" % b.capacity
 
+func _shape_icon(id: String, x: int, y: int, step: int, tint: Color) -> void:
+    var extent := Vector2i.ZERO
+    for c in rules.shapes[id]:
+        extent = extent.max(Vector2i(c[0],c[1]))
+    var start := Vector2i(x,y) - (extent + Vector2i.ONE) * step / 2
+    for c in rules.shapes[id]:
+        var p := start + Vector2i(c[0],c[1]) * step
+        _box(p.x,p.y,step-1,step-1,tint)
+
 func _tools() -> void:
     _label(42,137,"建造工坊",22)
     _button("tool:select",42,156,120,44,"选择  S",tool=="select")
@@ -146,8 +159,14 @@ func _tools() -> void:
             _right(286,y+30,"免费",16,MINT)
         else:
             _right(286,y+30,"%d 金" % b.cost,16,GOLD if b.cost<=state.gold else RED)
-        Resources.draw_inline(self,FACE,Vector2(100,y+58),
-            "%d 格 ·%s" % [b.area,_benefit(b)],14,SUB)
+        if b.labor:
+            _label(100,y+58,"%d 劳力产 %d 金" % [b.labor,b.labor*b.yield_per_work],14,SUB)
+        else:
+            Resources.draw_inline(self,FACE,Vector2(100,y+58),_benefit(b),14,SUB)
+        var options: Array = state.shapes[kind]
+        for i in options.size():
+            var x := 273 - (options.size()-1-i)*31
+            _shape_icon(options[i],x,y+53,6,GOLD if kind==tool and options[i]==shape else SUB)
         y += 86
     _box(42,571,256,1,EDGE)
     if not chosen.is_empty():
@@ -160,29 +179,25 @@ func _tools() -> void:
             _label(42,699,"核心位置固定",17,SUB)
     elif rules.buildings.has(tool):
         _label(42,607,"搬迁建筑" if moving>=0 else "选择占地",18,GOLD)
-        if moving<0 and rules.buildings[tool].shapes.size()>1:
+        _label(175,652,"%d 格" % rules.buildings[tool].area,16,SUB)
+        if moving<0 and state.shapes[tool].size()>1:
             _right(298,607,"Tab 切换",16,SUB)
         var x := 42
-        for s in rules.buildings[tool].shapes:
+        for s in state.shapes[tool]:
             if moving>=0 and s!=shape: continue
             _button("shape:"+s,x,625,46,46,"",shape==s)
-            var extent := Vector2i.ZERO
-            for c in rules.shapes[s]:
-                extent = extent.max(Vector2i(c[0],c[1]))
-            for c in rules.shapes[s]:
-                _box(x+20-extent.x*4+int(c[0])*8,645-extent.y*4+int(c[1])*8,6,6,GOLD if s==shape else SUB)
+            _shape_icon(s,x+23,648,8,GOLD if s==shape else SUB)
             x += 52
         _button("rotate",42,700,120,46,"旋转  R")
         _button("flip",178,700,120,46,"左右翻转 F",mirror)
     elif tool=="dig":
         _label(42,610,"挖掘岩层",18,GOLD)
-        _label(42,649,"左键拖动，框选挖掘区域",16,SUB)
-        Resources.draw_inline(self,FACE,Vector2(42,686),
-            "每挖 1 格需 %d 点{work}" % rules.globals.DIG_WORK,16,SUB)
-        _label(42,723,"完工后可在空地建造",16,SUB)
+        _label(42,649,"从核心通路旁开始，左键框选",16,SUB)
+        _label(42,686,"挖通一格，通路向外延伸一格",16,SUB)
+        _label(42,723,"硬岩挖到一半仍不能通行",16,SUB)
     else:
         _label(42,610,"操作提示",18,GOLD)
-        var lines := ["点击建筑可搬迁或拆除","左键工程查看排队位置","右键点击或划过工程可取消"]
+        var lines := ["建筑须紧邻核心通路","空地上下左右相通，建筑挡路","右键点击或划过工程可取消"]
         for i in lines.size():
             _label(42,649+i*37,lines[i],16,SUB)
 
@@ -198,10 +213,10 @@ func _economy() -> void:
     _right(1398,254,"%d 金" % f.balance,17,GOLD)
     _box(1142,275,256,1,EDGE)
     Resources.draw(self,"labor",1142,286)
-    _label(1172,306,"劳动力分配",17)
+    _label(1172,306,"城主施工 +1" if f.lord else "劳动力分配",17,GOLD if f.lord else PAPER)
     _right(1398,306,"施工可用 %d" % f.available,16,SUB)
     _box(1142,324,256,10,EDGE)
-    var unit := 256.0/maxi(1,state.labor)
+    var unit := 256.0/maxi(1,state.labor+f.lord)
     var used := int(unit*f.production)
     _box(1142,324,used,10,GOLD)
     _box(1142+used,324,int(unit*f.spent),10,MINT)
@@ -235,7 +250,10 @@ func _queue() -> void:
             desc += " (%d, %d)" % [o.cells[0].x,o.cells[0].y]
         _label(1142,y+22,"%d. %s" % [i+1,desc],15)
         var amount:int = f.assigned[o.id]
-        _label(1142,y+47,"%d/%d  +%d   已付%d金" % [o.progress,o.work,amount,o.cost],13,MINT if amount else SUB)
+        if o.id == f.blocked:
+            _label(1142,y+47,"%d/%d   等待通路" % [o.progress,o.work],14,RED)
+        else:
+            _label(1142,y+47,"%d/%d  +%d   已付%d金" % [o.progress,o.work,amount,o.cost],13,MINT if amount else SUB)
         if i>0:
             _button("top"+suffix,1272,y+9,45,37,"置顶",false,false,15)
             _button("up"+suffix,1321,y+9,23,37,"↑")
@@ -253,14 +271,19 @@ func _footer() -> void:
     if tool=="dig": hint = "在岩层上按住鼠标左键拖动，释放后提交挖掘。"
     if debug_building: hint = "作弊放置   ·   点击地图立即完工   Tab 切换形状   R 旋转   F 镜像   右键取消"
     if notice!="": hint = notice
-    if state.forecast.available == 0 and not state.orders.is_empty():
-        var stalled := "本月没有劳动力，工程不会推进。"
-        if state.forecast.production > 0:
-            stalled = "本月劳动力都用于采金，工程不会推进。招募怪物可增加后续月份的劳动力。"
-        _label(46,832,stalled,18,RED)
-        _label(46,860,hint,16,SUB)
-    else:
-        _label(46,845,hint,18,RED if warning and notice!="" else PAPER)
+    if preview_error != "":
+        hint = preview_error
+    var tint := RED if preview_error != "" or (warning and notice != "") else PAPER
+    _label(46,831,hint,17,tint,1034)
+    var note := "地图角标为预计完工回合数，··· 表示超过三回合或暂时停工。"
+    if state.forecast.blocked >= 0:
+        note = "挖掘等待通路。请调整队列，优先挖通前面的格子，或移开挡路的建筑。"
+    elif state.year == 1 and state.month == 1:
+        note = "金矿能增加收入，招募站能招募更多工人。"
+    if state.forecast.lord_hint != "":
+        note = state.forecast.lord_hint
+    _label(46,860,note,16,GOLD if state.forecast.lord_hint != "" else SUB)
+    _right(1080,860,"种子 %d" % state.seed,15,SUB)
     _button("end",1124,800,292,76,"进入战前确认    空格" if state.month == rules.globals.MONTHS_YEAR else "结束本月    空格",false,true,21)
 
 func _dialog() -> void:
@@ -299,7 +322,7 @@ func _dialog() -> void:
     _box(484,325,472,250,PANEL,EDGE)
     var reset := modal=="reset"
     _label(520,388,"重新开局？" if reset else "拆除%s？" % title_of(chosen.type),24,GOLD)
-    _label(520,438,"当前地下城与经营记录将清空。" if reset else "释放所有占地，退还 %d 金。" % floori(chosen.cost*rules.globals.REFUND_PCT/100.0),18)
+    _label(520,438,"清空经营记录，并随机生成新地图和形状。" if reset else "释放所有占地，退还 %d 金。" % floori(chosen.cost*rules.globals.REFUND_PCT/100.0),18)
     _button("close",520,483,186,52,"取消")
     _button("yes" if reset else "confirm",734,483,186,52,"确认",false,true)
 

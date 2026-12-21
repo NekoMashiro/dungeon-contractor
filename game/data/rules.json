@@ -9,7 +9,7 @@
     "START_DUG_H": 6,
     "CORE_X": 11,
     "CORE_Y": 9,
-    "START_GOLD": 90,
+    "START_GOLD": 120,
     "MONTHS_YEAR": 12,
     "WARNING_MONTH": 10,
     "WIN_YEARS": 3,
@@ -345,5 +345,5 @@
     "GOBLIN": 4,
     "CORE": 1
   },
-  "digest": "8526527985c96e9d800cd12199b87be47abc47184d7bee5ca368842bc288ab55"
+  "digest": "8e712a98629b5f69df9835f0dd6e726ace8585ebb9202d62df06064b7675daeb"
 }

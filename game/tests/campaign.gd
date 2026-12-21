@@ -36,9 +36,9 @@ func _send(cmd: Dictionary, expect_ok := true) -> void:
         _check(game.view() == before, "Rejected command changed state")
 
 
-func _build(type: String, x: int, y: int) -> void:
+func _build(type: String, x: int, y: int, mirror := false) -> void:
     _send({"op":"build", "type":type, "shape":"DEN8" if type == "DEN_L" else "SQUARE",
-        "anchor":Vector2i(x,y), "rotation":0, "mirror":false})
+        "anchor":Vector2i(x,y), "rotation":0, "mirror":mirror})
 
 
 func _recruit(type: String, count: int) -> void:
@@ -51,18 +51,22 @@ func _opening(month: int) -> void:
             _build("MINE", 9, 7)
             _build("RECRUIT", 13, 7)
         2:
-            _build("MINE", 11, 7)
+            _build("MINE", 9, 11)
         4:
             _recruit("GOBLIN", 2)
         5:
-            _build("DEN", 9, 9)
+            _build("DEN", 13, 11)
+        6:
+            # Leave a cross of roads through the starting area. Excavate side rooms.
+            _send({"op":"dig", "a":Vector2i(7,8), "b":Vector2i(8,9)})
         7:
             _recruit("TROLL", 1)
         9:
-            _build("DEN", 13, 9)
+            _build("DEN", 7, 8)
+            _send({"op":"dig", "a":Vector2i(15,8), "b":Vector2i(16,9)})
         12:
             _recruit("TROLL", 1)
-            _build("MINE", 9, 11)
+            _build("MINE", 15, 8)
 
 
 func _expansion(month: int) -> void:
@@ -70,17 +74,17 @@ func _expansion(month: int) -> void:
         1:
             _recruit("GOBLIN", 2)
         2:
-            _send({"op":"dig", "a":Vector2i(3,5), "b":Vector2i(5,10)})
+            _send({"op":"dig", "a":Vector2i(9,4), "b":Vector2i(14,6)})
         7:
-            _build("DEN_L", 3, 5)
+            _build("DEN_L", 9, 4)
         8:
-            _build("DEN_L", 3, 8)
+            _build("DEN_L", 12, 4, true)
         11:
             _recruit("TROLL", 4)
 
 
 func _campaign(expand: bool) -> void:
-    game = Session.new(rules)
+    game = Session.new(rules, 5)  # Three square options and soft soil north of the core.
     var years := 3 if expand else 2
     var previous_history: Array = []
     for year in range(1, years + 1):
@@ -156,7 +160,7 @@ func _campaign(expand: bool) -> void:
         else:
             _send({"op":"next_year"})
             var january := game.view()
-            for key in ["gold","ledger","dug","buildings","units","roster","squads","recruits","orders","reserved"]:
+            for key in ["seed","terrain","shapes","roads","gold","ledger","dug","buildings","units","roster","squads","recruits","orders","reserved"]:
                 _check(january[key] == ready[key], "Year boundary changed " + key)
             _check(january.history == previous_history, "Lost annual history")
             _send({"op":"next_year"}, false)

@@ -27,8 +27,8 @@ func right_motion(control: Control, pos: Vector2) -> void:
     control._gui_input(event)
 
 func check_right_gestures(ui) -> void:
-    var a := Vector2i(17, 0)
-    var b := Vector2i(23, 0)
+    var a := Vector2i(8, 6)
+    var b := Vector2i(14, 6)
     expect(ui._submit({"op":"dig","a":a,"b":b}), "queue test excavation")
     var orders: Array = ui.state.orders.duplicate(true)
     expect(orders.size() == 7, "seven excavation orders")
@@ -39,29 +39,30 @@ func check_right_gestures(ui) -> void:
     orders.push_front(top)
     ui._action("top:%d" % top.id)
     expect(ui.state.orders == orders, "prioritize preserves order data and relative order of other jobs")
-    expect(ui.page == 0 and ui.selected_order == top.id and ui.state.forecast.assigned[top.id] == top.work,
+    expect(ui.page == 0 and ui.selected_order == top.id and ui.state.forecast.blocked == top.id,
         "prioritize locates the job and updates forecast")
+    expect("等待通路" in ui._order_detail(top, 0)[3], "isolated queue head explains the blockage")
     expect(not ui.session.preview({"op":"prioritize","id":top.id,"revision":ui.state.revision}).ok,
         "already first")
     ui._tool("dig")
-    right_button(ui.board, Vector2(560, 16), true)
-    right_motion(ui.board, Vector2(800, 16))
-    right_button(ui.board, Vector2(800, 16), false)
+    right_button(ui.board, Vector2(272, 208), true)
+    right_motion(ui.board, Vector2(800, 208))
+    right_button(ui.board, Vector2(800, 208), false)
     expect(ui.tool == "select" and ui.state.orders.size() == 7, "right tool cancel does not begin a sweep")
-    right_button(ui.board, Vector2(560, 16), true)
-    right_motion(ui.board, Vector2(800, 16))
-    right_button(ui.board, Vector2(800, 16), false)
-    expect(ui.state.orders.is_empty() and ui.state.gold == 90, "right sweep cancels skipped-over excavation orders")
+    right_button(ui.board, Vector2(272, 208), true)
+    right_motion(ui.board, Vector2(800, 208))
+    right_button(ui.board, Vector2(800, 208), false)
+    expect(ui.state.orders.is_empty() and ui.state.gold == 120, "right sweep cancels skipped-over excavation orders")
 
     for x in [9, 13]:
         expect(ui._submit({"op":"build","type":"MINE","anchor":Vector2i(x, 7),
             "shape":"SQUARE","rotation":0,"mirror":false}), "queue a paid building")
-    expect(ui.state.orders.size() == 2 and ui.state.gold < 90, "paid orders reserved")
+    expect(ui.state.orders.size() == 2 and ui.state.gold < 120, "paid orders reserved")
     right_button(ui.board, Vector2(272, 240), true)
     right_motion(ui.board, Vector2(464, 240))
     right_motion(ui.board, Vector2(272, 240))
     right_button(ui.board, Vector2(272, 240), false)
-    expect(ui.state.orders.is_empty() and ui.state.gold == 90 and ui.state.ledger.size() == 4,
+    expect(ui.state.orders.is_empty() and ui.state.gold == 120 and ui.state.ledger.size() == 4,
         "crossing multi-cell projects twice refunds each exactly once")
 
     ui._action("army")
@@ -182,22 +183,24 @@ func check_cheats(ui) -> void:
     await process_frame
     var gold_button: Button = panel.find_child("AddGold", true, false)
     click_at(gold_button.get_global_rect().get_center())
-    expect(ui.state.gold == 340 and ui.state.debug_used, "clicking add gold applies the typed amount and marks the run")
+    expect(ui.state.gold == 370 and ui.state.debug_used, "clicking add gold applies the typed amount and marks the run")
     expect(ui.state.ledger.size() == 1 and ui.state.ledger[0].kind == "debug_gold", "cheat gold appears in the ledger")
     panel.find_child("PlaceBuilding", true, false).pressed.emit()
     expect(ui.overlay == null and ui.debug_building, "cheat building tool opens the map")
-    expect(ui._submit({"op":"dig","a":Vector2i.ZERO,"b":Vector2i.ZERO}), "reserve a cell for excavation")
+    ui._action("shape:SQUARE")
+    var cell := Vector2i(9, 6)
+    expect(ui._submit({"op":"dig","a":cell,"b":cell}), "reserve a cell for excavation")
     var reserved: Dictionary = ui.state.duplicate(true)
-    ui._press(Vector2i.ZERO)
+    ui._press(cell)
     ui._press(Vector2i(23, 19))
     expect(ui.state == reserved and ui.debug_building, "instant building rejects occupied or out-of-bounds cells")
-    var rock := Vector2i(4, 0)
+    var rock := Vector2i(13, 5)
     ui._press(rock)
     expect(ui.state.buildings.size() == 2 and ui.state.orders == reserved.orders and ui.state.dug.has(rock),
         "instant building excavates rock and preserves the queue")
-    expect(not ui.debug_building and ui.state.gold == 340 and ui.state.forecast.income > before.forecast.income,
+    expect(not ui.debug_building and ui.state.gold == 370 and ui.state.forecast.income > before.forecast.income,
         "instant building costs nothing and produces immediately")
-    expect(ui._submit({"op":"demolish","id":ui.state.buildings.back().id}) and ui.state.gold == 340,
+    expect(ui._submit({"op":"demolish","id":ui.state.buildings.back().id}) and ui.state.gold == 370,
         "free building demolition provides no refund")
 
     key_press(KEY_C)
@@ -212,7 +215,7 @@ func check_cheats(ui) -> void:
     panel.find_child("JumpMonth", true, false).get_line_edit().text = "12"
     jump.pressed.emit()
     expect(ui.overlay == null and ui.state.month == 12 and ui.state.phase == "manage", "jump opens the requested operating month")
-    expect(ui.state.orders == reserved.orders and ui.state.gold == 340 and ui.state.history.is_empty(),
+    expect(ui.state.orders == reserved.orders and ui.state.gold == 370 and ui.state.history.is_empty(),
         "jump does not settle skipped months or create reports")
     ui._action("silence")
     expect(ui.state.phase == "prepare" and ui.state.orders.is_empty(), "normal December settlement runs once after the jump")
@@ -257,22 +260,72 @@ func check_hover_detail(ui) -> void:
     expect(not detail.visible and detail._key.is_empty(), "switching screens clears the previous hover")
     ui._modal("")
 
+func check_seed(ui) -> void:
+    var initial: Dictionary = ui.state.duplicate(true)
+    key_press(KEY_C)
+    var field: LineEdit = ui.overlay.find_child("MapSeed", true, false)
+    expect(field.text == str(initial.seed), "debug panel shows the current seed")
+    var restart: Button = ui.overlay.find_child("RestartSeed", true, false)
+    field.text = "-1"
+    restart.pressed.emit()
+    expect(ui.overlay != null and ui.state == initial, "invalid seed does not restart the run")
+    field.text = str(initial.seed)
+    restart.pressed.emit()
+    expect(ui.overlay == null and ui.state == initial, "restarting with the current seed restores the layout")
+    for kind in ["MINE", "DEN", "RECRUIT"]:
+        ui._tool(kind)
+        await process_frame
+        var choices: Array = ui.state.shapes[kind]
+        expect(ui.shape == choices[0] and choices.size() == 2, "first available shape selected")
+        for id in ui.rules.buildings[kind].shapes:
+            expect(ui.areas.has("shape:" + id) == choices.has(id), "only this run's shapes are visible")
+        key_press(KEY_TAB)
+        expect(ui.shape == choices[1], "Tab selects the second shape")
+        key_press(KEY_TAB)
+        expect(ui.shape == choices[0], "Tab wraps to the first shape")
+    ui._tool("select")
+    key_press(KEY_C)
+    ui.overlay.find_child("MapSeed", true, false).text = "2"
+    ui.overlay.find_child("RestartSeed", true, false).pressed.emit()
+    expect(ui.state.seed == 2, "explicit seed applied")
+    await process_frame
+
+func check_road_preview(ui) -> void:
+    var corner := Vector2i(9,7)
+    for anchor in [corner, Vector2i(11,7)]:
+        ui._tool("DEN")
+        ui._action("shape:SQUARE")
+        ui._press(anchor)
+    ui._tool("DEN")
+    ui._action("shape:SQUARE")
+    ui._hover(Vector2i(9,9))
+    expect(corner in ui.board._affected and "切断" in ui.preview_error, "preview highlights the cut-off reservation")
+    ui._hover(Vector2i(13,11))
+    expect(ui.board._affected.is_empty() and ui.preview_error == "", "valid preview removes road warning")
+    ui._tool("dig")
+    ui._press(Vector2i(15,11))
+    ui._release(Vector2i(16,11))
+    expect(ui.preview_error == "" and "已安排挖掘 2 格" in ui.notice, "drag success is visible on release")
+
 func run() -> void:
     var ui = load("res://main.tscn").instantiate()
     root.add_child(ui)
     await process_frame
     check_hover_detail(ui)
     await process_frame
+    await check_seed(ui)
     await check_cheats(ui)
-    ui._reset()
-    expect(not ui.state.debug_used and ui.state.gold == 90 and ui.state.units.size() == 4, "new game clears cheats")
+    ui._reset(2)
+    expect(not ui.state.debug_used and ui.state.gold == 120 and ui.state.units.size() == 4, "new game clears cheats")
+    check_road_preview(ui)
+    ui._reset(2)
     await check_right_gestures(ui)
-    ui._reset()
+    ui._reset(2)
     await check_formation_widths(ui)
     ui._reset()
     await process_frame
     for attempt in 2:
-        expect(ui.state.month == 1 and ui.state.gold == 90, "fresh start")
+        expect(ui.state.month == 1 and ui.state.gold == 120, "fresh start")
         ui._action("army")
         expect(ui.overlay != null, "open roster")
         await process_frame

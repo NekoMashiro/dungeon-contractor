@@ -1,6 +1,7 @@
 extends ColorRect
 
 signal closed
+signal restart(seed_value: int)
 signal command(cmd: Dictionary)
 signal place_building(kind: String)
 
@@ -67,7 +68,7 @@ func setup(state: Dictionary, rules: Dictionary) -> void:
 	var build := _button(build_row, "PlaceBuilding", "去地图放置", func():
 		place_building.emit(buildings.get_selected_metadata()))
 	build.disabled = state.phase != "manage"
-	_label("免费完工，自动挖开占地。可旋转和镜像。")
+	_label("免费完工，自动挖开占地。须保留通路，不能覆盖黑曜石。")
 
 	var date_row := _row("经营日历")
 	var months := int(rules.globals.MONTHS_YEAR)
@@ -89,6 +90,19 @@ func setup(state: Dictionary, rules: Dictionary) -> void:
 		command.emit({"op": "debug_date", "year": int(year.value), "month": int(month.value)}))
 	jump.disabled = not can_jump
 	_label("快进到指定年月。跳过的月份不结算，保留地下城和订单。")
+	var seed_row := _row("地图种子")
+	var field := LineEdit.new()
+	field.name = "MapSeed"
+	field.text = str(state.seed)
+	field.size_flags_horizontal = SIZE_EXPAND_FILL
+	seed_row.add_child(field)
+	_button(seed_row, "RestartSeed", "按种子重开", func():
+		var value := field.text.strip_edges()
+		if not value.is_valid_int() or value.to_int() < 0 or str(value.to_int()) != value:
+			feedback("种子请输入非负整数，不含前导零。", false)
+			return
+		restart.emit(value.to_int()))
+	_label("重开会清空本局进度。使用相同种子可复现地质和建筑形状。")
 	_feedback = _label("已使用作弊的对局会在经营界面和年报标记。", HUD.MINT)
 	refresh(state)
 

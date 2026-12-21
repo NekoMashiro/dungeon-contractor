@@ -32,11 +32,11 @@ func _ready() -> void:
 	portraits = preload("res://ui/units.gd").make_icons()
 	_reset()
 
-func _reset() -> void:
+func _reset(seed_value: int = -1) -> void:
 	skip_reminders = false
 	report_page = 0
 	battle_error = ""
-	session = Session.new(rules)
+	session = Session.new(rules, seed_value)
 	state = {}
 	page = 0
 	_modal("")
@@ -96,6 +96,13 @@ func _update_detail(dt: float) -> void:
 				detail.offer("order:%d" % order.id, pointer, title_of(order.type),
 					_order_detail(order, i), dt)
 				return
+		if not state.dug.has(cursor):
+			var cost: int = state.terrain[cursor]
+			var description := "不可挖掘，框选时自动跳过。"
+			if cost > 0:
+				description = "挖掘需 %d 点{work}，挖通后可通行。" % cost
+			detail.offer("rock:%s" % cursor, pointer, ["黑曜石", "松土", "硬岩"][cost], [description], dt)
+			return
 	detail.clear()
 
 
@@ -125,10 +132,10 @@ func _order_detail(order: Dictionary, index: int) -> Array:
 		completion,
 	]
 	if assigned == 0:
-		if state.labor == 0:
-			lines.append("本月没有可用劳动力。")
-		elif forecast.available == 0:
-			lines.append("本月劳动力都用于采金。")
+		if order.id == forecast.blocked:
+			lines.append("等待通路。请先挖通或调整工程顺序。")
+		elif forecast.blocked >= 0:
+			lines.append("前面的挖掘工程正在等待通路。")
 		else:
 			lines.append("本月劳动力已分给前面的工程。")
 	return lines
@@ -143,7 +150,7 @@ func _tool(value: String) -> void:
 	board.set_selection([])
 	rotation_index = 0
 	mirror = false
-	shape = rules.buildings[value].shapes[0] if rules.buildings.has(value) else ""
+	shape = state.shapes[value][0] if rules.buildings.has(value) else ""
 	notice = ""
 	_preview()
 	queue_redraw()
@@ -216,7 +223,7 @@ func _input(event: InputEvent) -> void:
 				KEY_SPACE: _action("end")
 				KEY_TAB:
 					if moving < 0 and rules.buildings.has(tool):
-						var options: Array = rules.buildings[tool].shapes
+						var options: Array = state.shapes[tool]
 						_action("shape:" + options[(options.find(shape)+1) % options.size()])
 				KEY_B, KEY_M:
 					if chosen.is_empty() or chosen.type == "CORE":
@@ -379,6 +386,9 @@ func _open_cheats() -> void:
 	cheats.closed.connect(_close_cheats)
 	cheats.command.connect(_debug_command)
 	cheats.place_building.connect(_debug_place_building)
+	cheats.restart.connect(func(seed_value: int):
+		_close_cheats()
+		_reset(seed_value))
 	cheats.setup(state, rules)
 
 func _close_cheats() -> void:
@@ -459,7 +469,11 @@ func _locate(id: int) -> void:
 			selected_order = id
 			board.set_selection(order.cells)
 			var why := ""
-			if state.forecast.assigned[id] == 0 and state.forecast.available > 0:
+			if state.forecast.blocked == id:
+				why = "    等待通路。"
+			elif state.forecast.assigned[id] == 0 and state.forecast.blocked >= 0:
+				why = "    前面的挖掘工程正在等待通路。"
+			elif state.forecast.assigned[id] == 0:
 				why = "    本月劳动力已分给前面的工程。"
 			_notice("第 %d 项   %s   施工进度 %d/%d%s" % [i+1, title_of(order.type), order.progress, order.work, why])
 			return
@@ -472,11 +486,17 @@ func _cmd() -> Dictionary:
 		"rotation":rotation_index,"mirror":mirror,"anchor":cursor,"revision":state.revision}
 
 func _preview() -> void:
+	if preview_error != "":
+		preview_error = ""
+		queue_redraw()
 	if cursor == INVALID or tool == "select" or state.is_empty():
 		board.set_preview([], true)
 		return
 	var result: Dictionary = session.preview(_cmd())
-	board.set_preview(result.cells, result.ok)
+	board.set_preview(result.cells, result.ok, result.get("affected", []))
+	if not result.ok:
+		preview_error = result.reason
+		queue_redraw()
 
 func _press(cell: Vector2i) -> void:
 	cursor = cell
@@ -495,7 +515,10 @@ func _press(cell: Vector2i) -> void:
 			if cell in o.cells:
 				_locate(o.id)
 				return
-		_notice("已挖空地，可放置建筑。" if state.dug.has(cell) else "未挖岩层，按 D 开始挖掘。")
+		if state.dug.has(cell):
+			_notice("核心通路，放置建筑后请保留通路。" if state.roads.has(cell) else "此空地与核心不通。")
+		else:
+			_notice(["黑曜石不可挖掘。","松土需 1 点工作量，按 D 开始挖掘。","硬岩需 2 点工作量，按 D 开始挖掘。"][state.terrain[cell]])
 	elif _submit(_cmd()):
 		var moved := moving >= 0
 		var instant := debug_building
@@ -513,5 +536,9 @@ func _release(cell: Vector2i) -> void:
 	var cmd := _cmd()
 	drag = INVALID
 	if _submit(cmd):
+		# The pointer is now over a reservation. Keep the success notice until it moves.
+		preview_error = ""
+		board.set_preview([], true)
 		_notice("已安排挖掘 %d 格。可继续框选，右键退出。" % (state.orders.size() - before))
-	_preview()
+	else:
+		_preview()

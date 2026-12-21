@@ -220,7 +220,7 @@ func _queue() -> void:
 	if not managing:
 		_label(42, 622, "本月已结算，未完成的订单保留进度。", 15, SUB)
 	elif state.recruit == 0:
-		_label(42, 622, "本月招募速度为 0。可先排队，招募站完工次月开始招募。", 15, GOLD)
+		_label(42, 622, "没有已完工的招募站。可先排队，完工次月开始招募。", 15, GOLD)
 	else:
 		_label(42, 622, "按顺序逐只招募，取消退全款并清空该笔进度。", 15, SUB)
 	if orders.is_empty():
@@ -237,7 +237,7 @@ func _queue() -> void:
 		var detail := "进度 %d/%d   剩 %d" % [order.progress, order.work, order.work - order.progress]
 		if managing:
 			var amount: int = state.forecast.assigned.get(order.id, 0)
-			detail += "   本月 +%d" % amount if amount else "   等待中"
+			detail += "   本月 +%d" % amount if amount else ("   等待中" if state.recruit else "   等招募站")
 		_label(92, y + 44, detail, 15, MINT)
 		if managing:
 			_button("earlier:%d" % i, 332, y + 11, 38, 34, "↑", false, 17, i > 0)

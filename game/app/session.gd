@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Grid = preload("res://domain/world/grid.gd")
+const Layout = preload("res://domain/world/layout.gd")
 const Month = preload("res://domain/economy/month.gd")
 const Army = preload("res://domain/army/army.gd")
 const Combat = preload("res://domain/combat/battle.gd")
@@ -9,14 +10,14 @@ var _rules: Dictionary
 var _bounds: Rect2i
 var _next_id := 1
 var _state := {
-	"history": [], "ending": "", "debug_used": false,
+	"lord_used": false, "history": [], "ending": "", "debug_used": false,
 	"revision": 0, "year": 1, "month": 1, "gold": 0, "reserved": 0,
 	"phase": "manage", "units": [], "squads": [], "recruits": [], "result": {},
 	"roster": {}, "dug": {}, "buildings": [], "orders": [], "ledger": [], "last": {}
 }
 
 
-func _init(rules: Dictionary) -> void:
+func _init(rules: Dictionary, seed_value: int = -1) -> void:
 	_rules = rules.duplicate(true)
 	var g: Dictionary = rules.globals
 	_bounds = Rect2i(0, 0, int(g.MAP_W), int(g.MAP_H))
@@ -32,11 +33,18 @@ func _init(rules: Dictionary) -> void:
 	var shape: String = rules.buildings.CORE.shapes[0]
 	var cells := Grid.footprint(rules.shapes[shape], core, 0, false)
 	_state.buildings.append(_item("CORE", cells, shape, 0, false))
+	_state.seed = seed_value if seed_value >= 0 else randi()
+	_state.merge(Layout.generate(_rules, _state.seed, _state.dug, _state.buildings[0]))
+
+
+func _roads() -> Dictionary:
+	return Layout.roads(_state.dug, _state.buildings, _state.orders)
 
 
 func view() -> Dictionary:
 	var result := _state.duplicate(true)
 	var forecast := Month.resolve(_state, _rules)
+	result.roads = _roads()
 	result.forecast = forecast
 	result.eta = _completion_times(forecast)
 	for key in ["population", "capacity", "labor", "recruit"]:
@@ -49,7 +57,8 @@ func _completion_times(first: Dictionary) -> Dictionary:
 	var eta := {}
 	if _state.orders.is_empty() or _state.phase != "manage":
 		return eta
-	var sim := {"orders": _state.orders.duplicate(true), "buildings": _state.buildings.duplicate(),
+	var sim := {"dug": _state.dug.duplicate(), "lord_used": _state.lord_used,
+		"orders": _state.orders.duplicate(true), "buildings": _state.buildings.duplicate(),
 		"roster": _state.roster.duplicate(), "year": _state.year, "month": _state.month,
 		"gold": _state.gold, "units": _state.units.duplicate(), "reserved": _state.reserved,
 		"recruits": _state.recruits.duplicate(true)}
@@ -71,8 +80,10 @@ func _completion_times(first: Dictionary) -> Dictionary:
 
 func _item(type: String, cells: Array, shape: String, rotation: int, mirror: bool) -> Dictionary:
 	var cost := int(_rules.globals.DIG_GOLD)
-	var work := int(_rules.globals.DIG_WORK)
-	if type != "DIG":
+	var work: int
+	if type == "DIG":
+		work = _state.terrain[cells[0]] * int(_rules.globals.DIG_WORK)
+	else:
 		cost = int(_rules.buildings[type].cost)
 		work = int(_rules.buildings[type].work)
 	var id := _next_id
@@ -99,8 +110,8 @@ func _occupied(except_id := -1) -> Dictionary:
 	return occupied
 
 
-func _result(reason := "", cells: Array = []) -> Dictionary:
-	return {"ok": reason.is_empty(), "reason": reason, "cells": cells}
+func _result(reason := "", cells: Array = [], affected: Array = []) -> Dictionary:
+	return {"ok": reason.is_empty(), "reason": reason, "cells": cells, "affected": affected}
 
 
 func preview(cmd: Dictionary) -> Dictionary:
@@ -125,7 +136,13 @@ func preview(cmd: Dictionary) -> Dictionary:
 			var cells := Grid.dig_cells(cmd.a, cmd.b, _state.dug, _occupied())
 			if cells.is_empty():
 				return _result("此处已挖掘或已排队")
-			return _result("", cells)
+			if cmd.a == cmd.b and _state.terrain[cmd.a] == 0:
+				return _result("黑曜石不可挖掘", cells)
+			var free := Layout.free_cells(_state.dug, _state.buildings, _state.orders)
+			var connected := Layout.dig_cells(cells, _state.terrain, _roads(), free)
+			if connected.is_empty():
+				return _result("请从可达道路边缘开始挖掘", cells)
+			return _result("", connected)
 		"build", "move":
 			return _placement(cmd, id)
 		"recruit":
@@ -216,7 +233,7 @@ func _placement(cmd: Dictionary, id: int) -> Dictionary:
 		return _result("该建筑不可放置")
 	var definition: Dictionary = _rules.buildings[type]
 	var shape: String = cmd.shape
-	if not definition.shapes.has(shape) or not cmd.get("anchor") is Vector2i:
+	if not _state.shapes[type].has(shape) or not cmd.get("anchor") is Vector2i:
 		return _result("建筑形状或位置无效")
 	if not cmd.get("rotation") is int or cmd.rotation < 0 or cmd.rotation > 3 or not cmd.get("mirror") is bool:
 		return _result("建筑朝向无效")
@@ -234,8 +251,27 @@ func _placement(cmd: Dictionary, id: int) -> Dictionary:
 			return _result("建筑超出边界", cells)
 		if cmd.op != "debug_build" and not _state.dug.has(cell):
 			return _result("请先挖掘地块", cells)
+		if _state.terrain.get(cell, 1) == 0:
+			return _result("黑曜石不可挖掘", cells)
 		if occupied.has(cell):
 			return _result("地块已占用或预留", cells)
+	# Evaluate the final footprint, including all reserved buildings.
+	var buildings: Array = _state.buildings.duplicate()
+	if cmd.op == "move":
+		buildings.remove_at(_index(buildings, id))
+	var candidate := {"type": type, "cells": cells}
+	var roads := Layout.roads(_state.dug, buildings + [candidate], _state.orders)
+	var affected := []
+	for item in Layout.disconnected(buildings, _state.orders, roads):
+		affected.append_array(item.cells)
+	if not Layout.disconnected([candidate], [], roads).is_empty():
+		affected.append_array(cells)
+		var reason := "新建筑无法到达核心" if cmd.op != "move" else "搬迁后建筑无法到达核心"
+		if affected.size() > cells.size():
+			reason += "，且会切断已有建筑的通路"
+		return _result(reason, cells, affected)
+	if not affected.is_empty():
+		return _result("会切断已有建筑的通路", cells, affected)
 	if cmd.op == "build" and int(definition.cost) > maxi(0, _state.gold):
 		return _result("可用金币不足", cells)
 	return _result("", cells)
@@ -356,6 +392,8 @@ func _end_month() -> void:
 	_record("upkeep", -report.upkeep)
 	_advance_orders(_state, report)
 	Army.advance(_state, report, _rules)
+	if not report.lord_hint.is_empty():
+		_state.lord_used = true
 	_state.last = report
 	if _state.month == int(_rules.globals.MONTHS_YEAR):
 		_state.phase = "prepare"
@@ -371,8 +409,7 @@ static func _advance_orders(target: Dictionary, report: Dictionary) -> void:
 		if order.progress < order.work:
 			pending.append(order)
 		elif order.type == "DIG":
-			if target.has("dug"):
-				target.dug[order.cells[0]] = true
+			target.dug[order.cells[0]] = true
 		else:
 			completed.append(order)
 	completed.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.id < b.id)

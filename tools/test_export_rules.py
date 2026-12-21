@@ -16,17 +16,19 @@ class RulesTests(unittest.TestCase):
         result = rules.convert(self.tables)
         self.assertEqual(json.loads(rules.OUTPUT.read_text("utf-8")), result)
         self.assertEqual(result["initial"], {"CORE": 1, "GOBLIN": 4})
-        self.assertEqual(result["globals"]["START_GOLD"], 90)
+        self.assertEqual(result["globals"]["START_GOLD"], 120)
         self.assertEqual(result["waves"]["1"], ["KNIGHT", "GUARD", "GUARD", "SCOUT"])
         self.assertEqual([len(wave) for wave in result["waves"].values()], [4, 8, 12])
 
     def test_invalid_cell_reports_exact_address(self):
         for sheet, address, value in [
+            ("建筑", "L7", "T / S"), ("全局参数", "D6", "16"), ("全局参数", "D19", "2"),
             ("建筑", "B7", "DIG"), ("建筑", "D8", "7"), ("建筑", "L7", "MISSING"),
             ("建筑", "E7", "1.1"), ("建筑", "E8", "=1+2"), ("全局参数", "D18", "1"),
             ("全局参数", "D22", "101"), ("全局参数", "D10", "99"), ("全局参数", "D12", "14"),
             ("初始阵容", "D6", "9"), ("初始阵容", "C6", "MISSING"),
             ("怪物", "B7", "GOBLIN"), ("怪物", "G7", "0"), ("勇者", "D7", "0"),
+            ("占地形状", "E6", "(0,0);(0,1);(1,0);(2,0)"), ("占地形状", "E7", "(0,0);(1,0);(2,0);(9,0)"),
             ("占地形状", "E8", "(0,0);(0,0)"), ("占地形状", "E8", "bad"),
             ("年度入侵", "D7", "1"), ("年度入侵", "D9", "5"), ("年度入侵", "E9", "X"),
         ]:

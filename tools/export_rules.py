@@ -116,6 +116,11 @@ def convert(tables):
                 "DIG_WORK BUILD_WORK SQUAD_CAP WORK_PER_MONSTER")
     for key in positive.split():
         params[key].check("数值", g[key] > 0, f"{key} 必须大于零")
+    # The concentric terrain bands require the fixed, centered Demo map.
+    fixed = dict(MAP_W=24, MAP_H=20, START_DUG_X=9, START_DUG_Y=7,
+                 START_DUG_W=6, START_DUG_H=6, CORE_X=11, CORE_Y=9, DIG_WORK=1)
+    for key, value in fixed.items():
+        params[key].check("数值", g[key] == value, f"本版地质规则要求 {key} 为 {value}")
     params["DIG_GOLD"].check("数值", g["DIG_GOLD"] == 0, "本版仅支持免费挖掘")
     params["WARNING_MONTH"].check("数值", g["WARNING_MONTH"] <= g["MONTHS_YEAR"], "预警月份超出范围")
     params["REFUND_PCT"].check("数值", g["REFUND_PCT"] <= 100, "退款比例不能超过 100%")
@@ -132,6 +137,16 @@ def convert(tables):
             points.append(point)
         r.check("格数", len(points) == r.num("格数", 1), "坐标数量与格数不符")
         r.check(coord, all(min(axis) == 0 for axis in zip(*points)), "坐标未归一化")
+        if key == "SQUARE":
+            r.check(coord, sorted(points) == [[0, 0], [0, 1], [1, 0], [1, 1]], "核心必须为 2×2 方形")
+        if key in {"I", "T", "L", "S"}:
+            # Invalid disconnected footprints may make every generated opening impossible.
+            connected = [points[0]]
+            for x, y in connected:
+                for point in points:
+                    if point not in connected and abs(point[0] - x) + abs(point[1] - y) == 1:
+                        connected.append(point)
+            r.check(coord, len(connected) == 4 == len(points), "四格形状必须上下左右连通")
         shapes[key] = points
 
     buildings = {}
@@ -145,6 +160,10 @@ def convert(tables):
         for shape in ids:
             r.check("可选形状ID", shape in shapes, "未知形状 " + shape)
             r.check("占地格数", area == len(shapes[shape]), "形状面积不符 " + shape)
+        if key in ("MINE", "DEN", "RECRUIT"):
+            r.check("可选形状ID", set(ids) == {"SQUARE", "I", "T", "L", "S"}, "需提供完整的五种四格形状")
+        elif key in ("CORE", "DEN_L"):
+            r.check("可选形状ID", ids == (["SQUARE"] if key == "CORE" else ["DEN8"]), "固定建筑形状无效")
         buildings[key] = dict(name=r.text("名称"), area=area, cost=r.num("造价"),
                               work=0 if key == "CORE" else area * g["BUILD_WORK"],
                               income=r.num("月固定收入"), labor=r.num("月工作需求"),
