@@ -149,10 +149,101 @@ func check_formation_widths(ui) -> void:
         "four trolls fill the command row with no empty slots")
     ui._return_to_game()
 
+func key_press(key: Key) -> void:
+    var event := InputEventKey.new()
+    event.keycode = key
+    event.pressed = true
+    root.push_input(event, true)
+
+func click_at(pos: Vector2) -> void:
+    for pressed in [true, false]:
+        var event := InputEventMouseButton.new()
+        event.position = pos
+        event.button_index = MOUSE_BUTTON_LEFT
+        event.pressed = pressed
+        root.push_input(event, true)
+
+func check_cheats(ui) -> void:
+    var before: Dictionary = ui.state.duplicate(true)
+    click_at(ui.areas["cheats"].get_center())
+    expect(ui.overlay != null and ui.state == before, "opening cheats from the HUD does not change the game")
+    if ui.overlay == null:
+        return
+    key_press(KEY_ESCAPE)
+    expect(ui.overlay == null and ui.state == before, "Escape closes cheats without changes")
+    key_press(KEY_C)
+    expect(ui.overlay != null, "C opens cheats")
+    if ui.overlay == null:
+        return
+    key_press(KEY_SPACE)
+    expect(ui.state.month == 1 and ui.modal == "", "cheat controls block the normal month shortcut")
+    var panel: Control = ui.overlay
+    panel.find_child("GoldAmount", true, false).get_line_edit().text = "250"
+    await process_frame
+    var gold_button: Button = panel.find_child("AddGold", true, false)
+    click_at(gold_button.get_global_rect().get_center())
+    expect(ui.state.gold == 340 and ui.state.debug_used, "clicking add gold applies the typed amount and marks the run")
+    expect(ui.state.ledger.size() == 1 and ui.state.ledger[0].kind == "debug_gold", "cheat gold appears in the ledger")
+    panel.find_child("PlaceBuilding", true, false).pressed.emit()
+    expect(ui.overlay == null and ui.debug_building, "cheat building tool opens the map")
+    expect(ui._submit({"op":"dig","a":Vector2i.ZERO,"b":Vector2i.ZERO}), "reserve a cell for excavation")
+    var reserved: Dictionary = ui.state.duplicate(true)
+    ui._press(Vector2i.ZERO)
+    ui._press(Vector2i(23, 19))
+    expect(ui.state == reserved and ui.debug_building, "instant building rejects occupied or out-of-bounds cells")
+    var rock := Vector2i(4, 0)
+    ui._press(rock)
+    expect(ui.state.buildings.size() == 2 and ui.state.orders == reserved.orders and ui.state.dug.has(rock),
+        "instant building excavates rock and preserves the queue")
+    expect(not ui.debug_building and ui.state.gold == 340 and ui.state.forecast.income > before.forecast.income,
+        "instant building costs nothing and produces immediately")
+    expect(ui._submit({"op":"demolish","id":ui.state.buildings.back().id}) and ui.state.gold == 340,
+        "free building demolition provides no refund")
+
+    key_press(KEY_C)
+    panel = ui.overlay
+    panel.find_child("JumpMonth", true, false).get_line_edit().text = "1"
+    var jump: Button = panel.find_child("JumpDate", true, false)
+    var first_month: Dictionary = ui.state.duplicate(true)
+    jump.pressed.emit()
+    expect(ui.overlay == panel and ui.state == first_month, "same-month jump is rejected without mutation")
+    if ui.overlay != panel:
+        return
+    panel.find_child("JumpMonth", true, false).get_line_edit().text = "12"
+    jump.pressed.emit()
+    expect(ui.overlay == null and ui.state.month == 12 and ui.state.phase == "manage", "jump opens the requested operating month")
+    expect(ui.state.orders == reserved.orders and ui.state.gold == 340 and ui.state.history.is_empty(),
+        "jump does not settle skipped months or create reports")
+    ui._action("silence")
+    expect(ui.state.phase == "prepare" and ui.state.orders.is_empty(), "normal December settlement runs once after the jump")
+    key_press(KEY_C)
+    panel = ui.overlay
+    panel.find_child("UnitCount", true, false).get_line_edit().text = "5"
+    panel.find_child("AddUnits", true, false).pressed.emit()
+    expect(ui.state.units.size() == 9 and ui.state.population > ui.state.capacity and ui.state.squads.is_empty(),
+        "cheat units join unassigned even above capacity during preparation")
+    key_press(KEY_C)
+    expect(ui.modal == "prepare" and ui.overlay == null, "C closes cheats and returns to preparation")
+    ui._action("fight")
+    if ui.overlay:
+        ui.overlay.finished.emit()
+    expect(ui.state.phase == "report" and ui.state.history[0].totals.debug_gold == 250,
+        "annual report accounts for cheat income")
+    key_press(KEY_C)
+    panel = ui.overlay
+    expect(panel.find_child("AddGold", true, false).disabled, "report prevents changes to settled balances")
+    panel.find_child("JumpYear", true, false).get_line_edit().text = "3"
+    panel.find_child("JumpDate", true, false).pressed.emit()
+    expect(ui.state.year == 3 and ui.state.month == 1 and ui.state.phase == "manage" and ui.state.history.size() == 1,
+        "jump from a report keeps past results without fabricating the skipped year")
+
 func run() -> void:
     var ui = load("res://main.tscn").instantiate()
     root.add_child(ui)
     await process_frame
+    await check_cheats(ui)
+    ui._reset()
+    expect(not ui.state.debug_used and ui.state.gold == 90 and ui.state.units.size() == 4, "new game clears cheats")
     await check_right_gestures(ui)
     ui._reset()
     await check_formation_widths(ui)

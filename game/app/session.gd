@@ -9,7 +9,7 @@ var _rules: Dictionary
 var _bounds: Rect2i
 var _next_id := 1
 var _state := {
-	"history": [], "ending": "",
+	"history": [], "ending": "", "debug_used": false,
 	"revision": 0, "year": 1, "month": 1, "gold": 0, "reserved": 0,
 	"phase": "manage", "units": [], "squads": [], "recruits": [], "result": {},
 	"roster": {}, "dug": {}, "buildings": [], "orders": [], "ledger": [], "last": {}
@@ -106,6 +106,9 @@ func _result(reason := "", cells: Array = []) -> Dictionary:
 func preview(cmd: Dictionary) -> Dictionary:
 	if cmd.get("revision") != _state.revision:
 		return _result("计划已更新，请重新操作")
+	var op = cmd.get("op")
+	if op is String and op.begins_with("debug_"):
+		return _preview_debug(cmd)
 	if _state.phase == "report":
 		if cmd.get("op") == "next_year" and _state.ending == "continue":
 			return _result()
@@ -161,6 +164,35 @@ func preview(cmd: Dictionary) -> Dictionary:
 	return _result()
 
 
+func _preview_debug(cmd: Dictionary) -> Dictionary:
+	if cmd.op == "debug_date":
+		var year = cmd.get("year")
+		var month = cmd.get("month")
+		if not year is int or not month is int or not _rules.waves.has(str(year)) or month < 1 or month > int(_rules.globals.MONTHS_YEAR):
+			return _result("请选择有效的年份和月份")
+		if year < _state.year or (year == _state.year and (month <= _state.month or _state.phase != "manage")):
+			return _result("请选择之后的未结算月份")
+		return _result()
+	if _state.phase == "report":
+		return _result("本年已结算，请先跳转到后续年月")
+	match cmd.op:
+		"debug_gold":
+			if not cmd.get("amount") is int or cmd.amount < 1 or cmd.amount > 10000:
+				return _result("金币数量须为 1 至 10000")
+		"debug_units":
+			if not cmd.get("type") is String or not _rules.monsters.has(cmd.type):
+				return _result("怪物类型无效")
+			if not cmd.get("count") is int or cmd.count < 1 or cmd.count > 20:
+				return _result("怪物数量须为 1 至 20")
+		"debug_build":
+			if _state.phase != "manage":
+				return _result("只能在经营时放置建筑")
+			return _placement(cmd, -1)
+		_:
+			return _result("未知作弊操作")
+	return _result()
+
+
 func _recruitment(cmd: Dictionary) -> Dictionary:
 	if not cmd.get("type") is String or not _rules.monsters.has(cmd.type):
 		return _result("怪物类型无效")
@@ -200,7 +232,7 @@ func _placement(cmd: Dictionary, id: int) -> Dictionary:
 	for cell in cells:
 		if not _bounds.has_point(cell):
 			return _result("建筑超出边界", cells)
-		if not _state.dug.has(cell):
+		if cmd.op != "debug_build" and not _state.dug.has(cell):
 			return _result("请先挖掘地块", cells)
 		if occupied.has(cell):
 			return _result("地块已占用或预留", cells)
@@ -214,6 +246,25 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 	if not result.ok:
 		return result
 	match cmd.op:
+		"debug_gold":
+			_record("debug_gold", cmd.amount)
+		"debug_units":
+			for i in cmd.count:
+				Army.add_unit(_state, cmd.type)
+		"debug_build":
+			var building := _item(cmd.type, result.cells, cmd.shape, cmd.rotation, cmd.mirror)
+			building.cost = 0
+			building.progress = building.work
+			for cell in building.cells:
+				_state.dug[cell] = true
+			_state.buildings.append(building)
+		"debug_date":
+			_state.year = cmd.year
+			_state.month = cmd.month
+			_state.phase = "manage"
+			_state.result = {}
+			_state.ending = ""
+			_state.last = {}
 		"dig":
 			for cell in result.cells:
 				_state.orders.append(_item("DIG", [cell], "", 0, false))
@@ -273,6 +324,8 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 			_state.last = {}
 		"end":
 			_end_month()
+	if cmd.op.begins_with("debug_"):
+		_state.debug_used = true
 	_state.revision += 1
 	return result
 
@@ -281,7 +334,7 @@ func _archive_year(outcome: Dictionary) -> void:
 	var totals := {"income":0,"upkeep":0,"build":0,"recruit":0,"cancel":0,"cancel_recruit":0,"demolish":0}
 	for entry in _state.ledger:
 		if entry.year == _state.year:
-			totals[entry.kind] += entry.amount
+			totals[entry.kind] = totals.get(entry.kind, 0) + entry.amount
 	_state.ending = "defeat"
 	if outcome.won:
 		_state.ending = "victory" if _state.year >= int(_rules.globals.WIN_YEARS) else "continue"

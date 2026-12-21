@@ -4,6 +4,7 @@ const Session = preload("res://app/session.gd")
 const Board = preload("res://ui/board.gd")
 const Army = preload("res://ui/army.gd")
 const Replay = preload("res://ui/battle.gd")
+const Cheats = preload("res://ui/cheats.gd")
 var overlay: Control
 const INVALID := Vector2i(-1, -1)
 var session
@@ -63,6 +64,7 @@ func _process(dt: float) -> void:
 
 func _tool(value: String) -> void:
 	tool = value
+	debug_building = false
 	moving = -1
 	selected_order = -1
 	drag = INVALID
@@ -110,6 +112,16 @@ func _modal(value: String) -> void:
 	queue_redraw()
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		var shortcut: bool = event.keycode == KEY_C and not event.is_command_or_control_pressed() and not event.alt_pressed
+		if overlay is Cheats and (shortcut or event.keycode == KEY_ESCAPE):
+			_close_cheats()
+			get_viewport().set_input_as_handled()
+			return
+		if shortcut and overlay == null and modal in ["", "intel", "prepare", "report"]:
+			_open_cheats()
+			get_viewport().set_input_as_handled()
+			return
 	if overlay != null:
 		if modal == "army" and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 			_return_to_game()
@@ -165,6 +177,9 @@ func _action(key: String) -> void:
 	var parts := key.split(":")
 	var arg := parts[1] if parts.size() > 1 else ""
 	match parts[0]:
+		"cheats":
+			_open_cheats()
+			return
 		"army":
 			_tool("select")
 			_modal("army")
@@ -280,6 +295,54 @@ func _action(key: String) -> void:
 	_preview()
 	queue_redraw()
 
+func _open_cheats() -> void:
+	_tool("select")
+	sweeping_orders = false
+	areas.clear()
+	var cheats := Cheats.new()
+	overlay = cheats
+	add_child(cheats)
+	cheats.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	cheats.closed.connect(_close_cheats)
+	cheats.command.connect(_debug_command)
+	cheats.place_building.connect(_debug_place_building)
+	cheats.setup(state, rules)
+
+func _close_cheats() -> void:
+	overlay.hide()
+	overlay.queue_free()
+	overlay = null
+	queue_redraw()
+
+func _debug_command(cmd: Dictionary) -> void:
+	cmd.revision = state.revision
+	var result: Dictionary = session.dispatch(cmd)
+	if not result.ok:
+		overlay.feedback(result.reason, false)
+		return
+	_sync()
+	match cmd.op:
+		"debug_date":
+			_close_cheats()
+			_modal("")
+			battle_error = ""
+			report_page = 0
+			_notice("已跳到第 %d 年 %02d 月。跳过的月份未结算。" % [state.year, state.month])
+		"debug_gold":
+			overlay.refresh(state)
+			overlay.feedback("已增加 %d 金。" % cmd.amount, true)
+		"debug_units":
+			overlay.refresh(state)
+			overlay.feedback("已加入 %d 只%s，可在军团页编组。" % [cmd.count, rules.monsters[cmd.type].name], true)
+
+func _debug_place_building(kind: String) -> void:
+	_close_cheats()
+	_modal("")
+	_tool(kind)
+	debug_building = true
+	_preview()
+	queue_redraw()
+
 func _return_to_game() -> void:
 	overlay.hide()
 	overlay.queue_free()
@@ -331,7 +394,8 @@ func _locate(id: int) -> void:
 func _cmd() -> Dictionary:
 	if tool == "dig":
 		return {"op":"dig","a":cursor if drag == INVALID else drag,"b":cursor,"revision":state.revision}
-	return {"op":"move" if moving >= 0 else "build","id":moving,"type":tool,"shape":shape,
+	var op := "debug_build" if debug_building else ("move" if moving >= 0 else "build")
+	return {"op":op,"id":moving,"type":tool,"shape":shape,
 		"rotation":rotation_index,"mirror":mirror,"anchor":cursor,"revision":state.revision}
 
 func _preview() -> void:
@@ -361,8 +425,12 @@ func _press(cell: Vector2i) -> void:
 		_notice("已挖空地，可放置建筑。" if state.dug.has(cell) else "未挖岩层，按 D 开始挖掘。")
 	elif _submit(_cmd()):
 		var moved := moving >= 0
+		var instant := debug_building
 		_tool("select")
-		_notice("搬迁完成。" if moved else "已支付造价并预留地块。结束月份以推进施工。")
+		if instant:
+			_notice("建筑已免费完工。")
+		else:
+			_notice("搬迁完成。" if moved else "已支付造价并预留地块。结束月份以推进施工。")
 
 func _release(cell: Vector2i) -> void:
 	if tool != "dig" or drag == INVALID:

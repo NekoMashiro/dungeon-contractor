@@ -19,6 +19,7 @@ var portraits := {}
 var report_page := 0
 var battle_error := ""
 var skip_reminders := false
+var debug_building := false
 var idle_work := 0
 var idle_recruit := 0
 var state := {}
@@ -108,7 +109,11 @@ func _header() -> void:
         _box(item[0]-18,18,1,44,EDGE)
         _label(item[0],29,item[1],15,SUB)
         _label(item[0],60,item[2],22,item[3])
+    _cheats_button(1168,19)
     _button("reset",1304,19,112,42,"重新开局")
+
+func _cheats_button(x: int, y: int) -> void:
+    _button("cheats",x,y,122,42,"作弊已用  C" if state.debug_used else "作弊面板  C",state.debug_used,false,15)
 
 func _benefit(b: Dictionary) -> String:
     if b.labor: return "%d 工作量产 %d 金" % [b.labor,b.labor*b.yield_per_work]
@@ -128,7 +133,10 @@ func _tools() -> void:
         _box(44,y+2,18,20,INK)
         _label(49,y+17,str(BUILD_KEYS.find(kind)+1),14,GOLD)
         _label(100,y+30,b.name,18)
-        _right(286,y+30,"%d 金" % b.cost,16,GOLD if b.cost<=state.gold else RED)
+        if kind == tool and debug_building:
+            _right(286,y+30,"免费",16,MINT)
+        else:
+            _right(286,y+30,"%d 金" % b.cost,16,GOLD if b.cost<=state.gold else RED)
         _label(100,y+58,"%d 格   %s" % [b.area,_benefit(b)],15,SUB)
         y += 86
     _box(42,571,256,1,EDGE)
@@ -226,6 +234,7 @@ func _footer() -> void:
     var hint := "点击空地放置    R 旋转    F 镜像    右键取消"
     if tool=="select": hint = "选择建筑查看详情，或从左侧选择工具。"
     if tool=="dig": hint = "在岩层上按住鼠标左键拖动，释放后提交挖掘。"
+    if debug_building: hint = "作弊放置   ·   点击地图立即完工   Tab 切换形状   R 旋转   F 镜像   右键取消"
     if notice!="": hint = notice
     if state.forecast.available == 0 and not state.orders.is_empty():
         _label(46,832,"施工暂停   ·   金矿占用了全部工作量，可招募工人或拆除金矿。",18,RED)
@@ -255,7 +264,7 @@ func _dialog() -> void:
         _box(410,152,620,596,PANEL,EDGE)
         _label(444,208,"金币账本   /   最近 10 笔",24,GOLD)
         _button("close",920,175,78,42,"返回")
-        var kinds := {"build":"建造","cancel":"取消工程","demolish":"拆除退款","income":"月收入","upkeep":"维护费","recruit":"招募","cancel_recruit":"取消招募"}
+        var kinds := {"build":"建造","cancel":"取消工程","demolish":"拆除退款","income":"月收入","upkeep":"维护费","recruit":"招募","cancel_recruit":"取消招募","debug_gold":"作弊金币"}
         var y := 262
         if state.ledger.is_empty(): _label(444,y,"本局暂无收支记录",18,SUB)
         for i in mini(10,state.ledger.size()):
@@ -277,6 +286,7 @@ func _briefing() -> void:
     var ready := modal == "prepare"
     var wave: Array = rules.waves[str(state.year)]
     _label(100,90,"第 %d 年  /  %02d 月    ·    %s" % [state.year,state.month,"月末结算完成" if ready else "斥候来报"],20,GOLD)
+    _cheats_button(1218,53)
     _label(100,160,"确认出战阵容" if ready else "年末入侵预警",40)
     _label(100,210,"勇者按下列顺序迎战，左侧优先承伤。击败一支小队后，勇者保留剩余生命。",20,SUB)
     var columns := mini(wave.size(), 6)
@@ -317,6 +327,7 @@ func _report() -> void:
     var totals: Dictionary = state.history.back().totals
     _label(92,79,"地城承包商    /    第 %d 年年报" % state.year,21,GOLD)
     var titles := {"continue":"成功守住地下城","defeat":"地下城失守","victory":"三年防御成功 · 通关"}
+    if state.debug_used: titles.victory = "最后一年防御成功 · 测试通关"
     _label(92,150,titles[state.ending],40,MINT if result.won else RED)
     for entry in state.history:
         var x := 600 + (int(entry.year)-1)*258
@@ -325,9 +336,11 @@ func _report() -> void:
     _box(92,200,470,512,PANEL,EDGE)
     _label(124,251,"年度收支",24,GOLD)
     var rows := [["生产收入",totals.income],["怪物维护",totals.upkeep],["建造支出",totals.build],["招募支出",totals.recruit],["取消与拆除退款",totals.cancel+totals.cancel_recruit+totals.demolish],["年末金币",state.gold],["工人数量",state.units.size()],["人口占用 / 上限","%d / %d" % [state.population,state.capacity]]]
+    if totals.has("debug_gold"): rows.insert(5,["作弊金币",totals.debug_gold])
+    var row_height := 46 if rows.size() > 8 else 52
     for i in rows.size():
-        _label(124,306+i*52,rows[i][0],19,SUB)
-        _right(523,306+i*52,str(rows[i][1]),20)
+        _label(124,306+i*row_height,rows[i][0],19,SUB)
+        _right(523,306+i*row_height,str(rows[i][1]),20)
     _box(588,200,756,512,PANEL,EDGE)
     _label(620,251,"防御战况",24,GOLD)
     var encounters: Array = result.encounters
@@ -344,7 +357,10 @@ func _report() -> void:
     var notes := {"continue":"次年全员免费恢复，保留金币、建筑、编队与在途订单。",
         "victory":"连续三年击退全部勇者，地下城已完成防御任务。",
         "defeat":"第 %d 年防御失败，本局结束。可回看战斗或重新开局。" % state.year}
+    if state.debug_used and state.ending == "victory":
+        notes.victory = "已击退最后一年的勇者。本局使用过作弊面板。"
     _label(92,796,notes[state.ending],19,SUB)
+    _cheats_button(92,834)
     _button("replay",786,754,250,70,"回看战斗",true,false,21)
     _button("next_year" if advancing else "yes",1064,754,280,70,
         "进入第 %d 年" % (state.year+1) if advancing else "重新开局",false,true,21)
