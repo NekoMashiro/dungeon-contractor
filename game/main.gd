@@ -5,10 +5,12 @@ const Board = preload("res://ui/board.gd")
 const Army = preload("res://ui/army.gd")
 const Replay = preload("res://ui/battle.gd")
 const Cheats = preload("res://ui/cheats.gd")
+const HoverDetail = preload("res://ui/hover_detail.gd")
 var overlay: Control
 const INVALID := Vector2i(-1, -1)
 var session
 var board := Board.new()
+var detail := HoverDetail.new()
 var cursor := INVALID
 var drag := INVALID
 var notice_time := 0.0
@@ -26,6 +28,7 @@ func _ready() -> void:
 	board.cancelled.connect(_cancel)
 	board.right_clicked.connect(_right_click)
 	board.right_dragged.connect(_right_drag)
+	add_child(detail)
 	portraits = preload("res://ui/units.gd").make_icons()
 	_reset()
 
@@ -61,6 +64,74 @@ func _process(dt: float) -> void:
 		if notice_time <= 0:
 			notice = ""
 			queue_redraw()
+	_update_detail(dt)
+
+
+func _update_detail(dt: float) -> void:
+	if overlay != null or state.is_empty() or Input.get_mouse_button_mask() != 0:
+		detail.clear()
+		return
+	var pointer := get_local_mouse_position()
+	if modal in ["intel", "prepare"]:
+		var wave: Array = rules.waves[str(state.year)]
+		for i in briefing_cards:
+			if briefing_cards[i].has_point(pointer):
+				var hero: Dictionary = rules.heroes[wave[i]]
+				var position_note := "第 %d 位，前面的勇者倒下后才会挨打。" % (i + 1)
+				if i == 0:
+					position_note = "第 1 位，优先承受攻击。"
+				var lines := HoverDetail.combat_stats(str(int(hero.hp)), hero.attack, hero.armor, hero.interval_ms)
+				lines.append(position_note)
+				detail.offer("hero:%d" % i, pointer, hero.name, lines, dt)
+				return
+	elif modal == "" and tool == "select" and cursor != INVALID:
+		for building in state.buildings:
+			if cursor in building.cells:
+				detail.offer("building:%d" % building.id, pointer, title_of(building.type),
+					_building_detail(building), dt)
+				return
+		for i in state.orders.size():
+			var order: Dictionary = state.orders[i]
+			if cursor in order.cells:
+				detail.offer("order:%d" % order.id, pointer, title_of(order.type),
+					_order_detail(order, i), dt)
+				return
+	detail.clear()
+
+
+func _building_detail(building: Dictionary) -> Array:
+	var definition: Dictionary = rules.buildings[building.type]
+	if definition.labor > 0:
+		var assigned: int = state.forecast.assigned.get(building.id, 0)
+		return [
+			"满产需 %d 点{work}，可产 %d {coin}。" % [definition.labor, definition.labor * definition.yield_per_work],
+			"本月分到 %d 点{work}，预计产出 %d {coin}。" % [assigned, assigned * definition.yield_per_work],
+		]
+	return ["已完工 · 占地 %d 格" % building.cells.size(), _benefit(definition)]
+
+
+func _order_detail(order: Dictionary, index: int) -> Array:
+	var forecast: Dictionary = state.forecast
+	var assigned: int = forecast.assigned.get(order.id, 0)
+	var eta: int = state.eta.get(order.id, 0)
+	var completion := "暂未估出完工时间"
+	if eta == 1:
+		completion = "预计本月末完工"
+	elif eta > 1:
+		completion = "预计 %d 次月末结算后完工" % eta
+	var lines := [
+		"队列第 %d 项 · 施工进度 %d/%d" % [index + 1, order.progress, order.work],
+		"本月预计投入 %d 点{work}" % assigned,
+		completion,
+	]
+	if assigned == 0:
+		if state.labor == 0:
+			lines.append("本月没有可用劳动力。")
+		elif forecast.available == 0:
+			lines.append("本月劳动力都用于采金。")
+		else:
+			lines.append("本月劳动力已分给前面的工程。")
+	return lines
 
 func _tool(value: String) -> void:
 	tool = value
@@ -108,6 +179,8 @@ func _modal(value: String) -> void:
 		value = "prepare"
 	modal = value
 	areas.clear()
+	briefing_cards.clear()
+	detail.clear()
 	board.visible = value == ""
 	queue_redraw()
 

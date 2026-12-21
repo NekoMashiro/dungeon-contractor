@@ -5,6 +5,7 @@ signal closed()
 
 const FACE = preload("res://fonts/DungeonSC.ttf")
 const Resources = preload("res://ui/resources.gd")
+const HoverDetail = preload("res://ui/hover_detail.gd")
 const INK := Color("#10131d")
 const PANEL := Color("#191f2d")
 const EDGE := Color("#354054")
@@ -44,6 +45,7 @@ var preferred := 0
 var right_targets := {}
 var right_position := Vector2.ZERO
 var right_source_is_pool := false
+var detail := HoverDetail.new()
 
 
 func setup(snapshot: Dictionary, definitions: Dictionary, art: Dictionary) -> void:
@@ -59,6 +61,7 @@ func setup(snapshot: Dictionary, definitions: Dictionary, art: Dictionary) -> vo
 	for kind in rules.monsters:
 		counts[kind] = 1
 	get_window().focus_exited.connect(_clear_right_targets)
+	add_child(detail)
 	refresh(snapshot, "")
 
 
@@ -350,14 +353,6 @@ func _footer() -> void:
 	if hint != "":
 		message = hint
 		tint = GOLD
-	var key := _hit(pointer)
-	if hint.is_empty() and key.begins_with("slot:"):
-		var id := int(key.get_slice(":", 3))
-		if id >= 0 and picked < 0:
-			var m: Dictionary = rules.monsters[actors[id]]
-			message = "%s #%d    生命 %d    攻击 %d    护甲 %d    间隔 %.1f 秒    指挥点 %d    劳动力 %d" % [
-				m.name, id, m.hp, m.attack, m.armor, m.interval_ms / 1000.0, m.command, m.labor]
-			tint = PAPER
 	if not right_targets.is_empty():
 		message = "松开右键，%s %d 名怪物" % ["编入" if right_source_is_pool else "移出", right_targets.size()]
 		tint = MINT
@@ -367,6 +362,33 @@ func _footer() -> void:
 		tint = MINT
 	_label(46, 861, message, 17, tint)
 	_label(1174, 861, "编组更改即时生效", 16, MINT, 218, HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+func _process(dt: float) -> void:
+	if picked >= 0 or not right_targets.is_empty() or Input.get_mouse_button_mask() != 0:
+		detail.clear()
+		return
+	var mouse := get_local_mouse_position()
+	var key := _hit(mouse)
+	if not key.begins_with("slot:"):
+		detail.clear()
+		return
+	var id := int(key.get_slice(":", 3))
+	if id < 0:
+		detail.clear()
+		return
+	var unit: Dictionary = rules.monsters[actors[id]]
+	var team := int(key.get_slice(":", 1))
+	var lines := HoverDetail.combat_stats(str(int(unit.hp)), unit.attack, unit.armor, unit.interval_ms)
+	lines.append("占 %d 点{command} · 提供 %d 点{work}/月" % [unit.command, unit.labor])
+	if team < 0:
+		lines.append("未编组，不会出战。拖入小队或右键加入。")
+	else:
+		var slot := int(key.get_slice(":", 2))
+		lines.append("第 %d 队 · 第 %d 位%s" % [
+			team + 1, slot + 1, " · 优先承受攻击" if slot == 0 else "",
+		])
+	detail.offer(key, mouse, "%s #%d" % [unit.name, id], lines, dt)
 
 
 func _hit(pos: Vector2) -> String:

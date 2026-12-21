@@ -38,6 +38,7 @@ var page := 0
 var over := ""
 var modal := ""
 var areas := {}
+var briefing_cards := {}
 
 func hit(pos: Vector2) -> String:
     for key in areas:
@@ -304,6 +305,7 @@ func _dialog() -> void:
 
 
 func _briefing() -> void:
+    briefing_cards.clear()
     var ready := modal == "prepare"
     var wave: Array = rules.waves[str(state.year)]
     _label(100,90,"第 %d 年  /  %02d 月    ·    %s" % [state.year,state.month,"月末结算完成" if ready else "斥候来报"],20,GOLD)
@@ -317,12 +319,14 @@ func _briefing() -> void:
         var hero: Dictionary = rules.heroes[wave[i]]
         if wave.size() > 6:
             var y := 246 + (i / columns)*154
+            briefing_cards[i] = Rect2(x,y,w-10,142)
             _box(x,y,w-10,142,PANEL,EDGE)
             draw_texture_rect(portraits[wave[i]],Rect2(x+8,y+6,54,54),false)
             _label(x+65,y+39,"%02d  %s" % [i+1,hero.name],18,GOLD)
             _label(x+14,y+87,"生命 %d    护甲 %d" % [hero.hp,hero.armor],16)
             _label(x+14,y+119,"攻击 %d    间隔 %s 秒" % [hero.attack,str(hero.interval_ms/1000.0)],16,SUB)
             continue
+        briefing_cards[i] = Rect2(x,250,w-14,286)
         _box(x,250,w-14,286,PANEL,EDGE)
         _label(x+20,285,"%02d" % (i+1),18,SUB)
         draw_texture_rect(portraits[wave[i]],Rect2(x+w/2-55,271,96,96),false)

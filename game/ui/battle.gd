@@ -4,6 +4,7 @@ signal finished()
 
 const FACE = preload("res://fonts/DungeonSC.ttf")
 const Units = preload("res://ui/units.gd")
+const HoverDetail = preload("res://ui/hover_detail.gd")
 const INK := Color("#10131d")
 const PANEL := Color("#191f2d")
 const EDGE := Color("#354054")
@@ -30,7 +31,9 @@ var hp := {}
 var hits := {}
 var swings := {}
 var areas := {}
+var unit_areas := {}
 var hover := ""
+var detail := HoverDetail.new()
 
 
 func setup(outcome: Dictionary, definitions: Dictionary) -> void:
@@ -39,6 +42,7 @@ func setup(outcome: Dictionary, definitions: Dictionary) -> void:
     icons = Units.make_icons()
     texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
     mouse_filter = Control.MOUSE_FILTER_STOP
+    add_child(detail)
     if result.encounters.is_empty():
         ended = true
     else:
@@ -50,6 +54,8 @@ func _start(index: int) -> void:
     if index < 0 or index >= result.encounters.size():
         return
     round_index = index
+    unit_areas.clear()
+    detail.clear()
     encounter = result.encounters[index]
     teams = [encounter.monsters, encounter.heroes]
     clock = 0
@@ -67,6 +73,7 @@ func _start(index: int) -> void:
 
 
 func _process(dt: float) -> void:
+    _update_detail(dt)
     if paused or ended or encounter.is_empty():
         return
     clock += dt * 1000.0 * speed
@@ -87,6 +94,34 @@ func _process(dt: float) -> void:
         else:
             ended = true
     queue_redraw()
+
+
+func _update_detail(dt: float) -> void:
+    var mouse := get_local_mouse_position()
+    if Input.get_mouse_button_mask() == 0:
+        for slot in unit_areas:
+            if unit_areas[slot].has_point(mouse):
+                var side: int = slot.x
+                var index: int = slot.y
+                var unit: Dictionary = teams[side][index]
+                var current: int = hp[unit.id]
+                var health := "%d / %d" % [current, unit.max_hp]
+                var lines := HoverDetail.combat_stats(health, unit.attack, unit.armor, unit.interval)
+                if side == 1 and unit.initial < unit.max_hp:
+                    lines.append("本场入场{hp} %d" % unit.initial)
+                if current == 0:
+                    lines.append("已阵亡")
+                elif clock < encounter.duration:
+                    var enemies: Array = teams[1 - side]
+                    for i in enemies.size():
+                        if hp[enemies[i].id] > 0:
+                            lines.append("当前目标：%s（第 %d 位）" % [_name_of(1 - side, i), i + 1])
+                            break
+                else:
+                    lines.append("本场战斗已结束")
+                detail.offer("unit:%d" % unit.id, mouse, "%s · 第 %d 位" % [_name_of(side, index), index + 1], lines, dt)
+                return
+    detail.clear()
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -152,6 +187,7 @@ func _draw() -> void:
     if result.is_empty():
         return
     areas.clear()
+    unit_areas.clear()
     _box(0, 0, 1440, 900, INK)
     _box(0, 0, 1440, 88, PANEL)
     _text(32, 53, "第 %d 年    /    勇者入侵" % result.year, 25, GOLD)
@@ -213,6 +249,7 @@ func _team(side: int) -> void:
         var unit: Dictionary = team[i]
         var x := roundf(left + spacing * i)
         var w := floorf(spacing)
+        unit_areas[Vector2i(side, i)] = Rect2(x + 3, y, w - 6, 136)
         var cx := x + w * 0.5
         var current: int = hp[unit.id]
         var alive := current > 0

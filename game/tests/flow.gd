@@ -237,9 +237,31 @@ func check_cheats(ui) -> void:
     expect(ui.state.year == 3 and ui.state.month == 1 and ui.state.phase == "manage" and ui.state.history.size() == 1,
         "jump from a report keeps past results without fabricating the skipped year")
 
+func check_hover_detail(ui) -> void:
+    var detail: Control = ui.detail
+    var edge: Vector2 = ui.size - Vector2(20, 20)
+    detail.offer("unit:1", edge, "怪物", ["生命值 22 / 22"], 0.0)
+    detail.offer("unit:1", edge, "怪物", ["生命值 22 / 22"], 0.2)
+    expect(not detail.visible, "passing over a target does not immediately show its detail")
+    detail.offer("unit:1", edge, "怪物", ["生命值 22 / 22"], 0.2)
+    expect(detail.visible and Rect2(Vector2.ZERO, ui.size).encloses(detail.get_rect()),
+        "hover detail appears within the screen at a corner")
+    expect(detail.mouse_filter == Control.MOUSE_FILTER_IGNORE, "hover detail does not intercept the mouse")
+    var origin := detail.position
+    detail.offer("unit:1", edge - Vector2(10, 10), "怪物", ["生命值 14 / 22"], 0.1)
+    expect(detail.visible and detail.position == origin and detail._lines == ["生命值 14 / 22"],
+        "live stats update without moving the detail")
+    detail.offer("unit:2", edge, "勇者", ["生命值 42 / 42"], 0.1)
+    expect(not detail.visible, "changing targets restarts the hover delay")
+    ui._modal("intel")
+    expect(not detail.visible and detail._key.is_empty(), "switching screens clears the previous hover")
+    ui._modal("")
+
 func run() -> void:
     var ui = load("res://main.tscn").instantiate()
     root.add_child(ui)
+    await process_frame
+    check_hover_detail(ui)
     await process_frame
     await check_cheats(ui)
     ui._reset()
