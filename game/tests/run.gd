@@ -477,7 +477,7 @@ func _deploy_limits() -> void:
     _submit({"op":"formation", "squads":[[1,2,3,4]]})
     _check(game.view().squads == [[1,2,3,4]], "year 1 accepts a legal squad")
     game = Session.new(rules, SEED)
-    _submit({"op":"debug_units", "type":"GOBLIN", "count":10})
+    _submit({"op":"debug_units", "type":"GOBLIN", "count":15})
     _submit({"op":"formation", "squads":[[1,2,3,4,5,6,7,8,9,10,11,12]]})
     _submit({"op":"formation", "squads":[[1,2,3,4,5,6,7,8,9,10,11,12,13]]}, false)
     _check(game.view().squads == [[1,2,3,4,5,6,7,8,9,10,11,12]], "year 1 command overflow keeps the previous squad")
@@ -494,20 +494,17 @@ func _deploy_limits() -> void:
     _submit({"op":"next_year"})
     _check(game.view().year == 2 and game.view().squads == [[1,2,3,4,5,6,7,8,9,10,11,12]],
         "year change keeps a still-legal formation")
-    _submit({"op":"formation", "squads":[[1,2,3,4,5,6],[7,8,9,10,11,12]]})
-    _submit({"op":"formation", "squads":[[1,2,3,4,5,6],[7,8,9,10,11,12],[13]]}, false)
-    _check(game.view().squads == [[1,2,3,4,5,6],[7,8,9,10,11,12]], "year 2 rejects a third deployed squad")
-    _submit({"op":"formation", "squads":[[1,2,3,4,5,6,7,8,9,10,11,12,13]]}, false)
-    _submit({"op":"formation", "squads":[[1,2,3,4,5,6,7,8,9,10,11,12],[13]]}, true)
-    _submit({"op":"formation", "squads":[[1,2,3,4,5,6,7,8,9,10,11,12,13],[14]]}, false)
-    _check(game.view().squads == [[1,2,3,4,5,6,7,8,9,10,11,12],[13]],
-        "year 2 keeps the 12-command cap and does not borrow across squads")
+    var second := Array(range(1, 15))
+    _submit({"op":"formation", "squads":[second]})
+    _submit({"op":"formation", "squads":[[1,2],[3,4]]}, false)
+    _submit({"op":"formation", "squads":[Array(range(1, 16))]}, false)
+    _check(game.view().squads == [second], "year 2 allows 14 points but rejects 15 or two squads")
     _submit({"op":"debug_date", "year":3, "month":1})
-    _submit({"op":"debug_units", "type":"GOBLIN", "count":4})
-    _submit({"op":"formation", "squads":[[1,2,3,4,5,6,7,8,9,10,11,12,13,14],[15,16,17,18]]})
-    _submit({"op":"formation", "squads":[[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]]}, false)
-    _check(game.view().squads == [[1,2,3,4,5,6,7,8,9,10,11,12,13,14],[15,16,17,18]],
-        "year 3 raises the command cap to 14")
+    var third := Array(range(1, 19))
+    _submit({"op":"formation", "squads":[third]})
+    _submit({"op":"formation", "squads":[[1,2],[],[3]]}, false)
+    _submit({"op":"formation", "squads":[Array(range(1, 20))]}, false)
+    _check(game.view().squads == [third], "year 3 allows 18 points but rejects 19 or two squads")
     finished += 1
 
 

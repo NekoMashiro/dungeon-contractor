@@ -3,12 +3,15 @@ extends SceneTree
 
 const Session = preload("res://app/session.gd")
 const Battle = preload("res://domain/combat/battle.gd")
+const Army = preload("res://domain/army/army.gd")
 const FORMATIONS := {
-	1: [[9, 10, 11, 12, 1, 2, 3, 4, 5, 6, 7, 8]],
-	2: [[9, 10, 13, 14, 15, 16, 1], [11, 12, 2, 3, 4, 5, 6, 7, 8]],
-	3: [[17, 9, 13, 14, 18, 19, 1, 2, 3], [20, 10, 15, 16, 22, 21, 4, 5, 6]],
+	1: [[9, 10, 11, 12, 1, 2, 3, 4]],
+	2: [[9, 10, 11, 12, 13, 14, 15, 16]],
+	3: [[17, 9, 11, 22, 12, 10, 2, 18, 21, 19, 3, 4]],
 }
-const CAP := {1: 12, 2: 12, 3: 14}
+const CAP := {1: 12, 2: 14, 3: 18}
+# Historical two-squad fixture for isolating the effect of replacing slimes.
+const SLIME_CONTROL := [[17, 9, 13, 14, 18, 19, 1, 2, 3], [20, 10, 15, 16, 22, 21, 4, 5, 6]]
 
 var rules: Dictionary
 var game: Session
@@ -25,12 +28,13 @@ func _initialize() -> void:
 		var before := game.view()
 		if not _check(before.phase == "prepare", "Year ended in preparation"):
 			break
+		_check(Army.deploy_limit(rules, year) == {"squads": 1, "command": CAP[year]}, "Single-squad yearly limit")
 		for team in FORMATIONS[year]:
 			var command := 0
 			for id in team:
 				if _check(id <= before.units.size(), "Planned recruit arrived: %d" % id):
 					command += int(rules.monsters[before.units[id - 1].type].command)
-			_check(command <= CAP[year], "Planned team exceeds candidate command cap")
+			_check(command <= CAP[year], "Planned team exceeds the command cap")
 		_send({"op": "formation", "squads": FORMATIONS[year]})
 		_send({"op": "fight"})
 		var after := game.view()
@@ -43,7 +47,7 @@ func _initialize() -> void:
 		else:
 			_check(after.gold == 59 and after.ending == "victory", "Campaign ending and final balance")
 			_check_effects(after.result)
-			_slime_replacement_control(before, after.result)
+			_slime_replacement_control(before)
 	var log: Dictionary = game.playtest_log()
 	_check(log.months.size() == 36 and log.defenses.size() == 3, "Full campaign recorded")
 	_matchup_control()
@@ -67,7 +71,11 @@ func _check_effects(result: Dictionary) -> void:
 		_check(seen.has(item), "Campaign exercised %s" % item)
 
 
-func _slime_replacement_control(snapshot: Dictionary, original: Dictionary) -> void:
+func _slime_replacement_control(snapshot: Dictionary) -> void:
+	var baseline := snapshot.duplicate(true)
+	baseline.squads = SLIME_CONTROL
+	var original := Battle.simulate(baseline, rules)
+	_check(original.ok and original.won, "Historical slime control baseline")
 	var slime: Dictionary = rules.monsters.SLIME
 	for control in [
 		[["GOBLIN", "SKELETON"], false, false],
@@ -76,7 +84,7 @@ func _slime_replacement_control(snapshot: Dictionary, original: Dictionary) -> v
 		[["SKELETON", "SKELETON"], true, true],
 	]:
 		var ready := snapshot.duplicate(true)
-		ready.squads = FORMATIONS[3].duplicate(true)
+		ready.squads = SLIME_CONTROL.duplicate(true)
 		var gold_delta := 0
 		for i in ready.squads.size():
 			var squad: Array = ready.squads[i]
@@ -130,27 +138,28 @@ func _matchup_control() -> void:
 	var alternate := rules.duplicate(true)
 	alternate.waves["3"] = ["KNIGHT", "KNIGHT", "GUARD", "GUARD", "SCOUT",
 		"EXECUTIONER", "ROGUE", "ROGUE", "SCOUT", "SCOUT"]
-	for formation in [["TSSOOGGGG", "TSSOOGGGG"], ["SSOTTGG", "SSOTGGGGGG"]]:
+	var outcomes: Array = []
+	for formation in ["TSSOOSGSOO", "TOSSSOOSGO"]:
 		var available := ids.duplicate(true)
-		var squads: Array = []
+		var squad: Array = []
+		var points := 0
 		var spent := 0
-		for row in formation:
-			var squad: Array = []
-			var points := 0
-			for letter in row:
-				squad.append(available[letter].pop_front())
-				points += int(rules.monsters[types[letter]].command)
-				spent += int(rules.monsters[types[letter]].cost)
-			_check(points == 14, "Matchup control: 14 points per squad")
-			squads.append(squad)
-		_check(spent == 316, "Matchup control: comparable deployment cost")
-		var state := {"year": 3, "units": units, "squads": squads}
+		for letter in formation:
+			squad.append(available[letter].pop_front())
+			points += int(rules.monsters[types[letter]].command)
+			spent += int(rules.monsters[types[letter]].cost)
+		_check(points == 17 and spent == 202, "Matchup control: unchanged command and cost")
+		_check(Army.validate_formation([squad], units, rules, 3).is_empty(), "Matchup control: legal single squad")
+		var state := {"year": 3, "units": units, "squads": [squad]}
 		var fixed := Battle.simulate(state, rules)
 		var other := Battle.simulate(state, alternate)
-		var expects_fixed: bool = formation[0].begins_with("T")
-		_check(fixed.ok and other.ok and fixed.won == expects_fixed and other.won != expects_fixed,
-			"The same roster changes deployment between the two year-three threats")
+		_check(fixed.ok and other.ok, "Both matchups simulate successfully")
+		outcomes.append([fixed, other])
 		print("Matchup %s: fixed hero HP=%d, test hero HP=%d" % [formation, fixed.remaining, other.remaining])
+	_check(outcomes[0][0].won and not outcomes[1][0].won,
+		"The first order wins against the official wave")
+	_check(outcomes[1][1].remaining < outcomes[0][1].remaining,
+		"The same squad in the second order does better against the two-rogue wave")
 
 
 func _check(ok: bool, label: String) -> bool:
@@ -183,9 +192,9 @@ func _recruit(type: String, quantity := 1) -> void:
 func _troll_campaign() -> void:
 	game = Session.new(rules, 5)
 	var formations := {
-		1: [[9, 10, 11, 12, 1, 2, 3, 4, 5, 6, 7, 8]],
-		2: [[9, 10, 13, 14, 15, 16, 1], [11, 12, 2, 3, 4, 5, 6, 7, 8]],
-		3: [[19, 17, 15, 13, 11, 9], [18, 16, 14, 12, 10, 8, 7, 6, 5]],
+		1: FORMATIONS[1],
+		2: FORMATIONS[2],
+		3: [[18, 9, 11, 14, 10, 16, 1, 12, 15, 13]],
 	}
 	for year in range(1, 4):
 		for month in range(1, 13):

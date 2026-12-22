@@ -3,6 +3,7 @@ extends Control
 const FACE = preload("res://fonts/DungeonSC.ttf")
 const Resources = preload("res://ui/resources.gd")
 const UnitDetail = preload("res://ui/hover_detail.gd")
+const ArmyRules = preload("res://domain/army/army.gd")
 const PAGE := 4
 const BUILD_KEYS := ["MINE","DEN","DEN_L","RECRUIT"]
 const INK := Color("#10131d")
@@ -339,7 +340,10 @@ func _briefing() -> void:
     _label(100,90,"第 %d 年  /  %02d 月    ·    斥候来报" % [state.year,state.month],20,GOLD)
     _cheats_button(1218,53)
     _label(100,160,"年末入侵预警",40)
-    _label(100,210,"普通攻击优先打前排，技能可能改变目标。击败一支小队后，勇者保留剩余生命。",20,SUB)
+    var limit := ArmyRules.deploy_limit(rules, int(state.year))
+    var defense_hint := "本年最多出战 1 队，指挥上限 %d 点。" % limit.command if limit.squads == 1 \
+        else "击败一支小队后，勇者保留剩余生命。"
+    _label(100,210,"普通攻击优先打前排，技能可能改变目标。" + defense_hint,20,SUB)
     var columns := clampi(wave.size(), 1, 6)
     var w := 1240 / columns
     for i in wave.size():

@@ -27,8 +27,8 @@ class RulesTests(unittest.TestCase):
         self.assertNotIn("SQUAD_CAP", result["globals"])
         self.assertEqual(result["deploy"], {
             "1": {"squads": 1, "command": 12},
-            "2": {"squads": 2, "command": 12},
-            "3": {"squads": 2, "command": 14},
+            "2": {"squads": 1, "command": 14},
+            "3": {"squads": 1, "command": 18},
         })
 
     def test_explicit_legacy_export_unchanged(self):

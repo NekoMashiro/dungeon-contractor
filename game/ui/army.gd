@@ -226,7 +226,7 @@ func _invaders() -> void:
 	var wave: Array = rules.waves[str(state.year)]
 	_box(24, 100, 480, 710, PANEL, EDGE)
 	_label(42, 137, "勇者阵容  %d" % wave.size(), 21)
-	_label(191, 136, "跨小队保留生命", 16, SUB)
+	_label(191, 136, "单队迎战" if _squad_cap() == 1 else "跨小队保留生命", 16, SUB)
 	_label(42, 167, "普通攻击优先打前排，悬停查看技能详情。", 16, SUB)
 	var row_h := 46 if wave.size() > 8 else HERO_ROW_H
 	for i in wave.size():
@@ -323,8 +323,12 @@ func _squad_cap() -> int:
 	return int(_limits().squads)
 
 
+func _can_create_squad() -> bool:
+	return _squad_cap() > 1 or state.squads.is_empty()
+
+
 func _formation_slot_width() -> float:
-	return float(SLOT_W)
+	return minf(SLOT_W, float(SLOTS * SLOT_W) / _command_cap())
 
 
 func _points(ids: Array) -> int:
@@ -342,12 +346,12 @@ func _formation() -> void:
 	_pager("pool", 1244, 115, pool_page, _page_count(pool.size(), SLOTS))
 	_slots(-1, POOL_Y, pool, pool_page * SLOTS)
 	_box(524, 293, 892, 517, PANEL, EDGE)
-	_label(546, 333, "出战顺序", 21)
+	_label(546, 333, "出战编成" if _squad_cap() == 1 else "出战顺序", 21)
 	var deployed := ArmyRules.nonempty_count(state.squads)
 	_label(654, 332, "已出战 %d / %d 队 · 每队 %d 指挥 · 空队跳过" % [
 		deployed, _squad_cap(), _command_cap(),
 	], 15, SUB)
-	_button("new", 1053, 307, 158, 38, "+  新建小队", true, 17)
+	_button("new", 1053, 307, 158, 38, "+  新建小队", true, 17, _can_create_squad())
 	_pager("teams", 1244, 310, team_page, _page_count(state.squads.size(), TEAMS))
 	if state.squads.is_empty():
 		_label(524, 554, "尚未建立小队", 23, PAPER, 892, HORIZONTAL_ALIGNMENT_CENTER)
@@ -405,11 +409,14 @@ func _unit_card(x: int, y: int, width: int, id: int, span: int, in_formation: bo
 	var kind: String = actors[id]
 	_box(x, y, width, 70, CARD, GOLD if active else EDGE)
 	if span > 1:
-		_portrait(kind, x + 5, y + 9, 44)
-		_label(x + 50, y + 27, rules.monsters[kind].name, 15)
-		_label(x + 50, y + 48, "#%d" % id, 13, SUB)
+		var portrait := 38 if width < 100 else 44
+		var label_x := x + portrait + 6
+		_portrait(kind, x + 5, y + 9, portrait)
+		_label(label_x, y + 27, rules.monsters[kind].name, 14 if width < 100 else 15)
+		_label(label_x, y + 48, "#%d" % id, 13, SUB)
 	else:
-		_portrait(kind, x + (width - 44) / 2, y + 1, 44)
+		var portrait := mini(44, width)
+		_portrait(kind, x + (width - portrait) / 2, y + 1, portrait)
 		_label(x, y + 61, "#%d" % id, 14, PAPER, width, HORIZONTAL_ALIGNMENT_CENTER)
 	if in_formation:
 		var segment := float(width) / span
@@ -660,6 +667,8 @@ func _activate(key: String) -> void:
 		"queue": queue_page += i
 		"recruit_page": recruit_page += i
 		"new", "new_center":
+			if not _can_create_squad():
+				return
 			var teams: Array = state.squads.duplicate(true)
 			team_page = teams.size() / TEAMS
 			preferred = teams.size()
@@ -698,7 +707,7 @@ func _assign_pool() -> void:
 	for id in pool:
 		var dest := _first_joinable(teams, _command_cost(id))
 		if dest < 0:
-			break
+			continue
 		if dest == teams.size():
 			teams.append([])
 		teams[dest].append(id)

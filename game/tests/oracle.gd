@@ -15,6 +15,7 @@ func _initialize() -> void:
 	rules = JSON.parse_string(FileAccess.get_file_as_string("res://data/rules.json"))
 	_bands()
 	_session_flow()
+	_third_year_limit()
 	_backup_squad()
 	print("Oracle checks: %d, failures: %d" % [checks, failures])
 	quit(0 if failures == 0 else 1)
@@ -111,8 +112,28 @@ func _session_flow() -> void:
 	_check(not game.view().has("oracle"), "oracle leaves the prepare snapshot after combat")
 
 
-func _backup_squad() -> void:
+func _third_year_limit() -> void:
 	game = Session.new(rules, SEED)
+	_submit({"op": "debug_date", "year": 3, "month": 12})
+	_submit({"op": "debug_units", "type": "GOBLIN", "count": 15})
+	_submit({"op": "end"})
+	var squad := Array(range(1, 19))
+	_submit({"op": "formation", "squads": [squad]})
+	var predicted := game.predict()
+	_submit({"op": "formation", "squads": [Array(range(1, 20))]}, false)
+	_submit({"op": "formation", "squads": [squad, [19]]}, false)
+	_check(predicted.status == "ready" and game.predict() == predicted,
+		"an over-cap candidate or second squad preserves the 18-point prediction")
+	_submit({"op": "fight"})
+	_check(game.view().result.won == predicted.won and game.view().result.remaining == predicted.remaining,
+		"the year-three single-squad prediction matches the official fight")
+
+
+func _backup_squad() -> void:
+	# Keep coverage for the simulator's multi-squad format using explicit test rules.
+	var multi := rules.duplicate(true)
+	multi.deploy["2"].squads = 2
+	game = Session.new(multi, SEED)
 	_submit({"op": "debug_date", "year": 2, "month": 12})
 	_submit({"op": "debug_units", "type": "TROLL", "count": 2})
 	_submit({"op": "debug_units", "type": "ORC", "count": 2})
@@ -120,7 +141,7 @@ func _backup_squad() -> void:
 	_check(game.view().phase == "prepare" and game.view().year == 2, "year 2 prepare for backup squad")
 	_submit({"op": "formation", "squads": [[5, 6, 7, 8], [1, 2, 3, 4]]})
 	var predicted := game.predict()
-	var fought := Battle.simulate(game.view(), rules)
+	var fought := Battle.simulate(game.view(), multi)
 	_check(fought.ok and fought.won and fought.encounters.size() == 1,
 		"year 2 first squad can win without the backup")
 	var fought_max := 0

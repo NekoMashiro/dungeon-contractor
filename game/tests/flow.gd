@@ -149,6 +149,29 @@ func check_formation_widths(ui) -> void:
         cards += 1
     expect(cards == 3 and next_x == single.position.x + 12 * single.size.x,
         "three trolls fill the command row with no empty slots")
+    var third_year: Dictionary = ui.state.duplicate(true)
+    third_year.year = 3
+    third_year.units.clear()
+    third_year.squads = [Array(range(1, 19))]
+    for id in third_year.squads[0]:
+        third_year.units.append({"id": id, "type": "GOBLIN"})
+    army.refresh(third_year, "")
+    await process_frame
+    var last: Rect2 = army.areas.get("slot:0:17:18", Rect2())
+    expect(last.has_area() and last.end.x <= 1416, "all 18 command cells fit the formation panel")
+    expect(army.areas.get("slot:0:16:17", Rect2()).end.x == last.position.x,
+        "the final two command cell hit targets remain adjacent")
+    expect(ui._submit({"op": "debug_date", "year": 3, "month": 1}), "advance to the 18-point limit")
+    expect(ui._submit({"op": "debug_units", "type": "GOBLIN", "count": 7}), "prepare a 17-point formation")
+    expect(ui._submit({"op": "debug_units", "type": "ORC", "count": 1}), "add a 2-point reserve")
+    expect(ui._submit({"op": "debug_units", "type": "GOBLIN", "count": 1}), "add a 1-point reserve")
+    var near_full := Array(range(1, 14))
+    expect(ui._submit({"op": "formation", "squads": [near_full]}), "deploy 17 command points")
+    army.refresh(ui.state, "")
+    army._assign_pool()
+    var filled := near_full.duplicate()
+    filled.append(15)
+    expect(ui.state.squads == [filled], "auto-fill skips the 2-point reserve and fills the last cell")
     ui._return_to_game()
 
 func key_press(key: Key) -> void:
@@ -338,8 +361,7 @@ func run() -> void:
         await process_frame
         right_button(ui.overlay, ui.overlay.areas["slot:-1:0:2"].get_center(), true)
         right_button(ui.overlay, ui.overlay.areas["slot:-1:0:2"].get_center(), false)
-        expect(ui.state.squads == [[1, 2], []] or ui.state.squads == [[1, 2]],
-            "year 1 keeps a single deployed squad")
+        expect(ui.state.squads == [[1, 2]], "single-squad UI does not create a redundant empty squad")
         ui.overlay.command.emit({"op":"formation","squads":[]})
         ui.overlay.closed.emit()
         ui._action("end")

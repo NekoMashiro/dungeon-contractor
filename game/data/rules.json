@@ -417,13 +417,13 @@
       "command": 12
     },
     "2": {
-      "squads": 2,
-      "command": 12
+      "squads": 1,
+      "command": 14
     },
     "3": {
-      "squads": 2,
-      "command": 14
+      "squads": 1,
+      "command": 18
     }
   },
-  "digest": "58ed623b1026563e3e24e8d653622949cdb4e10c87c19f58d27062253a5fd73b"
+  "digest": "0bc56e20c8773aaa47d459d62e3bb4072c631f9a6c70227ab1d5fe0f208bdb7c"
 }
