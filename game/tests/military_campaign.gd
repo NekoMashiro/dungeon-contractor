@@ -10,6 +10,12 @@ const FORMATIONS := {
 	3: [[17, 9, 11, 22, 12, 10, 2, 18, 21, 19, 3, 4]],
 }
 const CAP := {1: 12, 2: 14, 3: 18}
+const TROLL_FINAL := [[18, 9, 11, 14, 10, 16, 1, 12, 15, 13]]
+const ALTERNATE_FORMATIONS := {
+	"Y1_RUSH": [[2, 5, 9, 6, 4, 7, 10, 12, 8, 11, 3, 1]],
+	"Y2_ROGUES": [[4, 12, 6, 13, 9, 11, 16, 1, 15, 3, 10]],
+	"Y3_ROGUES": [[18, 6, 20, 15, 9, 22, 17, 13, 12, 16, 1]],
+}
 # Historical two-squad fixture for isolating the effect of replacing slimes.
 const SLIME_CONTROL := [[17, 9, 13, 14, 18, 19, 1, 2, 3], [20, 10, 15, 16, 22, 21, 4, 5, 6]]
 
@@ -20,6 +26,9 @@ var failures := 0
 
 func _initialize() -> void:
 	rules = JSON.parse_string(FileAccess.get_file_as_string("res://data/rules.json"))
+	var bundled := rules.duplicate(true)
+	# Preserve the historical controls with their original opponents.
+	rules.erase("wave_pools")
 	game = Session.new(rules, 5)
 	for year in range(1, 4):
 		for month in range(1, 13):
@@ -52,6 +61,7 @@ func _initialize() -> void:
 	_check(log.months.size() == 36 and log.defenses.size() == 3, "Full campaign recorded")
 	_matchup_control()
 	_troll_campaign()
+	_pool_campaigns(bundled)
 	print("Military campaign failures: %d" % failures)
 	quit(0 if failures == 0 else 1)
 
@@ -125,7 +135,7 @@ func _remaining_monster_hp(result: Dictionary) -> int:
 
 
 func _matchup_control() -> void:
-	# Same affordable roster, comparable deployments, and no alternate wave in the shipped pool.
+	# Historical hypothetical opponent retained as a controlled matchup.
 	var types := {"T": "TROLL", "O": "ORC", "S": "SKELETON", "G": "GOBLIN"}
 	var units: Array = []
 	var ids := {}
@@ -194,7 +204,7 @@ func _troll_campaign() -> void:
 	var formations := {
 		1: FORMATIONS[1],
 		2: FORMATIONS[2],
-		3: [[18, 9, 11, 14, 10, 16, 1, 12, 15, 13]],
+		3: TROLL_FINAL,
 	}
 	for year in range(1, 4):
 		for month in range(1, 13):
@@ -222,6 +232,65 @@ func _troll_campaign() -> void:
 			_check(after.ending == "victory", "Troll campaign ending")
 	var log: Dictionary = game.playtest_log()
 	_check(log.months.size() == 36 and log.defenses.size() == 3, "Troll campaign recorded")
+
+
+func _pool_campaigns(bundled: Dictionary) -> void:
+	var pools: Dictionary = bundled.wave_pools
+	for troll in [false, true]:
+		var september := {}
+		# First run production rules, then force each pool entry in a normal rematch.
+		for pick in [-1, 0, 1, 2]:
+			rules = bundled.duplicate(true)
+			if pick >= 0:
+				for year in pools:
+					rules.wave_pools[year] = [pools[year][pick % pools[year].size()]]
+			game = Session.new(rules, 5)
+			for year in range(1, 4):
+				var locked := {}
+				for month in range(1, 13):
+					if troll:
+						_troll_plan(year * 100 + month)
+					else:
+						_plan(year * 100 + month)
+					if month == 9:
+						var before := game.view()
+						var economy := [before.gold, before.units, before.orders, before.recruits, before.buildings]
+						if pick == -1:
+							september[year] = economy
+						_check(before.hero_lineup.is_empty() and economy == september[year],
+							"Each candidate starts with the same September economy")
+					_send({"op": "end"})
+					if month == 9:
+						locked = game.view().hero_lineup
+				var pool: Array = pools[str(year)]
+				var index := pool.find(locked)
+				if not _check(index >= 0 and (pick < 0 or index == pick % pool.size())
+						and game.view().hero_lineup == locked, "Revealed candidate stays locked"):
+					break
+				var standard: Array = TROLL_FINAL if year == 3 and troll else FORMATIONS[year]
+				var team: Array = standard if year == 3 and troll else ALTERNATE_FORMATIONS.get(locked.id, standard)
+				var before := game.view()
+				before.squads = standard
+				var unadapted := Battle.simulate(before, rules)
+				_send({"op": "formation", "squads": team})
+				var prediction: Dictionary = game.view().oracle
+				_send({"op": "fight"})
+				var after := game.view()
+				var log := game.playtest_log()
+				if not _check(after.phase == "report" and after.result.won, "Defended every candidate legally"):
+					break
+				var defense: Dictionary = log.defenses.back()
+				_check(after.result.hero_lineup == locked and after.history.back().hero_lineup == locked
+					and defense.lineup_id == locked.id and prediction.won == after.result.won
+					and prediction.remaining == after.result.remaining, "Prediction, battle, report and log agree")
+				print("Pool troll=%s pick=%d Y%d %s gold=%d before_hero_HP=%d after_hero_HP=%d monster_HP=%d" % [
+					troll, pick, year, locked.id, after.gold, unadapted.remaining, after.result.remaining,
+					_remaining_monster_hp(after.result)])
+				if year < 3:
+					_send({"op": "next_year"})
+				else:
+					_check(after.ending == "victory" and log.months.size() == 36 and log.defenses.size() == 3
+						and not after.debug_used, "Full unassisted three-year defense")
 
 
 func _troll_plan(date: int) -> void:

@@ -75,7 +75,7 @@ func _update_detail(dt: float) -> void:
 		return
 	var pointer := get_local_mouse_position()
 	if modal == "intel":
-		var wave: Array = rules.waves[str(state.year)]
+		var wave: Array = state.hero_lineup.get("heroes", [])
 		for i in briefing_cards:
 			if briefing_cards[i].has_point(pointer):
 				var hero: Dictionary = rules.heroes[wave[i]]
@@ -83,6 +83,7 @@ func _update_detail(dt: float) -> void:
 				if i == 0:
 					position_note = "第 1 位，优先承受攻击。"
 				var lines := HoverDetail.combat_stats(str(int(hero.hp)), hero.attack, hero.armor, hero.interval_ms)
+				lines.append_array(HoverDetail.ability_lines(hero))
 				lines.append(position_note)
 				detail.offer("hero:%d" % i, pointer, hero.name, lines, dt)
 				return
@@ -279,7 +280,9 @@ func _action(key: String) -> void:
 			army.command.connect(_army_command)
 			army.setup(state, rules, portraits)
 			return
-		"intel": _modal("intel")
+		"intel":
+			if not state.hero_lineup.is_empty():
+				_modal("intel")
 		"export_log": _export_log()
 		"next_year":
 			if _submit({"op":"next_year"}):

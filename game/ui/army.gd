@@ -223,10 +223,10 @@ func _management_header() -> void:
 
 
 func _invaders() -> void:
-	var wave: Array = rules.waves[str(state.year)]
+	var wave: Array = state.hero_lineup.heroes
 	_box(24, 100, 480, 710, PANEL, EDGE)
-	_label(42, 137, "勇者阵容  %d" % wave.size(), 21)
-	_label(191, 136, "单队迎战" if _squad_cap() == 1 else "跨小队保留生命", 16, SUB)
+	_label(42, 137, "勇者阵容 · %s" % state.hero_lineup.name, 21)
+	_label(374, 136, "%d 名勇者" % wave.size(), 16, SUB)
 	_label(42, 167, "普通攻击优先打前排，悬停查看技能详情。", 16, SUB)
 	var row_h := 46 if wave.size() > 8 else HERO_ROW_H
 	for i in wave.size():
@@ -463,7 +463,7 @@ func _process(dt: float) -> void:
 			var arg: String = area_key.get_slice(":", 1)
 			var definition: Dictionary
 			if area_key.begins_with("hero:"):
-				var wave: Array = rules.waves[str(state.year)]
+				var wave: Array = state.hero_lineup.heroes
 				definition = rules.heroes[wave[int(arg)]]
 			else:
 				definition = rules.monsters[arg]
@@ -740,7 +740,7 @@ func _first_joinable(teams: Array, cost: int) -> int:
 
 
 func _crystal() -> void:
-	var wave: Array = rules.waves[str(state.year)]
+	var wave: Array = state.hero_lineup.heroes
 	var row_h := 46 if wave.size() > 8 else HERO_ROW_H
 	var y := 180 + wave.size() * row_h + 8
 	_box(36, y, 456, 118, CARD, GOLD)

@@ -43,6 +43,7 @@ class RulesTests(unittest.TestCase):
         self.assertEqual(result["digest"], "8e712a98629b5f69df9835f0dd6e726ace8585ebb9202d62df06064b7675daeb")
         self.assertEqual(result["globals"]["SQUAD_CAP"], 16)
         self.assertNotIn("deploy", result)
+        self.assertNotIn("wave_pools", result)
         self.assertEqual(result["waves"]["1"], ["KNIGHT", "GUARD", "GUARD", "SCOUT"])
         self.assertEqual([len(wave) for wave in result["waves"].values()], [4, 8, 12])
         for unit in (*result["monsters"].values(), *result["heroes"].values()):
@@ -87,11 +88,42 @@ class RulesTests(unittest.TestCase):
         # Build a small test wave independently of the workbook's tuned formations.
         self.tables["年度入侵"] = {
             5: self.tables["年度入侵"][5],
-            **{i + 5: {"C": str(i), "D": "1", "E": key}
+            **{i + 5: {"B": f"Y{i}", "C": str(i), "D": "1", "E": key, "G": "试排"}
                for i, key in enumerate(("ROGUE", "ARCHER", "EXECUTIONER"), start=1)},
         }
         self.assertEqual(rules.convert(self.tables)["waves"],
                          {"1": ["ROGUE"], "2": ["ARCHER"], "3": ["EXECUTIONER"]})
+
+    def test_final_wave_pools_and_order(self):
+        result = rules.convert(self.tables)
+        expected = {
+            "Y1": "KNIGHT GUARD GUARD SCOUT",
+            "Y1_RUSH": "GUARD KNIGHT SCOUT SCOUT SCOUT",
+            "Y2": "KNIGHT GUARD GUARD GUARD SCOUT ARCHER ROGUE SCOUT",
+            "Y2_ARMORED": "KNIGHT GUARD GUARD GUARD GUARD ARCHER ROGUE SCOUT",
+            "Y2_ROGUES": "KNIGHT GUARD GUARD SCOUT SCOUT ARCHER ROGUE ROGUE",
+            "Y3": "KNIGHT KNIGHT GUARD GUARD GUARD SCOUT EXECUTIONER ARCHER ROGUE SCOUT",
+            "Y3_ROGUES": "KNIGHT KNIGHT GUARD GUARD SCOUT SCOUT ARCHER ROGUE ROGUE SCOUT",
+            "Y3_VOLLEY": "KNIGHT GUARD GUARD GUARD GUARD EXECUTIONER ARCHER ARCHER ARCHER ARCHER",
+        }
+        pools = result["wave_pools"]
+        self.assertEqual([len(pool) for pool in pools.values()], [2, 3, 3])
+        self.assertEqual({entry["id"]: " ".join(entry["heroes"])
+                          for pool in pools.values() for entry in pool}, expected)
+        for year, pool in pools.items():
+            self.assertEqual(result["waves"][year], pool[0]["heroes"])
+        self.tables["年度入侵"] = dict(reversed(list(self.tables["年度入侵"].items())))
+        self.assertEqual(rules.convert(self.tables), result)
+
+    def test_invalid_wave_pool_reports_exact_address(self):
+        for row, col, value in [
+            (6, "C", "4"), (7, "B", "invalid id"), (7, "D", "1"), (7, "E", "MISSING"),
+            (7, "G", "名称冲突"), (10, "G", ""), (15, "B", "Y1"),
+        ]:
+            with self.subTest(row=row, col=col, value=value):
+                with patch.dict(self.tables["年度入侵"][row], {col: value}):
+                    with self.assertRaisesRegex(ValueError, f"年度入侵!{col}{row} "):
+                        rules.convert(self.tables)
 
     def test_ability_misconfiguration_reports_exact_address(self):
         for sheet, column, row, value in [
@@ -131,6 +163,10 @@ class RulesTests(unittest.TestCase):
     def test_invalid_cell_reports_exact_address(self):
         # Use fixed wave coordinates so these assertions survive draft formation changes.
         self.tables["年度入侵"] = rules.read_tables(LEGACY)["年度入侵"]
+        self.tables["年度入侵"][5]["G"] = "阵容名称"
+        for row, cells in self.tables["年度入侵"].items():
+            if row > 5:
+                cells["G"] = "原阵容"
         for sheet, address, value in [
             ("建筑", "L7", "T / S"), ("全局参数", "D6", "16"), ("全局参数", "D19", "2"),
             ("建筑", "B7", "DIG"), ("建筑", "D8", "7"), ("建筑", "L7", "MISSING"),

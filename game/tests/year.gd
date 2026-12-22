@@ -20,6 +20,7 @@ func check(ok: bool, message: String) -> void:
 
 func _initialize() -> void:
     rules = JSON.parse_string(FileAccess.get_file_as_string("res://data/rules.json"))
+    rules.erase("wave_pools")
     for defend in [false,true]:
         session = Session.new(rules, 5)  # All three four-cell buildings have a square option.
         for month in range(1,13):

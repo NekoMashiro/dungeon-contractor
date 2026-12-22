@@ -13,6 +13,7 @@ var skipped := false
 
 func _initialize() -> void:
     data = JSON.parse_string(FileAccess.get_file_as_string("res://data/rules.json"))
+    data.erase("wave_pools")
     _priority()
     _continuity()
     _guards()

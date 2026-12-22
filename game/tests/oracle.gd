@@ -13,6 +13,8 @@ var failures := 0
 
 func _initialize() -> void:
 	rules = JSON.parse_string(FileAccess.get_file_as_string("res://data/rules.json"))
+	# The scenarios below exercise particular matchups and failure bands.
+	rules.erase("wave_pools")
 	_bands()
 	_session_flow()
 	_third_year_limit()

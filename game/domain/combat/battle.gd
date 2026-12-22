@@ -5,11 +5,13 @@ const EVENT_LIMIT := 100000
 
 
 static func simulate(state: Dictionary, rules: Dictionary) -> Dictionary:
+    var lineup := lineup_for(state, rules)
     var result := {
         "ok": true, "reason": "", "won": false, "year": state.year,
         "encounters": [], "initial": 0, "remaining": 0, "duration": 0,
+        "hero_lineup": lineup.duplicate(true),
     }
-    var wave: Array = rules.waves.get(str(state.year), [])
+    var wave: Array = lineup.get("heroes", [])
     if wave.is_empty():
         return _stop(result, "本年未配置勇者阵容")
     var heroes: Array = []
@@ -55,6 +57,16 @@ static func simulate(state: Dictionary, rules: Dictionary) -> Dictionary:
             result.won = true
             break
     return result
+
+
+static func lineup_for(state: Dictionary, rules: Dictionary) -> Dictionary:
+    if state.has("hero_lineup"):
+        return state.hero_lineup
+    if rules.has("wave_pools"):
+        return {}
+    # Fixed-wave fixtures and rules predating the pools still work.
+    var heroes: Array = rules.waves.get(str(state.year), [])
+    return {"id": "", "name": "", "heroes": heroes}
 
 
 static func _stop(result: Dictionary, reason: String) -> Dictionary:

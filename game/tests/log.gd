@@ -52,7 +52,10 @@ func _initialize() -> void:
 	var defense: Dictionary = log.defenses[0]
 	_check(defense.squads[0].monsters[0].id == december.recruitment[0].unit_id,
 		"December recruit appears in deployed squad")
-	_check(defense.heroes.size() == rules.waves["1"].size(), "Hero formation recorded")
+	var lineup: Dictionary = session.view().hero_lineup
+	_check(defense.lineup_id == lineup.id and defense.lineup_name == lineup.name and
+		defense.heroes.map(func(hero: Dictionary) -> String: return hero.type) == lineup.heroes,
+		"Locked lineup and ordered positions recorded")
 	_check(not defense.won and defense.remaining == session.view().result.remaining
 		and log.final == {"year": 1, "ending": "defeat"}, "Defeat log")
 	var decoded: Dictionary = JSON.parse_string(JSON.stringify(log))

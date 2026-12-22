@@ -253,22 +253,42 @@ def convert(tables):
                              cost=r.num("招募金币"), recruit=r.num("招募进度", 1),
                              labor=g["WORK_PER_MONSTER"], maintenance=pop * g["MAINT_RATE"])
     heroes = {k: stats(r) for k, r in indexed(tables, "勇者", "单位ID", combat, optional=UNIT_FIELDS).items()}
-    waves = {}
+    wave_pools = {}
+    wave_ids = {}
     wave_rows = {}
-    for r in rows(tables, "年度入侵", "年份 站位 勇者ID"):
+    pooled = version != "0.0.1"
+    fields = "年份 站位 勇者ID"
+    if pooled:
+        fields += " 波次ID 阵容名称"
+    for r in rows(tables, "年度入侵", fields):
         year, pos, hero = r.num("年份", 1), r.num("站位", 1), r.text("勇者ID")
+        r.check("年份", year <= g["WIN_YEARS"], "超过结局年份")
         r.check("勇者ID", hero in heroes, "未知勇者 " + hero)
-        slots = waves.setdefault(str(year), {})
+        key = r.text("波次ID") if pooled else f"Y{year}"
+        name = r.text("阵容名称") if pooled else ""
+        if pooled:
+            r.check("波次ID", re.fullmatch(r"[A-Z][A-Z0-9_]*", key), "阵容 ID 格式无效")
+            r.check("波次ID", wave_ids.setdefault(key, year) == year, "阵容 ID 不可跨年复用")
+        wave = wave_pools.setdefault(str(year), {}).setdefault(key, {"name": name, "slots": {}})
+        if pooled:
+            r.check("阵容名称", wave["name"] == name, "同一阵容 ID 的名称不一致")
+        slots = wave["slots"]
         r.check("站位", pos not in slots, "重复站位")
         slots[pos] = hero
-        wave_rows[str(year), pos] = r
+        wave_rows[key, pos] = r
+    waves = {}
     for year in range(1, g["WIN_YEARS"] + 1):
-        if str(year) not in waves:
+        year_key = str(year)
+        if year_key not in wave_pools:
             raise ValueError(f"年度入侵!5 缺少第 {year} 年阵容")
-    for year, slots in waves.items():
-        for expected, pos in enumerate(sorted(slots), start=1):
-            wave_rows[year, pos].check("站位", expected == pos, f"第 {year} 年缺少站位 {expected}")
-        waves[year] = [slots[i] for i in sorted(slots)]
+        entries = []
+        for key, wave in sorted(wave_pools[year_key].items()):
+            slots = wave["slots"]
+            for expected, pos in enumerate(sorted(slots), start=1):
+                wave_rows[key, pos].check("站位", expected == pos, f"{key} 缺少站位 {expected}")
+            entries.append(dict(id=key, name=wave["name"], heroes=[slots[i] for i in sorted(slots)]))
+        wave_pools[year_key] = entries
+        waves[year_key] = entries[0]["heroes"]
 
     initial = {}
     population = 0
@@ -285,6 +305,8 @@ def convert(tables):
         initial[key] = qty
     config = dict(version=version, globals=g, buildings=buildings, shapes=shapes,
                   monsters=monsters, heroes=heroes, waves=waves, initial=initial)
+    if pooled:
+        config["wave_pools"] = wave_pools
     if deploy:
         config["deploy"] = deploy
     config["digest"] = hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()

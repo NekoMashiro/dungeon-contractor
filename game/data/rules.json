@@ -411,6 +411,125 @@
     "GOBLIN": 4,
     "CORE": 1
   },
+  "wave_pools": {
+    "1": [
+      {
+        "id": "Y1",
+        "name": "原阵容",
+        "heroes": [
+          "KNIGHT",
+          "GUARD",
+          "GUARD",
+          "SCOUT"
+        ]
+      },
+      {
+        "id": "Y1_RUSH",
+        "name": "快攻",
+        "heroes": [
+          "GUARD",
+          "KNIGHT",
+          "SCOUT",
+          "SCOUT",
+          "SCOUT"
+        ]
+      }
+    ],
+    "2": [
+      {
+        "id": "Y2",
+        "name": "原阵容",
+        "heroes": [
+          "KNIGHT",
+          "GUARD",
+          "GUARD",
+          "GUARD",
+          "SCOUT",
+          "ARCHER",
+          "ROGUE",
+          "SCOUT"
+        ]
+      },
+      {
+        "id": "Y2_ARMORED",
+        "name": "重甲",
+        "heroes": [
+          "KNIGHT",
+          "GUARD",
+          "GUARD",
+          "GUARD",
+          "GUARD",
+          "ARCHER",
+          "ROGUE",
+          "SCOUT"
+        ]
+      },
+      {
+        "id": "Y2_ROGUES",
+        "name": "双盗贼",
+        "heroes": [
+          "KNIGHT",
+          "GUARD",
+          "GUARD",
+          "SCOUT",
+          "SCOUT",
+          "ARCHER",
+          "ROGUE",
+          "ROGUE"
+        ]
+      }
+    ],
+    "3": [
+      {
+        "id": "Y3",
+        "name": "原阵容",
+        "heroes": [
+          "KNIGHT",
+          "KNIGHT",
+          "GUARD",
+          "GUARD",
+          "GUARD",
+          "SCOUT",
+          "EXECUTIONER",
+          "ARCHER",
+          "ROGUE",
+          "SCOUT"
+        ]
+      },
+      {
+        "id": "Y3_ROGUES",
+        "name": "双盗贼",
+        "heroes": [
+          "KNIGHT",
+          "KNIGHT",
+          "GUARD",
+          "GUARD",
+          "SCOUT",
+          "SCOUT",
+          "ARCHER",
+          "ROGUE",
+          "ROGUE",
+          "SCOUT"
+        ]
+      },
+      {
+        "id": "Y3_VOLLEY",
+        "name": "重甲与齐射",
+        "heroes": [
+          "KNIGHT",
+          "GUARD",
+          "GUARD",
+          "GUARD",
+          "GUARD",
+          "EXECUTIONER",
+          "ARCHER",
+          "ARCHER",
+          "ARCHER",
+          "ARCHER"
+        ]
+      }
+    ]
+  },
   "deploy": {
     "1": {
       "squads": 1,
@@ -425,5 +544,5 @@
       "command": 18
     }
   },
-  "digest": "0bc56e20c8773aaa47d459d62e3bb4072c631f9a6c70227ab1d5fe0f208bdb7c"
+  "digest": "d84a894b6ca8704083dc81526da7c2c36490d97c414796828177946b86467382"
 }

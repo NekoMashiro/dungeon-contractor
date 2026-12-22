@@ -91,7 +91,7 @@ func _draw() -> void:
     _label(710,118,"× 黑曜石不可挖",15,VIOLET)
     _box(844,109,6,6,MINT)
     _label(856,118,"核心通路",15,MINT)
-    if state.month >= rules.globals.WARNING_MONTH:
+    if not state.hero_lineup.is_empty():
         _button("intel",952,92,152,39,"勇者情报",true)
     else:
         _right(1104,120,"第 %d 月公布敌情" % rules.globals.WARNING_MONTH,16,SUB)
@@ -336,10 +336,10 @@ func _dialog() -> void:
 
 func _briefing() -> void:
     briefing_cards.clear()
-    var wave: Array = rules.waves[str(state.year)]
+    var wave: Array = state.hero_lineup.heroes
     _label(100,90,"第 %d 年  /  %02d 月    ·    斥候来报" % [state.year,state.month],20,GOLD)
     _cheats_button(1218,53)
-    _label(100,160,"年末入侵预警",40)
+    _label(100,160,"年末入侵预警 · %s" % state.hero_lineup.name,40)
     var limit := ArmyRules.deploy_limit(rules, int(state.year))
     var defense_hint := "本年最多出战 1 队，指挥上限 %d 点。" % limit.command if limit.squads == 1 \
         else "击败一支小队后，勇者保留剩余生命。"
@@ -384,7 +384,8 @@ func _briefing() -> void:
 
 func _report() -> void:
     var result: Dictionary = state.result
-    var totals: Dictionary = state.history.back().totals
+    var annual: Dictionary = state.history.back()
+    var totals: Dictionary = annual.totals
     _label(92,79,"地城承包商    /    第 %d 年年报" % state.year,21,GOLD)
     var titles := {"continue":"成功守住地下城","defeat":"地下城失守","victory":"三年防御成功 · 通关"}
     if state.debug_used: titles.victory = "最后一年防御成功 · 测试通关"
@@ -403,14 +404,19 @@ func _report() -> void:
         _right(523,306+i*row_height,str(rows[i][1]),20)
     _box(588,200,756,512,PANEL,EDGE)
     _label(620,251,"防御战况",24,GOLD)
+    _right(1306,251,"勇者阵容 · %s" % annual.hero_lineup.name,19,SUB)
     var encounters: Array = result.encounters
     if encounters.is_empty(): _label(620,370,"没有编组出战的怪物。",21,RED)
     for i in 6:
         var n := report_page*6+i
         if n >= encounters.size(): break
         var row: Dictionary = encounters[n]
-        _label(620,314+i*54,"第 %d 队      %.2f 秒      造成伤害 %d" % [row.index+1,row.duration/1000.0,row.damage],19)
-        _right(1306,314+i*54,"勇者剩余生命 %d" % row.remaining,18,SUB)
+        _label(620,314+i*43,"第 %d 队      %.2f 秒      造成伤害 %d" % [row.index+1,row.duration/1000.0,row.damage],19)
+        _right(1306,314+i*43,"勇者剩余生命 %d" % row.remaining,18,SUB)
+    var wave: Array = annual.hero_lineup.heroes
+    for i in wave.size():
+        _label(620 + (i % 6)*114, 582 + (i / 6)*29,
+            "%02d  %s" % [i+1, rules.heroes[wave[i]].name],16,SUB)
     if report_page>0: _button("earlier",620,644,126,42,"上一页")
     if encounters.size()>(report_page+1)*6: _button("later",1180,644,126,42,"下一页")
     var advancing: bool = state.ending == "continue"

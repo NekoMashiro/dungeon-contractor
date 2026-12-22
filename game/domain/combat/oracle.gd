@@ -46,7 +46,7 @@ static func snapshot_key(state: Dictionary, rules: Dictionary) -> String:
 		"year": state.year,
 		"units": state.units,
 		"squads": state.squads,
-		"wave": rules.waves.get(str(state.year), []),
+		"lineup": Combat.lineup_for(state, rules),
 		"deploy": rules.get("deploy", {}),
 		"digest": rules.get("digest", ""),
 	})

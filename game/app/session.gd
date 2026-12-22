@@ -15,7 +15,7 @@ var _log: PlaytestLog
 var _state := {
 	"lord_used": false, "history": [], "ending": "", "debug_used": false,
 	"revision": 0, "year": 1, "month": 1, "gold": 0, "reserved": 0,
-	"phase": "manage", "units": [], "squads": [], "recruits": [], "result": {},
+	"phase": "manage", "units": [], "squads": [], "recruits": [], "result": {}, "hero_lineup": {},
 	"roster": {}, "dug": {}, "buildings": [], "orders": [], "ledger": [], "last": {}
 }
 
@@ -38,7 +38,8 @@ func _init(rules: Dictionary, seed_value: int = -1) -> void:
 	_state.buildings.append(_item("CORE", cells, shape, 0, false))
 	_state.seed = seed_value if seed_value >= 0 else randi()
 	_state.merge(Layout.generate(_rules, _state.seed, _state.dug, _state.buildings[0]))
-	_log = PlaytestLog.new(_state.seed, str(_rules.get("version", "")), _state.gold)
+	_lock_hero_lineup()
+	_log = PlaytestLog.new(_state.seed, str(_rules.get("version", "")), str(_rules.get("digest", "")), _state.gold)
 
 
 func playtest_log() -> Dictionary:
@@ -209,7 +210,7 @@ func _preview_debug(cmd: Dictionary) -> Dictionary:
 	if cmd.op == "debug_date":
 		var year = cmd.get("year")
 		var month = cmd.get("month")
-		if not year is int or not month is int or not _rules.waves.has(str(year)) or month < 1 or month > int(_rules.globals.MONTHS_YEAR):
+		if not year is int or not month is int or year < 1 or year > int(_rules.globals.WIN_YEARS) or month < 1 or month > int(_rules.globals.MONTHS_YEAR):
 			return _result("请选择有效的年份和月份")
 		if year < _state.year or (year == _state.year and (month <= _state.month or _state.phase != "manage")):
 			return _result("请选择之后的未结算月份")
@@ -322,8 +323,11 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 			_state.buildings.append(building)
 		"debug_date":
 			_log.jump(_state, cmd)
+			if cmd.year != _state.year:
+				_state.hero_lineup = {}
 			_state.year = cmd.year
 			_state.month = cmd.month
+			_lock_hero_lineup()
 			_state.phase = "manage"
 			_state.result = {}
 			_state.ending = ""
@@ -382,6 +386,8 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 			# Damage belongs only to the combat snapshots. The roster stays intact.
 			_state.year += 1
 			_state.month = 1
+			_state.hero_lineup = {}
+			_lock_hero_lineup()
 			_state.phase = "manage"
 			_state.result = {}
 			_state.ending = ""
@@ -405,7 +411,8 @@ func _archive_year(outcome: Dictionary) -> void:
 	if outcome.won:
 		_state.ending = "victory" if _state.year >= int(_rules.globals.WIN_YEARS) else "continue"
 	_state.history.append({"year":_state.year, "won":outcome.won, "gold":_state.gold,
-		"totals":totals, "remaining":outcome.remaining, "workers":_state.units.size()})
+		"totals":totals, "remaining":outcome.remaining, "workers":_state.units.size(),
+		"hero_lineup":outcome.hero_lineup.duplicate(true)})
 
 
 func _record(kind: String, amount: int, id := 0) -> void:
@@ -430,6 +437,23 @@ func _end_month() -> void:
 		_state.phase = "prepare"
 	else:
 		_state.month += 1
+		_lock_hero_lineup()
+
+
+func _lock_hero_lineup() -> void:
+	if _state.month < int(_rules.globals.WARNING_MONTH) or not _state.hero_lineup.is_empty():
+		return
+	var year := str(_state.year)
+	if not _rules.has("wave_pools"):
+		_state.hero_lineup = Combat.lineup_for({"year": _state.year}, _rules).duplicate(true)
+		return
+	var pool: Array = _rules.wave_pools.get(year, [])
+	if pool.is_empty():
+		return
+	# Isolate invasion draws from map generation, player actions and other years.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = ("invasion:%s:%d:%d" % [_rules.get("version", ""), _state.seed, _state.year]).hash()
+	_state.hero_lineup = pool[rng.randi_range(0, pool.size() - 1)].duplicate(true)
 
 
 static func _advance_orders(target: Dictionary, report: Dictionary) -> void:

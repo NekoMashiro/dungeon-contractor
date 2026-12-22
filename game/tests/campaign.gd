@@ -1,5 +1,5 @@
 extends SceneTree
-## Replay two campaigns using only legal player commands and the bundled rules.
+## Replay the historical economic routes against the original lineups.
 
 const Session = preload("res://app/session.gd")
 const OPENING = [[7,1,2,3,4,5,6]]
@@ -16,6 +16,7 @@ var month_ops: Array[String] = []
 
 func _initialize() -> void:
 	rules = JSON.parse_string(FileAccess.get_file_as_string("res://data/rules.json"))
+	rules.erase("wave_pools")
 	for expand in [true, false]:
 		_campaign(expand)
 	print("Campaign tests: %d/2 runs, %d checks, %d failures" % [finished, checks, failures])
