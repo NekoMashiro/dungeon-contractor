@@ -6,6 +6,7 @@
 | --- | --- |
 | [Open-Editor.cmd](../Open-Editor.cmd) / [Open-Editor.command](../Open-Editor.command) | 用 Godot 4.8 标准版打开工程。首次导入请等进度结束 |
 | [Preview-Web.cmd](../Preview-Web.cmd) / [Preview-Web.command](../Preview-Web.command) | 从磁盘重新导出 Web 版，启动仅限本机的服务并打开默认浏览器 |
+| [Deploy-Web.cmd](../Deploy-Web.cmd) / [Deploy-Web.command](../Deploy-Web.command) | 重新导出 Web 版，并发布到试玩服务器的 3000 端口 |
 
 Windows 在文件资源管理器中打开 `D:\DungeonContractor`。macOS 在 Finder 中打开本仓库；若首次双击 `.command` 被拦截，在终端执行 `chmod +x Open-Editor.command Preview-Web.command` 后再试。
 
@@ -23,6 +24,10 @@ Windows 在文件资源管理器中打开 `D:\DungeonContractor`。macOS 在 Fin
 在云端导出 Web 版后，从仓库根目录运行 `python3 tools/preview.py --no-open`，再通过 Codex 转发云端的 `3000` 端口访问。若环境已配置 HTTP 预览，可用 `--bind 0.0.0.0 --port 3000 --no-open`（将端口替换为环境配置的 HTTP 端口），通过该端口对应的预览链接访问。
 
 三年试玩的基础流程见 [v0.0.1 开发与验收](0.0.1/地城承包商_v0.0.1_开发与验收.md)，当前版本规则见[文档索引](../agend.md#设计文档)。预览脚本会自动转表。如果只用编辑器，改过数值表后先在仓库根目录运行 `python3 -X utf8 tools/export_rules.py`，再重新运行游戏。刷新页面会重开，不保留进度。
+
+## 发布到试玩服务器
+
+把密钥放在仓库根目录的 `haroldyhli.pem`。该文件已被 Git 忽略，不要提交，也不要上传到服务器。在仓库根目录运行 `python3 -X utf8 tools/deploy.py`，或双击对应平台的 Deploy-Web 入口。脚本会转表、导出 Web 版、同步到服务器 `~/dungeon-contractor/web`，并在 `0.0.0.0:3000` 启动静态服务。完成后访问 `http://43.143.199.210:3000/`。若本机已有导出结果，可加 `--skip-export` 只上传。云服务器安全组需要放行 TCP 3000，否则外网会超时。
 
 ## 本机配置
 
