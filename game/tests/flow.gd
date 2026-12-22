@@ -39,9 +39,9 @@ func check_right_gestures(ui) -> void:
     orders.push_front(top)
     ui._action("top:%d" % top.id)
     expect(ui.state.orders == orders, "prioritize preserves order data and relative order of other jobs")
-    expect(ui.page == 0 and ui.selected_order == top.id and ui.state.forecast.blocked == top.id,
+    expect(ui.page == 0 and ui.selected_order == top.id and ui.state.forecast.assigned[top.id] > 0,
         "prioritize locates the job and updates forecast")
-    expect("等待通路" in ui._order_detail(top, 0)[3], "isolated queue head explains the blockage")
+    expect(ui.state.forecast.spent > 0, "prioritizing a dependent excavation does not stop work")
     expect(not ui.session.preview({"op":"prioritize","id":top.id,"revision":ui.state.revision}).ok,
         "already first")
     ui._tool("dig")

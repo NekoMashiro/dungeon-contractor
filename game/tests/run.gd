@@ -254,22 +254,22 @@ func _blocked() -> void:
         "clicks and box produce identical orders and forecast")
     _submit({"op":"prioritize", "id":3})
     var plan := game.view()
-    _check(plan.forecast.blocked == 3 and plan.forecast.spent == 0 and plan.eta.is_empty(),
-        "inaccessible front blocks the entire FIFO")
-    _end()
-    _submit({"op":"reorder", "id":3, "delta":1})
-    _check(game.view().forecast.completed == [2,3], "reordering opens a route within one month")
+    _check(plan.forecast.completed == [2,3] and plan.eta.get(3) == 1,
+        "automatic scheduling works through the prerequisite before its prioritized dependent")
     _submit({"op":"cancel", "id":2})
     _check(game.view().forecast.blocked == 3, "cancelling access blocks the next dig")
     _submit({"op":"dig", "a":Vector2i(7,6), "b":Vector2i(7,6)}, false)
+    var independent: Dictionary = _submit({"op":"dig", "a":Vector2i(12,13), "b":Vector2i(12,13)})
+    _check(independent.ok and game.view().forecast.spent == 1 and game.view().forecast.completed == [4],
+        "disconnected job leaves labor for independent work")
     _end()
     _check(not game.view().dug.has(next) and game.view().orders.front().progress == 0,
         "isolated plans cannot extend or advance")
     _submit({"op":"dig", "a":first, "b":first})
-    _submit({"op":"prioritize", "id":4})
+    _submit({"op":"prioritize", "id":5})
     _submit(_place("DEN", 9, 7))
-    _check(game.view().forecast.blocked == 4, "reserved building cuts off access immediately")
-    _submit({"op":"cancel", "id":5})
+    _check(5 in game.view().forecast.waiting_for_access, "reserved building cuts off access immediately")
+    _submit({"op":"cancel", "id":6})
     _end()
     _check(game.view().roads.has(next), "released reservation allows chained excavation")
     finished += 1
@@ -291,7 +291,7 @@ func _terrain() -> void:
     _check(not now.dug.has(rock) and not now.roads.has(rock) and now.orders[0].progress == 1
         and now.orders[0].work == 2, "partial rock remains impassable")
     _submit({"op":"prioritize", "id":7})
-    _check(game.view().forecast.blocked == 7, "cannot bypass unfinished rock")
+    _check(game.view().forecast.completed == [6,7], "unfinished rock is cleared before the prioritized soil")
     _submit({"op":"prioritize", "id":6})
     var move := _place("DEN", 9, 9)
     move.merge({"op":"move", "id":2}, true)

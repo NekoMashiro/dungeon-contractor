@@ -135,10 +135,8 @@ func _order_detail(order: Dictionary, index: int) -> Array:
 		completion,
 	]
 	if assigned == 0:
-		if order.id == forecast.blocked:
-			lines.append("等待通路。请先挖通或调整工程顺序。")
-		elif forecast.blocked >= 0:
-			lines.append("前面的挖掘工程正在等待通路。")
+		if order.id in forecast.waiting_for_access:
+			lines.append("等待通路。本月会先分配给其他可施工的工程。")
 		else:
 			lines.append("本月劳动力已分给前面的工程。")
 	return lines
@@ -516,10 +514,8 @@ func _locate(id: int) -> void:
 			selected_order = id
 			board.set_selection(order.cells)
 			var why := ""
-			if state.forecast.blocked == id:
+			if id in state.forecast.waiting_for_access:
 				why = "    等待通路。"
-			elif state.forecast.assigned[id] == 0 and state.forecast.blocked >= 0:
-				why = "    前面的挖掘工程正在等待通路。"
 			elif state.forecast.assigned[id] == 0:
 				why = "    本月劳动力已分给前面的工程。"
 			_notice("第 %d 项   %s   施工进度 %d/%d%s" % [i+1, title_of(order.type), order.progress, order.work, why])

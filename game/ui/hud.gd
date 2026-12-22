@@ -252,7 +252,7 @@ func _queue() -> void:
             desc += " (%d, %d)" % [o.cells[0].x,o.cells[0].y]
         _label(1142,y+22,"%d. %s" % [i+1,desc],15)
         var amount:int = f.assigned[o.id]
-        if o.id == f.blocked:
+        if o.id in f.waiting_for_access:
             _label(1142,y+47,"%d/%d   等待通路" % [o.progress,o.work],14,RED)
         else:
             _label(1142,y+47,"%d/%d  +%d   已付%d金" % [o.progress,o.work,amount,o.cost],13,MINT if amount else SUB)
@@ -278,8 +278,8 @@ func _footer() -> void:
     var tint := RED if preview_error != "" or (warning and notice != "") else PAPER
     _label(46,831,hint,17,tint,1034)
     var note := "地图角标为预计完工回合数，··· 表示超过三回合或暂时停工。"
-    if state.forecast.blocked >= 0:
-        note = "等待通路。补挖缺口并将前置工程置顶，或移开挡路的建筑。"
+    if not state.forecast.waiting_for_access.is_empty():
+        note = "等待通路的任务会自动让位。挖通缺口或移开挡路建筑后可继续。"
     elif state.year == 1 and state.month == 1:
         note = "金矿能增加收入，招募站能招募更多工人。"
     if state.forecast.lord_hint != "":

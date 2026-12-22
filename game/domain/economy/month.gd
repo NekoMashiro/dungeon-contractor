@@ -35,20 +35,28 @@ static func resolve(state: Dictionary, rules: Dictionary) -> Dictionary:
     remaining += lord
     var available := remaining
     var completed: Array = []
-    var blocked := -1
+    var pending: Array = state.orders.duplicate()
+    var roads := {}
     var free := {}
-    var roads: Dictionary = {}
-    for order in state.orders:
+    var has_excavation := false
+    for order in pending:
         assigned[order.id] = 0
-        if remaining == 0 or blocked != -1:
-            continue
-        if order.type == "DIG":
-            if roads.is_empty():
-                free = Layout.free_cells(state.dug, state.buildings, state.orders)
-                roads = Layout.roads(state.dug, state.buildings, state.orders)
-            if not Layout.adjacent(order.cells[0], roads):
-                blocked = order.id
-                continue
+        has_excavation = has_excavation or order.type == "DIG"
+    if has_excavation:
+        free = Layout.free_cells(state.dug, state.buildings, state.orders)
+        roads = Layout.roads(state.dug, state.buildings, state.orders)
+    # Follow the player's priority among jobs that can start. A breakthrough
+    # can make an earlier skipped job eligible again within this same month.
+    while remaining > 0 and not pending.is_empty():
+        var index := 0
+        while index < pending.size():
+            var candidate: Dictionary = pending[index]
+            if candidate.type != "DIG" or Layout.adjacent(candidate.cells[0], roads):
+                break
+            index += 1
+        if index == pending.size():
+            break
+        var order: Dictionary = pending.pop_at(index)
         var work := mini(remaining, order.work - order.progress)
         assigned[order.id] = work
         remaining -= work
@@ -56,6 +64,10 @@ static func resolve(state: Dictionary, rules: Dictionary) -> Dictionary:
             completed.append(order.id)
             if order.type == "DIG":
                 Layout.expand_roads(order.cells[0], roads, free)
+    var waiting: Array = []
+    for order in pending:
+        if order.type == "DIG" and not Layout.adjacent(order.cells[0], roads):
+            waiting.append(order.id)
 
     var lord_hint := ""
     if lord > 0 and remaining == 0 and not state.lord_used:
@@ -76,7 +88,8 @@ static func resolve(state: Dictionary, rules: Dictionary) -> Dictionary:
     return {
         "year": state.year, "month": state.month, "income": income, "upkeep": upkeep,
         "net": income - upkeep, "balance": state.gold + income - upkeep,
-        "lord": lord, "lord_hint": lord_hint, "blocked": blocked,
+        "lord": lord, "lord_hint": lord_hint, "blocked": waiting.front() if not waiting.is_empty() else -1,
+        "waiting_for_access": waiting,
         "production": production, "available": available, "spent": available - remaining,
         "completed": completed, "assigned": assigned, "population": population,
         "capacity": capacity, "labor": labor, "recruit": recruit, "recruited": recruited
