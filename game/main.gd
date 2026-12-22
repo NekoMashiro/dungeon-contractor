@@ -7,6 +7,7 @@ const Replay = preload("res://ui/battle.gd")
 const Cheats = preload("res://ui/cheats.gd")
 const HoverDetail = preload("res://ui/hover_detail.gd")
 var overlay: Control
+var defense: Control
 const INVALID := Vector2i(-1, -1)
 var session
 var board := Board.new()
@@ -33,9 +34,10 @@ func _ready() -> void:
 	_reset()
 
 func _reset(seed_value: int = -1) -> void:
+	_clear_defense()
+	export_status = ""
 	skip_reminders = false
 	report_page = 0
-	battle_error = ""
 	session = Session.new(rules, seed_value)
 	state = {}
 	page = 0
@@ -72,7 +74,7 @@ func _update_detail(dt: float) -> void:
 		detail.clear()
 		return
 	var pointer := get_local_mouse_position()
-	if modal in ["intel", "prepare"]:
+	if modal == "intel":
 		var wave: Array = rules.waves[str(state.year)]
 		for i in briefing_cards:
 			if briefing_cards[i].has_point(pointer):
@@ -198,7 +200,7 @@ func _input(event: InputEvent) -> void:
 			_close_cheats()
 			get_viewport().set_input_as_handled()
 			return
-		if shortcut and overlay == null and modal in ["", "intel", "prepare", "report"]:
+		if shortcut and (overlay == null or overlay == defense) and modal in ["", "intel", "prepare", "report"]:
 			_open_cheats()
 			get_viewport().set_input_as_handled()
 			return
@@ -261,30 +263,39 @@ func _action(key: String) -> void:
 			_open_cheats()
 			return
 		"army":
+			if overlay != null:
+				return
 			_tool("select")
-			_modal("army")
+			_modal("prepare" if state.phase == "prepare" else "army")
 			var army := Army.new()
 			overlay = army
 			army.size = size
 			add_child(army)
-			army.closed.connect(_return_to_game)
+			if state.phase == "prepare":
+				defense = army
+				army.fight_requested.connect(_action.bind("fight"))
+			else:
+				army.closed.connect(_return_to_game)
 			army.command.connect(_army_command)
 			army.setup(state, rules, portraits)
 			return
 		"intel": _modal("intel")
+		"export_log": _export_log()
 		"next_year":
 			if _submit({"op":"next_year"}):
 				report_page = 0
+				export_status = ""
 				page = 0
-				battle_error = ""
 				_modal("")
 				_tool("select")
 				_notice("第 %d 年开始。全员已免费恢复，编队、建筑和订单进度均已保留。" % state.year)
 		"fight":
 			var outcome: Dictionary = session.dispatch({"op":"fight","revision":state.revision})
 			if not outcome.ok:
-				battle_error = outcome.reason
+				if defense:
+					defense.call("refresh", state, outcome.reason)
 			else:
+				_clear_defense()
 				_sync()
 				_replay()
 		"replay": _replay()
@@ -330,7 +341,7 @@ func _action(key: String) -> void:
 			if _submit({"op":"end"}):
 				var f: Dictionary = state.last
 				if state.phase == "prepare":
-					_modal("prepare")
+					_action("army")
 				elif state.month == int(rules.globals.WARNING_MONTH):
 					_modal("intel")
 				_notice("%d 年 %d 月已结算    净收入 %+d    完工 %d 项    新兵 %d 名    剩余金币 %d" % [f.year, f.month, f.net, f.completed.size(), f.recruited.size(), state.gold])
@@ -375,10 +386,37 @@ func _action(key: String) -> void:
 	_preview()
 	queue_redraw()
 
+func _clear_defense() -> void:
+	if defense:
+		if overlay == defense:
+			overlay = null
+		defense.hide()
+		defense.queue_free()
+		defense = null
+
+func _export_log() -> void:
+	var filename := "dungeon-%d-Y%d-%d.json" % [state.seed, state.year, int(Time.get_unix_time_from_system())]
+	var payload := JSON.stringify(session.playtest_log(), "  ").to_utf8_buffer()
+	if OS.has_feature("web"):
+		JavaScriptBridge.download_buffer(payload, filename, "application/json")
+		export_status = "已请求下载，请查看浏览器下载列表。"
+	else:
+		var path := OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS).path_join(filename)
+		var file := FileAccess.open(path, FileAccess.WRITE)
+		if file:
+			var written := file.store_buffer(payload)
+			file.close()
+			export_status = "已保存至下载目录：" + filename if written else "写入失败，请检查磁盘空间。"
+		else:
+			export_status = "无法写入下载目录，请检查权限。"
+	queue_redraw()
+
 func _open_cheats() -> void:
 	_tool("select")
 	sweeping_orders = false
 	areas.clear()
+	if defense:
+		defense.hide()
 	var cheats := Cheats.new()
 	overlay = cheats
 	add_child(cheats)
@@ -395,6 +433,13 @@ func _close_cheats() -> void:
 	overlay.hide()
 	overlay.queue_free()
 	overlay = null
+	if defense:
+		if state.phase == "prepare":
+			overlay = defense
+			defense.show()
+			defense.call("refresh", state, "")
+		else:
+			_clear_defense()
 	queue_redraw()
 
 func _debug_command(cmd: Dictionary) -> void:
@@ -408,7 +453,6 @@ func _debug_command(cmd: Dictionary) -> void:
 		"debug_date":
 			_close_cheats()
 			_modal("")
-			battle_error = ""
 			report_page = 0
 			_notice("已跳到第 %d 年 %02d 月。跳过的月份未结算。" % [state.year, state.month])
 		"debug_gold":

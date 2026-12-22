@@ -5,10 +5,12 @@ const Layout = preload("res://domain/world/layout.gd")
 const Month = preload("res://domain/economy/month.gd")
 const Army = preload("res://domain/army/army.gd")
 const Combat = preload("res://domain/combat/battle.gd")
+const PlaytestLog = preload("res://app/playtest_log.gd")
 
 var _rules: Dictionary
 var _bounds: Rect2i
 var _next_id := 1
+var _log: PlaytestLog
 var _state := {
 	"lord_used": false, "history": [], "ending": "", "debug_used": false,
 	"revision": 0, "year": 1, "month": 1, "gold": 0, "reserved": 0,
@@ -35,6 +37,11 @@ func _init(rules: Dictionary, seed_value: int = -1) -> void:
 	_state.buildings.append(_item("CORE", cells, shape, 0, false))
 	_state.seed = seed_value if seed_value >= 0 else randi()
 	_state.merge(Layout.generate(_rules, _state.seed, _state.dug, _state.buildings[0]))
+	_log = PlaytestLog.new(_state.seed, str(_rules.get("version", "")), _state.gold)
+
+
+func playtest_log() -> Dictionary:
+	return _log.snapshot()
 
 
 func _roads() -> Dictionary:
@@ -288,6 +295,8 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 	var result := preview(cmd)
 	if not result.ok:
 		return result
+	var first_id := _next_id
+	var phase: String = _state.phase
 	match cmd.op:
 		"debug_gold":
 			_record("debug_gold", cmd.amount)
@@ -302,6 +311,7 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 				_state.dug[cell] = true
 			_state.buildings.append(building)
 		"debug_date":
+			_log.jump(_state, cmd)
 			_state.year = cmd.year
 			_state.month = cmd.month
 			_state.phase = "manage"
@@ -356,6 +366,7 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 				return _result(outcome.reason)
 			_state.result = outcome
 			_archive_year(outcome)
+			_log.defend(_state, _rules, outcome)
 			_state.phase = "report"
 		"next_year":
 			# Damage belongs only to the combat snapshots. The roster stays intact.
@@ -367,6 +378,8 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 			_state.last = {}
 		"end":
 			_end_month()
+	if cmd.op not in ["end", "fight", "next_year", "debug_date"]:
+		_log.operation(cmd, phase, first_id, _next_id, result.cells)
 	if cmd.op.begins_with("debug_"):
 		_state.debug_used = true
 	_state.revision += 1
@@ -397,6 +410,7 @@ func _end_month() -> void:
 	var report := Month.resolve(_state, _rules)
 	_record("income", report.income)
 	_record("upkeep", -report.upkeep)
+	_log.settle(_state, _rules, report)
 	_advance_orders(_state, report)
 	Army.advance(_state, report, _rules)
 	if not report.lord_hint.is_empty():

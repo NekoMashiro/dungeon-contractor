@@ -18,7 +18,7 @@ const RED := Color("#ff9089")
 var icons := {}
 var portraits := {}
 var report_page := 0
-var battle_error := ""
+var export_status := ""
 var skip_reminders := false
 var debug_building := false
 var idle_work := 0
@@ -76,7 +76,7 @@ func _draw() -> void:
     if modal in ["prepare","intel","report","army"]:
         if modal == "report":
             _report()
-        elif modal != "army":
+        elif modal == "intel":
             _briefing()
         return
     _header()
@@ -284,7 +284,12 @@ func _footer() -> void:
         note = state.forecast.lord_hint
     _label(46,860,note,16,GOLD if state.forecast.lord_hint != "" else SUB)
     _right(1080,860,"种子 %d" % state.seed,15,SUB)
-    _button("end",1124,800,292,76,"进入战前确认    空格" if state.month == rules.globals.MONTHS_YEAR else "结束本月    空格",false,true,21)
+    var remaining := int(rules.globals.MONTHS_YEAR) - int(state.month) + 1
+    var warned: bool = state.month >= rules.globals.WARNING_MONTH
+    if warned:
+        var countdown := "入侵前最后 1 个经营回合" if remaining == 1 else "距离勇者入侵还有 %d 个经营回合" % remaining
+        _label(1124,816,countdown,17,RED if remaining == 1 else GOLD,292,HORIZONTAL_ALIGNMENT_CENTER)
+    _button("end",1124,828 if warned else 800,292,48 if warned else 76,"结束经营    空格" if remaining == 1 else "下个月    空格",false,true,21)
 
 func _dialog() -> void:
     areas.clear()
@@ -329,11 +334,10 @@ func _dialog() -> void:
 
 func _briefing() -> void:
     briefing_cards.clear()
-    var ready := modal == "prepare"
     var wave: Array = rules.waves[str(state.year)]
-    _label(100,90,"第 %d 年  /  %02d 月    ·    %s" % [state.year,state.month,"月末结算完成" if ready else "斥候来报"],20,GOLD)
+    _label(100,90,"第 %d 年  /  %02d 月    ·    斥候来报" % [state.year,state.month],20,GOLD)
     _cheats_button(1218,53)
-    _label(100,160,"确认出战阵容" if ready else "年末入侵预警",40)
+    _label(100,160,"年末入侵预警",40)
     _label(100,210,"勇者按下列顺序迎战，左侧优先承伤。击败一支小队后，勇者保留剩余生命。",20,SUB)
     var columns := mini(wave.size(), 6)
     var w := 1240 / columns
@@ -364,10 +368,9 @@ func _briefing() -> void:
     _label(100,617,"防御军团     %d 支小队     %d 名出战     %d 名未编组" % [teams,count,state.units.size()-count],24,MINT)
     var note := "未编组的怪物不会出战。"
     if count == 0: note = "没有出战成员，直接迎战将导致防御失败。"
-    _label(100,664,note + ("确认后将锁定阵容。" if ready else "你仍可经营至 12 月底。"),20,RED if count==0 else SUB)
-    if battle_error != "": _label(100,706,battle_error,16,RED)
-    _button("army",100,745,300,72,"调整编队" if ready else "招募与军团",true,false,22)
-    _button("fight" if ready else "close",1020,745,320,72,"确认迎战" if ready else "继续经营",false,true,22)
+    _label(100,664,note + "你仍可经营至 12 月底。",20,RED if count==0 else SUB)
+    _button("army",100,745,300,72,"招募与军团",true,false,22)
+    _button("close",1020,745,320,72,"继续经营",false,true,22)
 
 
 func _report() -> void:
@@ -409,6 +412,8 @@ func _report() -> void:
         notes.victory = "已击退最后一年的勇者。本局使用过作弊面板。"
     _label(92,796,notes[state.ending],19,SUB)
     _cheats_button(92,834)
+    _button("export_log",234,834,176,42,"导出试玩日志")
+    _label(430,862,export_status,16,MINT)
     _button("replay",786,754,250,70,"回看战斗",true,false,21)
     _button("next_year" if advancing else "yes",1064,754,280,70,
-        "进入第 %d 年" % (state.year+1) if advancing else "重新开局",false,true,21)
+        "进入下一年" if advancing else "重新开局",false,true,21)

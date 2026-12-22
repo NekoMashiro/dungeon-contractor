@@ -226,7 +226,7 @@ func check_cheats(ui) -> void:
     expect(ui.state.units.size() == 9 and ui.state.population > ui.state.capacity and ui.state.squads.is_empty(),
         "cheat units join unassigned even above capacity during preparation")
     key_press(KEY_C)
-    expect(ui.modal == "prepare" and ui.overlay == null, "C closes cheats and returns to preparation")
+    expect(ui.modal == "prepare" and ui.overlay == ui.defense, "C closes cheats and returns to preparation")
     ui._action("fight")
     if ui.overlay:
         ui.overlay.finished.emit()
@@ -351,12 +351,16 @@ func run() -> void:
         for i in 3:
             ui._action("end")
         expect(ui.modal == "prepare" and ui.state.phase == "prepare", "preparation")
-        ui._action("army")
+        expect(ui.overlay != null and ui.overlay == ui.defense, "automatic formation screen")
+        key_press(KEY_ESCAPE)
+        expect(ui.overlay == ui.defense, "cannot return to management")
         if attempt:
             ui.overlay.command.emit({"op":"formation","squads":[[1,2],[3,4]]})
-        ui.overlay.closed.emit()
-        expect(ui.modal == "prepare", "return to preparation")
-        ui._action("fight")
+        await process_frame
+        await process_frame
+        mouse_button(ui.overlay, Vector2(1273, 855), true)
+        if ui.overlay == ui.defense:
+            mouse_button(ui.overlay, Vector2(1273, 855), false)
         await process_frame
         expect(ui.state.phase == "report", "fight locked")
         expect(ui.state.result.encounters.size() == 2*attempt, "encounter count")

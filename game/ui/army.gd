@@ -2,6 +2,7 @@ extends Control
 
 signal command(cmd: Dictionary)
 signal closed()
+signal fight_requested()
 
 const FACE = preload("res://fonts/DungeonSC.ttf")
 const Resources = preload("res://ui/resources.gd")
@@ -24,6 +25,7 @@ const START_X := 546
 const POOL_Y := 172
 const FIRST_Y := 425
 const ROW_H := 129
+const HERO_ROW_H := 50
 
 var state: Dictionary
 var rules: Dictionary
@@ -137,7 +139,8 @@ func _portrait(kind: String, x: int, y: int, side: int) -> void:
 	if icons.has(kind):
 		draw_texture_rect(icons[kind], Rect2(x, y, side, side), false)
 	else:
-		_label(x, y + side * 3 / 4, rules.monsters[kind].name.left(1),
+		var unit: Dictionary = rules.monsters.get(kind, rules.heroes.get(kind, {}))
+		_label(x, y + side * 3 / 4, str(unit.get("name", "?")).left(1),
 			side / 2, VIOLET, side, HORIZONTAL_ALIGNMENT_CENTER)
 
 
@@ -148,7 +151,28 @@ func _draw() -> void:
 	_box(0, 0, 1440, 900, INK)
 	_box(0, 0, 1440, 80, PANEL)
 	_box(0, 78, 1440, 2, EDGE)
-	_label(32, 51, "战前编组" if state.phase == "prepare" else "军团管理", 28, GOLD)
+	if state.phase == "prepare":
+		_label(32, 51, "年末 · 防御准备", 28, GOLD)
+		_label(298, 50, "第 %d 年   /   勇者已抵达地下城" % state.year, 21)
+		_label(1000, 50, "%d 名出战   /   %d 名未编组" % [
+			state.units.size() - pool.size(), pool.size(),
+		], 19, MINT, 392, HORIZONTAL_ALIGNMENT_RIGHT)
+		_invaders()
+	else:
+		_management_header()
+		_recruitment()
+		_queue()
+	_formation()
+	_footer()
+	if dragging and picked != -1:
+		var span := _command_cost(picked)
+		var width := roundi(span * _formation_slot_width()) - 5
+		var x := clampi(roundi(pointer.x - width * 0.5), 0, int(size.x) - width)
+		_unit_card(x, maxi(0, int(pointer.y) - 82), width, picked, span, true, true)
+
+
+func _management_header() -> void:
+	_label(32, 51, "军团管理", 28, GOLD)
 	var summary := [
 		[216, "金币", str(state.gold), GOLD, "gold"],
 		[362, "人口  ·  已用 + 预留 / 上限", "%d + %d / %d" % [state.population, state.reserved, state.capacity], MINT, "population"],
@@ -164,27 +188,39 @@ func _draw() -> void:
 			text_x += 32
 		_label(text_x, 29, item[1], 15, SUB)
 		_label(text_x, 60, item[2], 22, item[3])
-	_button("close", 1238, 17, 178, 46, "返回战前确认" if state.phase == "prepare" else "返回地下城", true, 18)
-	_recruitment()
-	_queue()
-	_formation()
-	_footer()
-	if dragging and picked != -1:
-		var span := _command_cost(picked)
-		var width := roundi(span * _formation_slot_width()) - 5
-		var x := clampi(roundi(pointer.x - width * 0.5), 0, int(size.x) - width)
-		_unit_card(x, maxi(0, int(pointer.y) - 82), width, picked, span, true, true)
+	_button("close", 1238, 17, 178, 46, "返回地下城", true, 18)
+
+
+func _invaders() -> void:
+	var wave: Array = rules.waves[str(state.year)]
+	_box(24, 100, 480, 710, PANEL, EDGE)
+	_label(42, 137, "勇者阵容  %d" % wave.size(), 21)
+	_label(191, 136, "按站位先后承伤，跨小队保留生命", 16, SUB)
+	_label(43, 170, "站位", 15, SUB)
+	_label(119, 170, "勇者", 15, SUB)
+	_label(235, 170, "生命", 15, SUB)
+	_label(295, 170, "攻击", 15, SUB)
+	_label(355, 170, "护甲", 15, SUB)
+	_label(414, 170, "攻击间隔", 15, SUB)
+	for i in wave.size():
+		var kind: String = wave[i]
+		var hero: Dictionary = rules.heroes[kind]
+		var y := 180 + i * HERO_ROW_H
+		_box(36, y, 456, HERO_ROW_H - 4, CARD)
+		_label(43, y + 30, "%02d" % (i + 1), 17, GOLD)
+		_portrait(kind, 74, y + 3, 40)
+		_label(119, y + 30, hero.name, 17)
+		_label(235, y + 30, str(int(hero.hp)), 17)
+		_label(295, y + 30, str(int(hero.attack)), 17)
+		_label(355, y + 30, str(int(hero.armor)), 17)
+		_label(414, y + 30, "%s 秒" % str(hero.interval_ms / 1000.0), 17)
 
 
 func _recruitment() -> void:
-	var managing: bool = state.phase == "manage"
 	_box(24, 100, 480, 438, PANEL, EDGE)
-	_label(42, 137, "怪物招募" if managing else "怪物图鉴", 21)
-	if managing:
-		Resources.draw_inline(self, FACE, Vector2(187, 136),
-			"排队时支付{gold}，并预留{population}", 16, SUB)
-	else:
-		_label(187, 136, "战前仅可调整编组", 16, SUB)
+	_label(42, 137, "怪物招募", 21)
+	Resources.draw_inline(self, FACE, Vector2(187, 136),
+		"排队时支付{gold}，并预留{population}", 16, SUB)
 	var y := 152
 	for kind in rules.monsters:
 		var m: Dictionary = rules.monsters[kind]
@@ -195,31 +231,25 @@ func _recruitment() -> void:
 		_label(195, y + 25, "人口 %d   指挥 %d" % [m.population, m.command], 15)
 		_label(104, y + 51, "生命 %d   攻击 %d   护甲 %d" % [m.hp, m.attack, m.armor], 15, SUB)
 		_label(46, y + 77, "间隔 %.1f 秒   维护 %d 金   进度要求 %d" % [m.interval_ms / 1000.0, m.maintenance, m.recruit], 15, SUB)
-		if managing:
-			_button("less:" + kind, 334, y + 7, 41, 32, "-", false, 20, qty > 1)
-			_label(375, y + 29, str(qty), 17, PAPER, 65, HORIZONTAL_ALIGNMENT_CENTER)
-			_button("more:" + kind, 440, y + 7, 41, 32, "+", false, 20)
-			var price := int(m.cost) * qty
-			var action := "招募"
-			if int(m.population) * qty > state.capacity - state.population - state.reserved:
-				action = "人口不足"
-			elif price > maxi(0, state.gold):
-				action = "金币不足"
-			_button("order:" + kind, 334, y + 45, 147, 36, "%s  %d 金" % [action, price], true, 16, action == "招募")
-		else:
-			_label(342, y + 52, "劳动力 %d 点 / 月" % m.labor, 16, MINT)
+		_button("less:" + kind, 334, y + 7, 41, 32, "-", false, 20, qty > 1)
+		_label(375, y + 29, str(qty), 17, PAPER, 65, HORIZONTAL_ALIGNMENT_CENTER)
+		_button("more:" + kind, 440, y + 7, 41, 32, "+", false, 20)
+		var price := int(m.cost) * qty
+		var action := "招募"
+		if int(m.population) * qty > state.capacity - state.population - state.reserved:
+			action = "人口不足"
+		elif price > maxi(0, state.gold):
+			action = "金币不足"
+		_button("order:" + kind, 334, y + 45, 147, 36, "%s  %d 金" % [action, price], true, 16, action == "招募")
 		y += 95
 
 
 func _queue() -> void:
-	var managing: bool = state.phase == "manage"
 	var orders: Array = state.recruits
 	_box(24, 554, 480, 256, PANEL, EDGE)
 	_label(42, 590, "招募队列   %d" % orders.size(), 20)
 	_pager("queue", 334, 566, queue_page, _page_count(orders.size(), ORDERS))
-	if not managing:
-		_label(42, 622, "本月已结算，未完成的订单保留进度。", 15, SUB)
-	elif state.recruit == 0:
+	if state.recruit == 0:
 		_label(42, 622, "没有已完工的招募站。可先排队，完工次月开始招募。", 15, GOLD)
 	else:
 		_label(42, 622, "按顺序逐只招募，取消退全款并清空该笔进度。", 15, SUB)
@@ -235,14 +265,12 @@ func _queue() -> void:
 		_portrait(order.type, 42, y + 7, 40)
 		_label(92, y + 21, "%d. %s    已付 %d 金" % [i + 1, rules.monsters[order.type].name, order.cost], 16)
 		var detail := "进度 %d/%d   剩 %d" % [order.progress, order.work, order.work - order.progress]
-		if managing:
-			var amount: int = state.forecast.assigned.get(order.id, 0)
-			detail += "   本月 +%d" % amount if amount else ("   等待中" if state.recruit else "   等招募站")
+		var amount: int = state.forecast.assigned.get(order.id, 0)
+		detail += "   本月 +%d" % amount if amount else ("   等待中" if state.recruit else "   等招募站")
 		_label(92, y + 44, detail, 15, MINT)
-		if managing:
-			_button("earlier:%d" % i, 332, y + 11, 38, 34, "↑", false, 17, i > 0)
-			_button("later:%d" % i, 378, y + 11, 38, 34, "↓", false, 17, i + 1 < orders.size())
-			_button("cancel:%d" % i, 424, y + 11, 60, 34, "取消")
+		_button("earlier:%d" % i, 332, y + 11, 38, 34, "↑", false, 17, i > 0)
+		_button("later:%d" % i, 378, y + 11, 38, 34, "↓", false, 17, i + 1 < orders.size())
+		_button("cancel:%d" % i, 424, y + 11, 60, 34, "取消")
 
 
 func _command_cost(id: int) -> int:
@@ -350,6 +378,9 @@ func _footer() -> void:
 	_box(24, 826, 1392, 58, PANEL, EDGE)
 	var message := "左键拖动调整站位。右键点击或划过多个怪物，松开后批量入队或退队。"
 	var tint := SUB
+	if state.phase == "prepare" and pool.size() == state.units.size():
+		message = "当前没有怪物出战。可以先把未编组的怪物编入小队。"
+		tint = RED
 	if hint != "":
 		message = hint
 		tint = GOLD
@@ -361,7 +392,10 @@ func _footer() -> void:
 			rules.monsters[actors[picked]].name, picked]
 		tint = MINT
 	_label(46, 861, message, 17, tint)
-	_label(1174, 861, "编组更改即时生效", 16, MINT, 218, HORIZONTAL_ALIGNMENT_RIGHT)
+	if state.phase == "prepare":
+		_button("fight", 1142, 835, 252, 40, "开始战斗", true, 20)
+	else:
+		_label(1174, 861, "编组更改即时生效", 16, MINT, 218, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 func _process(dt: float) -> void:
@@ -436,7 +470,8 @@ func _gui_input(event: InputEvent) -> void:
 	if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		var delta := -1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1
 		if pointer.x < 524:
-			queue_page += delta
+			if state.phase == "manage":
+				queue_page += delta
 		elif pointer.y < 293:
 			pool_page += delta
 		else:
@@ -551,6 +586,7 @@ func _activate(key: String) -> void:
 		hint = ""
 	match op:
 		"close": closed.emit()
+		"fight": fight_requested.emit()
 		"pool": pool_page += i
 		"teams": team_page += i
 		"queue": queue_page += i
