@@ -19,7 +19,7 @@ func _initialize() -> void:
     rules = data
     var tests := [_economy, _construction_floor, _grid, _roads, _queue,
         _blocked, _terrain, _money, _partial_production, _eta,
-        _recruitment, _station, _new_labor, _formation, _invasion]
+        _recruitment, _station, _new_labor, _formation, _deploy_limits, _legacy_squad_cap, _invasion]
     for test in tests:
         game = Session.new(rules, SEED)
         test.call()
@@ -459,17 +459,70 @@ func _new_labor() -> void:
 
 func _formation() -> void:
     var custom := rules.duplicate(true)
-    custom.monsters.GOBLIN.command = 8
+    custom.monsters.GOBLIN.command = 6
     game = Session.new(custom, SEED)
     for invalid in [1, [1], [[1,1]], [[1],[1]], [[0]], [[5]], [[1,2,3]], [["1"]]]:
         _submit({"op":"formation", "squads":invalid}, false)
-    var squads := [[2,1], [], [4]]
+    var squads := [[2,1], []]
     _submit({"op":"formation", "squads":squads})
     squads[0].clear()
-    _check(game.view().squads == [[2,1], [], [4]], "formation identity and order")
+    _check(game.view().squads == [[2,1], []], "formation identity and order")
     _check(game.view().labor == 4 and game.view().population == 4, "independent command")
     _submit({"op":"formation", "squads":[]})
     _check(game.view().units.size() == 4, "disband keeps units")
+    finished += 1
+
+
+func _deploy_limits() -> void:
+    _submit({"op":"formation", "squads":[[1,2,3,4]]})
+    _check(game.view().squads == [[1,2,3,4]], "year 1 accepts a legal squad")
+    game = Session.new(rules, SEED)
+    _submit({"op":"debug_units", "type":"GOBLIN", "count":10})
+    _submit({"op":"formation", "squads":[[1,2,3,4,5,6,7,8,9,10,11,12]]})
+    _submit({"op":"formation", "squads":[[1,2,3,4,5,6,7,8,9,10,11,12,13]]}, false)
+    _check(game.view().squads == [[1,2,3,4,5,6,7,8,9,10,11,12]], "year 1 command overflow keeps the previous squad")
+    _submit({"op":"formation", "squads":[[1,2],[3,4]]}, false)
+    _submit({"op":"formation", "squads":[[1,2],[],[3]]}, false)
+    _submit({"op":"formation", "squads":[[1,2],[],[]]})
+    _check(game.view().squads == [[1,2],[],[]], "empty squads do not consume the yearly team cap")
+    _submit({"op":"formation", "squads":[[1,2,3,4,5,6,7,8,9,10,11,12]]})
+    for month in 12:
+        _end()
+    _check(game.view().phase == "prepare" and game.view().year == 1, "limits stay active through December")
+    _submit({"op":"formation", "squads":[[1],[2]]}, false)
+    _submit({"op":"fight"})
+    _submit({"op":"next_year"})
+    _check(game.view().year == 2 and game.view().squads == [[1,2,3,4,5,6,7,8,9,10,11,12]],
+        "year change keeps a still-legal formation")
+    _submit({"op":"formation", "squads":[[1,2,3,4,5,6],[7,8,9,10,11,12]]})
+    _submit({"op":"formation", "squads":[[1,2,3,4,5,6],[7,8,9,10,11,12],[13]]}, false)
+    _check(game.view().squads == [[1,2,3,4,5,6],[7,8,9,10,11,12]], "year 2 rejects a third deployed squad")
+    _submit({"op":"formation", "squads":[[1,2,3,4,5,6,7,8,9,10,11,12,13]]}, false)
+    _submit({"op":"formation", "squads":[[1,2,3,4,5,6,7,8,9,10,11,12],[13]]}, true)
+    _submit({"op":"formation", "squads":[[1,2,3,4,5,6,7,8,9,10,11,12,13],[14]]}, false)
+    _check(game.view().squads == [[1,2,3,4,5,6,7,8,9,10,11,12],[13]],
+        "year 2 keeps the 12-command cap and does not borrow across squads")
+    _submit({"op":"debug_date", "year":3, "month":1})
+    _submit({"op":"debug_units", "type":"GOBLIN", "count":4})
+    _submit({"op":"formation", "squads":[[1,2,3,4,5,6,7,8,9,10,11,12,13,14],[15,16,17,18]]})
+    _submit({"op":"formation", "squads":[[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]]}, false)
+    _check(game.view().squads == [[1,2,3,4,5,6,7,8,9,10,11,12,13,14],[15,16,17,18]],
+        "year 3 raises the command cap to 14")
+    finished += 1
+
+
+func _legacy_squad_cap() -> void:
+    var legacy := rules.duplicate(true)
+    legacy.erase("deploy")
+    legacy.globals.SQUAD_CAP = 16
+    game = Session.new(legacy, SEED)
+    _submit({"op":"debug_units", "type":"GOBLIN", "count":14})
+    _submit({"op":"formation", "squads":[[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]]})
+    _submit({"op":"formation", "squads":[[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17]]}, false)
+    _check(game.view().squads == [[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]],
+        "legacy SQUAD_CAP keeps the previous 16-command squad")
+    _submit({"op":"formation", "squads":[[1,2,3,4,5,6,7,8],[9,10,11,12,13,14,15,16]]})
+    _check(game.view().squads.size() == 2, "legacy rules still allow more than one squad")
     finished += 1
 
 
@@ -486,7 +539,7 @@ func _invasion() -> void:
     _submit({"op":"end"}, false)
     _submit(_place("DEN", 13, 7), false)
     _submit({"op":"recruit", "type":"GOBLIN", "count":1}, false)
-    _submit({"op":"formation", "squads":[[5],[4,3,2,1]]})
+    _submit({"op":"formation", "squads":[[5,4,3,2,1]]})
     _submit({"op":"fight"})
     var final := game.view()
     _check(final.phase == "report" and final.result.ok, "locked report")

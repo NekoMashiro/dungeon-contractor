@@ -2,6 +2,7 @@ extends Control
 
 const FACE = preload("res://fonts/DungeonSC.ttf")
 const Resources = preload("res://ui/resources.gd")
+const UnitDetail = preload("res://ui/hover_detail.gd")
 const PAGE := 4
 const BUILD_KEYS := ["MINE","DEN","DEN_L","RECRUIT"]
 const INK := Color("#10131d")
@@ -338,8 +339,8 @@ func _briefing() -> void:
     _label(100,90,"第 %d 年  /  %02d 月    ·    斥候来报" % [state.year,state.month],20,GOLD)
     _cheats_button(1218,53)
     _label(100,160,"年末入侵预警",40)
-    _label(100,210,"勇者按下列顺序迎战，左侧优先承伤。击败一支小队后，勇者保留剩余生命。",20,SUB)
-    var columns := mini(wave.size(), 6)
+    _label(100,210,"普通攻击优先打前排，技能可能改变目标。击败一支小队后，勇者保留剩余生命。",20,SUB)
+    var columns := clampi(wave.size(), 1, 6)
     var w := 1240 / columns
     for i in wave.size():
         var x := 100 + w*(i % columns)
@@ -350,16 +351,20 @@ func _briefing() -> void:
             _box(x,y,w-10,142,PANEL,EDGE)
             draw_texture_rect(portraits[wave[i]],Rect2(x+8,y+6,54,54),false)
             _label(x+65,y+39,"%02d  %s" % [i+1,hero.name],18,GOLD)
-            _label(x+14,y+87,"生命 %d    护甲 %d" % [hero.hp,hero.armor],16)
-            _label(x+14,y+119,"攻击 %d    间隔 %s 秒" % [hero.attack,str(hero.interval_ms/1000.0)],16,SUB)
+            _label(x+14,y+72,"生命 %d    护甲 %d" % [hero.hp,hero.armor],16)
+            _label(x+14,y+93,"攻击 %d    间隔 %s 秒" % [hero.attack,str(hero.interval_ms/1000.0)],16,SUB)
+            _label(x+14,y+115,UnitDetail.ability_target(hero),14,MINT)
+            _label(x+14,y+134,UnitDetail.ability_effect(hero),14,MINT)
             continue
-        briefing_cards[i] = Rect2(x,250,w-14,286)
-        _box(x,250,w-14,286,PANEL,EDGE)
+        briefing_cards[i] = Rect2(x,250,w-14,335)
+        _box(x,250,w-14,335,PANEL,EDGE)
         _label(x+20,285,"%02d" % (i+1),18,SUB)
         draw_texture_rect(portraits[wave[i]],Rect2(x+w/2-55,271,96,96),false)
         _label(x,405,hero.name,24,GOLD,w-14,HORIZONTAL_ALIGNMENT_CENTER)
         _label(x,454,"生命 %d    护甲 %d" % [hero.hp,hero.armor],18,PAPER,w-14,HORIZONTAL_ALIGNMENT_CENTER)
         _label(x,494,"攻击 %d    间隔 %s 秒" % [hero.attack,str(hero.interval_ms/1000.0)],18,SUB,w-14,HORIZONTAL_ALIGNMENT_CENTER)
+        _label(x,537,UnitDetail.ability_target(hero),15,MINT,w-14,HORIZONTAL_ALIGNMENT_CENTER)
+        _label(x,564,UnitDetail.ability_effect(hero),15,MINT,w-14,HORIZONTAL_ALIGNMENT_CENTER)
     var count := 0
     var teams := 0
     for squad in state.squads:

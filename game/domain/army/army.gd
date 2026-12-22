@@ -7,11 +7,28 @@ static func add_unit(state: Dictionary, type: String) -> void:
 	state.roster[type] = state.roster.get(type, 0) + 1
 
 
-static func validate_formation(squads: Variant, units: Array, rules: Dictionary) -> String:
+static func deploy_limit(rules: Dictionary, year: int) -> Dictionary:
+	if rules.has("deploy") and rules.deploy.has(str(year)):
+		var row: Dictionary = rules.deploy[str(year)]
+		return {"squads": int(row.squads), "command": int(row.command)}
+	return {"squads": 1_000_000, "command": int(rules.globals.SQUAD_CAP)}
+
+
+static func nonempty_count(squads: Array) -> int:
+	var count := 0
+	for squad in squads:
+		if squad is Array and not squad.is_empty():
+			count += 1
+	return count
+
+
+static func validate_formation(squads: Variant, units: Array, rules: Dictionary, year: int = 1) -> String:
 	if not squads is Array:
 		return "编队格式无效"
 	var used := {}
-	var cap := int(rules.globals.SQUAD_CAP)
+	var limits := deploy_limit(rules, year)
+	var cap: int = limits.command
+	var deployed := 0
 	for squad in squads:
 		if not squad is Array:
 			return "小队格式无效"
@@ -25,6 +42,10 @@ static func validate_formation(squads: Variant, units: Array, rules: Dictionary)
 			points += int(rules.monsters[units[id - 1].type].command)
 			if points > cap:
 				return "单队指挥点不能超过 %d" % cap
+		if not squad.is_empty():
+			deployed += 1
+			if deployed > int(limits.squads):
+				return "出战小队不能超过 %d 支" % int(limits.squads)
 	return ""
 
 

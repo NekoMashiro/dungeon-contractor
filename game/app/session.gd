@@ -5,6 +5,7 @@ const Layout = preload("res://domain/world/layout.gd")
 const Month = preload("res://domain/economy/month.gd")
 const Army = preload("res://domain/army/army.gd")
 const Combat = preload("res://domain/combat/battle.gd")
+const Oracle = preload("res://domain/combat/oracle.gd")
 const PlaytestLog = preload("res://app/playtest_log.gd")
 
 var _rules: Dictionary
@@ -44,6 +45,10 @@ func playtest_log() -> Dictionary:
 	return _log.snapshot()
 
 
+func predict() -> Dictionary:
+	return Oracle.predict(_state, _rules)
+
+
 func _roads() -> Dictionary:
 	return Layout.roads(_state.dug, _state.buildings, _state.orders)
 
@@ -56,6 +61,8 @@ func view() -> Dictionary:
 	result.eta = _completion_times(forecast)
 	for key in ["population", "capacity", "labor", "recruit"]:
 		result[key] = forecast[key]
+	if _state.phase == "prepare":
+		result.oracle = Oracle.predict(_state, _rules)
 	return result
 
 
@@ -162,10 +169,13 @@ func preview(cmd: Dictionary) -> Dictionary:
 		"recruit":
 			return _recruitment(cmd)
 		"formation":
-			return _result(Army.validate_formation(cmd.get("squads"), _state.units, _rules))
+			return _result(Army.validate_formation(cmd.get("squads"), _state.units, _rules, _state.year))
 		"fight":
 			if _state.phase != "prepare":
 				return _result("尚未进入战前确认")
+			var illegal := Army.validate_formation(_state.squads, _state.units, _rules, _state.year)
+			if not illegal.is_empty():
+				return _result(illegal)
 		"cancel", "reorder", "prioritize", "cancel_recruit", "reorder_recruit":
 			var queue: Array = _state.recruits if cmd.op.ends_with("_recruit") else _state.orders
 			var index := _index(queue, id)

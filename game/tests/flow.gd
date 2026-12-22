@@ -76,9 +76,10 @@ func check_right_gestures(ui) -> void:
     right_button(army, last_pool, false)
     expect(ui.state.squads == [[1,2,3,4]], "right sweep quickly assigns each crossed unit in order")
     await process_frame
-    var first_team := Vector2(570, 450)
+    var first_team: Vector2 = army.areas["slot:0:0:1"].get_center()
+    var last_team: Vector2 = army.areas["slot:0:3:4"].get_center()
     right_button(army, first_team, true)
-    right_motion(army, first_team + Vector2(3 * 53, 0))
+    right_motion(army, last_team)
     right_motion(army, first_team)
     right_button(army, first_team, false)
     expect(ui.state.squads == [[]], "right sweep removes crossed squad members once each")
@@ -112,7 +113,7 @@ func check_formation_widths(ui) -> void:
         "wide units use four and two command cells")
     expect(single.end.x == troll.position.x and troll.end.x == orc.position.x and orc.end.x == empty.position.x,
         "wide units and remaining capacity pack without overlaps")
-    expect(army.areas["slot:0:11:-1"].end.x == single.position.x + 16 * single.size.x,
+    expect(army.areas["slot:0:7:-1"].end.x == single.position.x + 12 * single.size.x,
         "team row ends at its command cap")
 
     mouse_button(army, single.get_center(), true)
@@ -130,8 +131,8 @@ func check_formation_widths(ui) -> void:
     expect(ui.state.squads == [[1,6]], "crossing multiple cells of one unit removes it once")
 
     var full_squad: Dictionary = ui.state.duplicate(true)
-    full_squad.squads = [[5,7,8,9]]
-    for id in [7,8,9]:
+    full_squad.squads = [[5,7,8]]
+    for id in [7,8]:
         full_squad.units.append({"id":id, "type":"TROLL"})
     army.refresh(full_squad, "")
     await process_frame
@@ -146,8 +147,8 @@ func check_formation_widths(ui) -> void:
         expect(card.position.x == next_x, "troll cards fill every command cell in order")
         next_x = card.end.x
         cards += 1
-    expect(cards == 4 and next_x == single.position.x + 16 * single.size.x,
-        "four trolls fill the command row with no empty slots")
+    expect(cards == 3 and next_x == single.position.x + 12 * single.size.x,
+        "three trolls fill the command row with no empty slots")
     ui._return_to_game()
 
 func key_press(key: Key) -> void:
@@ -334,9 +335,11 @@ func run() -> void:
         expect(ui.state.squads == [[1]], "quick join creates team")
         ui.overlay._activate("new")
         await process_frame
-        right_button(ui.overlay, Vector2(570, 195), true)
-        right_button(ui.overlay, Vector2(570, 195), false)
-        expect(ui.state.squads == [[1],[2]], "quick join newest team")
+        await process_frame
+        right_button(ui.overlay, ui.overlay.areas["slot:-1:0:2"].get_center(), true)
+        right_button(ui.overlay, ui.overlay.areas["slot:-1:0:2"].get_center(), false)
+        expect(ui.state.squads == [[1, 2], []] or ui.state.squads == [[1, 2]],
+            "year 1 keeps a single deployed squad")
         ui.overlay.command.emit({"op":"formation","squads":[]})
         ui.overlay.closed.emit()
         ui._action("end")
@@ -352,10 +355,15 @@ func run() -> void:
             ui._action("end")
         expect(ui.modal == "prepare" and ui.state.phase == "prepare", "preparation")
         expect(ui.overlay != null and ui.overlay == ui.defense, "automatic formation screen")
+        await process_frame
+        await process_frame
+        expect(ui.state.has("oracle") and ui.overlay.oracle_pending == false
+            and str(ui.overlay.oracle.get("title", "")) == "尚未编组 · 当前无法守住",
+            "crystal ball shows a current prediction")
         key_press(KEY_ESCAPE)
         expect(ui.overlay == ui.defense, "cannot return to management")
         if attempt:
-            ui.overlay.command.emit({"op":"formation","squads":[[1,2],[3,4]]})
+            ui.overlay.command.emit({"op":"formation","squads":[[1,2,3,4]]})
         await process_frame
         await process_frame
         mouse_button(ui.overlay, Vector2(1273, 855), true)
@@ -363,7 +371,7 @@ func run() -> void:
             mouse_button(ui.overlay, Vector2(1273, 855), false)
         await process_frame
         expect(ui.state.phase == "report", "fight locked")
-        expect(ui.state.result.encounters.size() == 2*attempt, "encounter count")
+        expect(ui.state.result.encounters.size() == attempt, "encounter count")
         var after: Dictionary = ui.state.duplicate(true)
         if ui.overlay: ui.overlay.finished.emit()
         await process_frame

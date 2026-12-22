@@ -6,6 +6,7 @@ signal command(cmd: Dictionary)
 signal place_building(kind: String)
 
 const HUD = preload("res://ui/hud.gd")
+const Portraits = preload("res://ui/units.gd")
 
 var _rows: VBoxContainer
 var _summary: Label
@@ -55,7 +56,7 @@ func setup(state: Dictionary, rules: Dictionary) -> void:
 	gold.disabled = state.phase == "report"
 
 	var unit_row := _row("怪物")
-	var units := _options(unit_row, rules.monsters, rules.monsters.keys())
+	var units := _options(unit_row, rules.monsters, rules.monsters.keys(), Portraits.make_icons())
 	var count := _number(unit_row, "UnitCount", 1, 20, 1, " 只")
 	var add_units := _button(unit_row, "AddUnits", "立即加入", func():
 		count.apply()
@@ -149,11 +150,14 @@ func _number(row: HBoxContainer, id: String, low: int, high: int, initial: int, 
 	return field
 
 
-func _options(row: HBoxContainer, definitions: Dictionary, kinds: Array) -> OptionButton:
+func _options(row: HBoxContainer, definitions: Dictionary, kinds: Array, portraits := {}) -> OptionButton:
 	var field := OptionButton.new()
 	field.custom_minimum_size.x = 168
 	for kind in kinds:
-		field.add_item(definitions[kind].name)
+		if portraits.has(kind):
+			field.add_icon_item(portraits[kind], definitions[kind].name)
+		else:
+			field.add_item(definitions[kind].name)
 		field.set_item_metadata(field.item_count - 1, kind)
 	field.select(0)
 	row.add_child(field)

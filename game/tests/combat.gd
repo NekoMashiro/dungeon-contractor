@@ -3,6 +3,7 @@ extends SceneTree
 const Combat = preload("res://domain/combat/battle.gd")
 const Portraits = preload("res://ui/units.gd")
 const Replay = preload("res://ui/battle.gd")
+const Face = preload("res://fonts/DungeonSC.ttf")
 
 var checks := 0
 var failures := 0
@@ -17,9 +18,12 @@ func _initialize() -> void:
     _guards()
     _real_waves()
     var icons := Portraits.make_icons()
-    _check(icons.size() == 7, "portrait count")
-    for type in data.monsters.keys() + data.heroes.keys():
-        _check(icons[type].get_size() == Vector2(20, 20), "portrait " + type)
+    _check(icons.size() == data.monsters.size() + data.heroes.size(), "portrait count")
+    for units in [data.monsters, data.heroes]:
+        for type in units:
+            _check(icons[type].get_size() == Vector2(20, 20), "portrait " + type)
+            for character in units[type].name:
+                _check(Face.has_char(character.unicode_at(0)), "unit name glyph " + character)
     _playback.call_deferred()
 
 
