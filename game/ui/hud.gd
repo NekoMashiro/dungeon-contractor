@@ -341,7 +341,7 @@ func _briefing() -> void:
     _cheats_button(1218,53)
     _label(100,160,"年末入侵预警 · %s" % state.hero_lineup.name,40)
     var limit := ArmyRules.deploy_limit(rules, int(state.year))
-    var defense_hint := "本年最多出战 1 队，指挥上限 %d 点。" % limit.command if limit.squads == 1 \
+    var defense_hint := "本年最多出战 1 队，指挥点上限 %d。" % limit.command if limit.squads == 1 \
         else "击败一支小队后，勇者保留剩余生命。"
     _label(100,210,"普通攻击优先打前排，技能可能改变目标。" + defense_hint,20,SUB)
     var columns := clampi(wave.size(), 1, 6)
@@ -374,7 +374,10 @@ func _briefing() -> void:
     for squad in state.squads:
         count += squad.size()
         if not squad.is_empty(): teams += 1
-    _label(100,617,"防御军团     %d 支小队     %d 名出战     %d 名未编组" % [teams,count,state.units.size()-count],24,MINT)
+    if limit.squads == 1:
+        _label(100,617,"防御军团     %d 名出战     %d 名未编组" % [count,state.units.size()-count],24,MINT)
+    else:
+        _label(100,617,"防御军团     %d 支小队     %d 名出战     %d 名未编组" % [teams,count,state.units.size()-count],24,MINT)
     var note := "未编组的怪物不会出战。"
     if count == 0: note = "没有出战成员，直接迎战将导致防御失败。"
     _label(100,664,note + "你仍可经营至 12 月底。",20,RED if count==0 else SUB)
@@ -411,7 +414,7 @@ func _report() -> void:
         var n := report_page*6+i
         if n >= encounters.size(): break
         var row: Dictionary = encounters[n]
-        _label(620,314+i*43,"第 %d 队      %.2f 秒      造成伤害 %d" % [row.index+1,row.duration/1000.0,row.damage],19)
+        _label(620,314+i*43,"战斗用时 %.2f 秒      造成伤害 %d" % [row.duration/1000.0,row.damage],19)
         _right(1306,314+i*43,"勇者剩余生命 %d" % row.remaining,18,SUB)
     var wave: Array = annual.hero_lineup.heroes
     for i in wave.size():

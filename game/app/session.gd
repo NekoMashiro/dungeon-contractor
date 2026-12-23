@@ -11,6 +11,8 @@ const PlaytestLog = preload("res://app/playtest_log.gd")
 var _rules: Dictionary
 var _bounds: Rect2i
 var _next_id := 1
+var _game_id := ""
+var _snapshot_seq := 0
 var _log: PlaytestLog
 var _state := {
 	"lord_used": false, "history": [], "ending": "", "debug_used": false,
@@ -39,11 +41,48 @@ func _init(rules: Dictionary, seed_value: int = -1) -> void:
 	_state.seed = seed_value if seed_value >= 0 else randi()
 	_state.merge(Layout.generate(_rules, _state.seed, _state.dug, _state.buildings[0]))
 	_lock_hero_lineup()
-	_log = PlaytestLog.new(_state.seed, str(_rules.get("version", "")), str(_rules.get("digest", "")), _state.gold)
+	_game_id = _new_game_id()
+	_log = PlaytestLog.new(_state.seed, str(_rules.get("version", "")), str(_rules.get("digest", "")),
+		_state.gold, _game_id)
 
 
 func playtest_log() -> Dictionary:
 	return _log.snapshot()
+
+
+func game_id() -> String:
+	return _game_id
+
+
+func has_uploadable_log() -> bool:
+	return _log.has_records() or not _log.pending_ledger(_state.ledger).is_empty()
+
+
+func upload_payload(reason: String) -> Dictionary:
+	_snapshot_seq += 1
+	var log := _log.snapshot()
+	log.pending = {
+		"year": _state.year,
+		"month": _state.month,
+		"phase": _state.phase,
+		"operations": _log.pending_operations(),
+		"preparation_operations": _log.pending_preparation(),
+		"ledger": _log.pending_ledger(_state.ledger),
+	}
+	return {
+		"game_id": _game_id,
+		"snapshot_seq": _snapshot_seq,
+		"reason": reason,
+		"seed": _state.seed,
+		"log": log,
+	}
+
+
+func _new_game_id() -> String:
+	var bytes := Crypto.new().generate_random_bytes(16)
+	var hex := bytes.hex_encode()
+	return "%s-%s-%s-%s-%s" % [hex.substr(0, 8), hex.substr(8, 4), hex.substr(12, 4),
+		hex.substr(16, 4), hex.substr(20, 12)]
 
 
 func predict() -> Dictionary:

@@ -45,6 +45,8 @@ static func validate_formation(squads: Variant, units: Array, rules: Dictionary,
 		if not squad.is_empty():
 			deployed += 1
 			if deployed > int(limits.squads):
+				if int(limits.squads) == 1:
+					return "本年只能派出 1 支出战小队"
 				return "出战小队不能超过 %d 支" % int(limits.squads)
 	return ""
 

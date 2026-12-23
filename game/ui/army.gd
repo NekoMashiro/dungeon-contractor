@@ -227,7 +227,7 @@ func _invaders() -> void:
 	_box(24, 100, 480, 710, PANEL, EDGE)
 	_label(42, 137, "勇者阵容 · %s" % state.hero_lineup.name, 21)
 	_label(374, 136, "%d 名勇者" % wave.size(), 16, SUB)
-	_label(42, 167, "普通攻击优先打前排，悬停查看技能详情。", 16, SUB)
+	_label(42, 167, "悬停查看选敌方式和技能。", 16, SUB)
 	var row_h := 46 if wave.size() > 8 else HERO_ROW_H
 	for i in wave.size():
 		var kind: String = wave[i]
@@ -348,15 +348,19 @@ func _formation() -> void:
 	_box(524, 293, 892, 517, PANEL, EDGE)
 	_label(546, 333, "出战编成" if _squad_cap() == 1 else "出战顺序", 21)
 	var deployed := ArmyRules.nonempty_count(state.squads)
-	_label(654, 332, "已出战 %d / %d 队 · 每队 %d 指挥 · 空队跳过" % [
-		deployed, _squad_cap(), _command_cap(),
-	], 15, SUB)
-	_button("new", 1053, 307, 158, 38, "+  新建小队", true, 17, _can_create_squad())
+	if _squad_cap() == 1:
+		_label(654, 332, "本年 1 队 · 指挥点上限 %d" % _command_cap(), 15, SUB)
+	else:
+		_label(654, 332, "已出战 %d / %d 队 · 每队 %d 指挥 · 空队跳过" % [
+			deployed, _squad_cap(), _command_cap(),
+		], 15, SUB)
+	if _squad_cap() > 1 or state.squads.is_empty():
+		_button("new", 1053, 307, 158, 38, "建立出战队伍" if _squad_cap() == 1 else "+  新建小队", true, 17, _can_create_squad())
 	_pager("teams", 1244, 310, team_page, _page_count(state.squads.size(), TEAMS))
 	if state.squads.is_empty():
-		_label(524, 554, "尚未建立小队", 23, PAPER, 892, HORIZONTAL_ALIGNMENT_CENTER)
-		_label(524, 598, "新建小队后，将上方怪物拖入目标站位。", 17, SUB, 892, HORIZONTAL_ALIGNMENT_CENTER)
-		_button("new_center", 875, 630, 190, 48, "+  新建小队", true, 18)
+		_label(524, 554, "尚未建立出战队伍" if _squad_cap() == 1 else "尚未建立小队", 23, PAPER, 892, HORIZONTAL_ALIGNMENT_CENTER)
+		_label(524, 598, "将上方怪物拖入站位，左侧为前排。" if _squad_cap() == 1 else "新建小队后，将上方怪物拖入目标站位。", 17, SUB, 892, HORIZONTAL_ALIGNMENT_CENTER)
+		_button("new_center", 875, 630, 190, 48, "建立出战队伍" if _squad_cap() == 1 else "+  新建小队", true, 18)
 	for row in TEAMS:
 		var i := team_page * TEAMS + row
 		if i >= state.squads.size():
@@ -364,7 +368,7 @@ func _formation() -> void:
 		var y := FIRST_Y + row * ROW_H
 		var members: Array = state.squads[i]
 		_box(544, y - 65, 850, 1, EDGE)
-		_label(546, y - 26, "第 %d 队" % (i + 1), 19, GOLD)
+		_label(546, y - 26, "出战队伍" if _squad_cap() == 1 else "第 %d 队" % (i + 1), 19, GOLD)
 		var points := _points(members)
 		var capacity := _command_cap()
 		Resources.draw(self, "command", 666, y - 45)
@@ -373,8 +377,9 @@ func _formation() -> void:
 			_label(831, y - 26, "满编", 15, MINT)
 		elif members.is_empty():
 			_label(831, y - 26, "拖到下方空位加入", 15, SUB)
-		_button("rise:%d" % i, 1160, y - 50, 72, 34, "上移", false, 16, i > 0)
-		_button("fall:%d" % i, 1241, y - 50, 72, 34, "下移", false, 16, i + 1 < state.squads.size())
+		if _squad_cap() > 1:
+			_button("rise:%d" % i, 1160, y - 50, 72, 34, "上移", false, 16, i > 0)
+			_button("fall:%d" % i, 1241, y - 50, 72, 34, "下移", false, 16, i + 1 < state.squads.size())
 		_button("disband:%d" % i, 1322, y - 50, 72, 34, "解散")
 		_slots(i, y, members, 0)
 
@@ -486,7 +491,16 @@ func _process(dt: float) -> void:
 		lines.append("未编组，不会出战。拖入小队或右键加入。")
 	else:
 		var slot := int(key.get_slice(":", 2))
-		lines.append("第 %d 队 · 第 %d 位" % [team + 1, slot + 1])
+		if _squad_cap() == 1:
+			lines.append("第 %d 位" % (slot + 1))
+		else:
+			lines.append("第 %d 队 · 第 %d 位" % [team + 1, slot + 1])
+		if slot == 0:
+			lines.append("多数勇者会先打这里。")
+			lines.append("盗贼会改打生命最低的目标。")
+		else:
+			lines.append("弓箭手可能打到前排多名。")
+			lines.append("盗贼会打生命最低的目标。")
 	detail.offer(key, mouse, "%s #%d" % [unit.name, id], lines, dt)
 
 
@@ -610,7 +624,7 @@ func _quick_add_to(teams: Array, id: int) -> void:
 	if dst >= teams.size() or not _can_join(teams, dst, cost):
 		dst = _first_joinable(teams, cost)
 	if dst < 0:
-		hint = "没有空余出战席位"
+		hint = "指挥点不足，无法再编入"
 		return
 	if dst == teams.size():
 		teams.append([])
@@ -747,7 +761,7 @@ func _crystal() -> void:
 	_label(48, y + 28, "水晶球", 18, GOLD)
 	if oracle_pending or oracle.is_empty():
 		_label(48, y + 62, "更新中", 22, SUB)
-		_label(48, y + 92, "正在按当前编队推演，不会沿用上一套阵容的结论。", 14, SUB)
+		_label(48, y + 92, "正在按当前编队推演。", 14, SUB)
 		return
 	var title: String = str(oracle.get("title", "无法预测"))
 	var tint := MINT if oracle.get("won", false) else RED

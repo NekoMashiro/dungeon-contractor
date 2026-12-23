@@ -17,6 +17,8 @@ DEFAULT_HOST = "43.143.199.210"
 DEFAULT_USER = "ubuntu"
 DEFAULT_KEY = ROOT / "haroldyhli.pem"
 DEFAULT_PORT = 3000
+DEFAULT_LOG_PORT = 3001
+DEFAULT_DOWNLOAD_PORT = 3002
 REMOTE_DIR = "dungeon-contractor"
 
 
@@ -73,40 +75,72 @@ def export_web(python_bin, godot_bin):
         fail("Web 导出失败，未生成 build/web/index.html 或 index.wasm。")
 
 
-def remote_script(port):
+def remote_script(port, log_port, download_port):
     return f"""
 set -euo pipefail
-mkdir -p "$HOME/{REMOTE_DIR}/web"
+mkdir -p "$HOME/{REMOTE_DIR}/web" "$HOME/{REMOTE_DIR}/playtest-logs"
 install -m 644 /tmp/dungeon-serve_web.py "$HOME/{REMOTE_DIR}/serve_web.py"
-PID_FILE="$HOME/{REMOTE_DIR}/server.pid"
-LOG_FILE="$HOME/{REMOTE_DIR}/server.log"
-if [[ -f "$PID_FILE" ]]; then
-  old_pid="$(cat "$PID_FILE" || true)"
-  if [[ -n "$old_pid" ]] && kill -0 "$old_pid" 2>/dev/null; then
-    kill "$old_pid" || true
-    sleep 0.4
+install -m 644 /tmp/dungeon-log_server.py "$HOME/{REMOTE_DIR}/log_server.py"
+
+stop_pid() {{
+  local pid_file="$1"
+  if [[ -f "$pid_file" ]]; then
+    local old_pid
+    old_pid="$(cat "$pid_file" || true)"
+    if [[ -n "$old_pid" ]] && kill -0 "$old_pid" 2>/dev/null; then
+      kill "$old_pid" || true
+      sleep 0.4
+    fi
+    rm -f "$pid_file"
   fi
-  rm -f "$PID_FILE"
-fi
-if command -v ss >/dev/null 2>&1 && ss -lnt | grep -Eq ':{port}[[:space:]]'; then
-  echo "Port {port} is still occupied after stopping the previous dungeon server." >&2
-  ss -lntp | grep -E ':{port}[[:space:]]' >&2 || true
+}}
+
+ensure_free() {{
+  local listen_port="$1"
+  if command -v ss >/dev/null 2>&1 && ss -lnt | grep -Eq ":${{listen_port}}[[:space:]]"; then
+    echo "Port ${{listen_port}} is still occupied after stopping the previous dungeon service." >&2
+    ss -lntp | grep -E ":${{listen_port}}[[:space:]]" >&2 || true
+    exit 1
+  fi
+}}
+
+stop_pid "$HOME/{REMOTE_DIR}/server.pid"
+stop_pid "$HOME/{REMOTE_DIR}/log_server.pid"
+stop_pid "$HOME/{REMOTE_DIR}/log_download.pid"
+ensure_free {port}
+ensure_free {log_port}
+ensure_free {download_port}
+
+nohup python3 "$HOME/{REMOTE_DIR}/serve_web.py" --root "$HOME/{REMOTE_DIR}/web" --bind 0.0.0.0 --port {port} >"$HOME/{REMOTE_DIR}/server.log" 2>&1 &
+echo $! >"$HOME/{REMOTE_DIR}/server.pid"
+nohup python3 "$HOME/{REMOTE_DIR}/log_server.py" --bind 0.0.0.0 --port {log_port} --dir "$HOME/{REMOTE_DIR}/playtest-logs" >"$HOME/{REMOTE_DIR}/log_server.log" 2>&1 &
+echo $! >"$HOME/{REMOTE_DIR}/log_server.pid"
+nohup python3 -m http.server {download_port} --bind 0.0.0.0 --directory "$HOME/{REMOTE_DIR}/playtest-logs" >"$HOME/{REMOTE_DIR}/log_download.log" 2>&1 &
+echo $! >"$HOME/{REMOTE_DIR}/log_download.pid"
+sleep 0.4
+if ! kill -0 "$(cat "$HOME/{REMOTE_DIR}/server.pid")" 2>/dev/null; then
+  echo "Remote game server failed to start." >&2
+  cat "$HOME/{REMOTE_DIR}/server.log" >&2 || true
   exit 1
 fi
-nohup python3 "$HOME/{REMOTE_DIR}/serve_web.py" --root "$HOME/{REMOTE_DIR}/web" --bind 0.0.0.0 --port {port} >"$LOG_FILE" 2>&1 &
-echo $! >"$PID_FILE"
-sleep 0.4
-if ! kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
-  echo "Remote server failed to start. Log:" >&2
-  cat "$LOG_FILE" >&2 || true
+if ! kill -0 "$(cat "$HOME/{REMOTE_DIR}/log_server.pid")" 2>/dev/null; then
+  echo "Remote log server failed to start." >&2
+  cat "$HOME/{REMOTE_DIR}/log_server.log" >&2 || true
+  exit 1
+fi
+if ! kill -0 "$(cat "$HOME/{REMOTE_DIR}/log_download.pid")" 2>/dev/null; then
+  echo "Remote log download server failed to start." >&2
+  cat "$HOME/{REMOTE_DIR}/log_download.log" >&2 || true
   exit 1
 fi
 curl -fsS -o /dev/null "http://127.0.0.1:{port}/"
+curl -fsS -o /dev/null "http://127.0.0.1:{log_port}/health"
+curl -fsS -o /dev/null "http://127.0.0.1:{download_port}/"
 echo "REMOTE_OK"
 """
 
 
-def publish(key, user, host, port):
+def publish(key, user, host, port, log_port, download_port):
     ssh = ssh_base(key, user, host)
     scp = [
         "scp",
@@ -122,8 +156,9 @@ def publish(key, user, host, port):
         f"{WEB}/", f"{user}@{host}:~/{REMOTE_DIR}/web/",
     ])
     run(scp + [str(ROOT / "tools" / "serve_web.py"), f"{user}@{host}:/tmp/dungeon-serve_web.py"])
-    print("+ ssh ... bash -s  # restart remote static server", flush=True)
-    subprocess.run(ssh + ["bash", "-s"], input=remote_script(port), text=True, check=True)
+    run(scp + [str(ROOT / "tools" / "log_server.py"), f"{user}@{host}:/tmp/dungeon-log_server.py"])
+    print("+ ssh ... bash -s  # restart remote static and log servers", flush=True)
+    subprocess.run(ssh + ["bash", "-s"], input=remote_script(port, log_port, download_port), text=True, check=True)
 
 
 def check_public(host, port):
@@ -144,6 +179,8 @@ def main():
     parser.add_argument("--user", default=DEFAULT_USER)
     parser.add_argument("--key", default=str(DEFAULT_KEY))
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--log-port", type=int, default=DEFAULT_LOG_PORT)
+    parser.add_argument("--download-port", type=int, default=DEFAULT_DOWNLOAD_PORT)
     parser.add_argument("--skip-export", action="store_true", help="Upload the existing build/web export.")
     args = parser.parse_args()
 
@@ -158,9 +195,12 @@ def main():
     elif not (WEB / "index.html").is_file():
         fail("没有可上传的 build/web。请先导出，或去掉 --skip-export。")
 
-    publish(key, args.user, args.host, args.port)
+    publish(key, args.user, args.host, args.port, args.log_port, args.download_port)
     ok, detail = check_public(args.host, args.port)
-    print(f"已部署到服务器目录 ~/{REMOTE_DIR}/web ，监听端口 {args.port}。", flush=True)
+    print(
+        f"已部署到服务器目录 ~/{REMOTE_DIR} 。游戏 {args.port}，日志接收 {args.log_port}，日志下载 {args.download_port}。",
+        flush=True,
+    )
     if ok:
         print(f"试玩地址：{detail}", flush=True)
         return

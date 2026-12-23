@@ -27,7 +27,9 @@ Windows 在文件资源管理器中打开 `D:\DungeonContractor`。macOS 在 Fin
 
 ## 发布到试玩服务器
 
-把密钥放在仓库根目录的 `haroldyhli.pem`。该文件已被 Git 忽略，不要提交，也不要上传到服务器。在仓库根目录运行 `python3 -X utf8 tools/deploy.py`，或双击对应平台的 Deploy-Web 入口。脚本会转表、导出 Web 版、同步到服务器 `~/dungeon-contractor/web`，并在 `0.0.0.0:3000` 启动静态服务。完成后访问 `http://43.143.199.210:3000/`。若本机已有导出结果，可加 `--skip-export` 只上传。云服务器安全组需要放行 TCP 3000，否则外网会超时。
+把密钥放在仓库根目录的 `haroldyhli.pem`。该文件已被 Git 忽略，不要提交，也不要上传到服务器。在仓库根目录运行 `python3 -X utf8 tools/deploy.py`，或双击对应平台的 Deploy-Web 入口。脚本会转表、导出 Web 版、同步到服务器 `~/dungeon-contractor/web`，并启动三个服务：`3000` 提供试玩页面，`3001` 接收日志，`3002` 用 Python 静态服务开放 `~/dungeon-contractor/playtest-logs`。完成后访问 `http://43.143.199.210:3000/`，日志目录在 `http://43.143.199.210:3002/`。若本机已有导出结果，可加 `--skip-export` 只上传。云服务器安全组需要放行 TCP 3000、3001 和 3002。
+
+年报生成后，以及确认重开、销毁旧对局前，游戏会把当前对局日志异步上传到 `http://<游戏主机>:3001/v1/logs`。同一对局用独立 `game_id` 标识，服务器按 `snapshot_seq` 只保留最新一份，文件名为 `<game_id>.json`。手动导出仍然可用。本机调试可先运行 `python3 tools/log_server.py`，再用 `python3 -m http.server 3002 --bind 127.0.0.1 --directory build/playtest-logs` 查看。
 
 ## 本机配置
 

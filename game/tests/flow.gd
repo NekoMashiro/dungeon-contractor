@@ -334,6 +334,7 @@ func check_road_preview(ui) -> void:
 func run() -> void:
     var ui = load("res://main.tscn").instantiate()
     root.add_child(ui)
+    ui.uploader.enabled = false
     await process_frame
     check_hover_detail(ui)
     await process_frame

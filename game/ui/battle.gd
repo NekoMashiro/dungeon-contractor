@@ -142,7 +142,7 @@ func _update_detail(dt: float) -> void:
                 if armor[unit.id] < base_armor:
                     lines.append("本场护甲：%d → %d" % [base_armor, armor[unit.id]])
                 if delays.has(unit.id):
-                    lines.append("本场攻击累计延后 %d 毫秒" % delays[unit.id])
+                    lines.append("本场攻击累计延后 %s 秒" % HoverDetail.seconds_text(delays[unit.id]))
                 if last_targets.has(unit.id):
                     lines.append("上次命中站位：%s" % "、".join(last_targets[unit.id]))
                 if current == 0:
@@ -226,7 +226,10 @@ func _draw() -> void:
         _text(0, 432, "无可出战小队", 36, RED, 1440)
         _text(0, 480, "未编组的怪物不参与防守。", 20, SUB, 1440)
         return
-    _text(352, 51, "第 %d / %d 场    ·    第 %d 小队" % [round_index + 1, result.encounters.size(), encounter.index + 1], 20)
+    if result.encounters.size() == 1:
+        _text(352, 51, "本场防御", 20)
+    else:
+        _text(352, 51, "第 %d / %d 场    ·    第 %d 小队" % [round_index + 1, result.encounters.size(), encounter.index + 1], 20)
     if not ended:
         _button("pause", 866, 23, 92, "继续" if paused else "暂停")
     for i in 3:
@@ -255,11 +258,11 @@ func _arena() -> void:
     _box(555, 313, 330, 51, INK)
     var status := "暂停" if paused else "交战中"
     if time >= encounter.duration:
-        status = "防守成功" if encounter.won else ("防守失败" if ended else "小队全灭")
+        status = "防守成功" if encounter.won else ("防守失败" if ended or result.encounters.size() == 1 else "小队全灭")
     _text(555, 346, "%s    /    %.2f 秒" % [status, time / 1000.0], 20, GOLD, 330)
     _text(40, 130, "勇者    /    入侵方", 17, RED)
     _text(40, 413, "怪物    /    防守方", 17, MINT)
-    _text(1066, 130, "普通攻击优先打前排，技能可改变目标", 16, SUB)
+    _text(1066, 130, "普通攻击优先打前排，技能可改变目标。", 16, SUB)
     _text(1115, 413, "阵型按小队内站位从左到右排列", 16, SUB)
 
 
@@ -315,7 +318,7 @@ func _team(side: int) -> void:
             elif hit.armor_lost > 0:
                 _text(x, hit_y - 19, "护甲 -%d" % hit.armor_lost, 14, VIOLET, w)
             elif hit.delay_ms > 0:
-                _text(x, hit_y - 19, "延后 %d" % hit.delay_ms, 14, VIOLET, w)
+                _text(x, hit_y - 19, "延后 %s 秒" % HoverDetail.seconds_text(hit.delay_ms), 14, VIOLET, w)
 
 
 func _log() -> void:
@@ -348,7 +351,7 @@ func _log() -> void:
             var remaining: int = armor_after[i]
             effects.append("护甲 -%d（%d → %d）" % [lost, remaining + lost, remaining])
         if delay > 0:
-            effects.append("下次攻击延后 %d 毫秒" % delay)
+            effects.append("下次攻击延后 %s 秒" % HoverDetail.seconds_text(delay))
         _text(830, y, " · ".join(effects), 16, VIOLET)
         if e.killed:
             _text(1300, y, "击败", 16, RED)

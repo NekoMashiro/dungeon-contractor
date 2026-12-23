@@ -415,7 +415,7 @@
     "1": [
       {
         "id": "Y1",
-        "name": "原阵容",
+        "name": "均衡",
         "heroes": [
           "KNIGHT",
           "GUARD",
@@ -438,7 +438,7 @@
     "2": [
       {
         "id": "Y2",
-        "name": "原阵容",
+        "name": "均衡",
         "heroes": [
           "KNIGHT",
           "GUARD",
@@ -482,7 +482,7 @@
     "3": [
       {
         "id": "Y3",
-        "name": "原阵容",
+        "name": "均衡",
         "heroes": [
           "KNIGHT",
           "KNIGHT",
@@ -544,5 +544,5 @@
       "command": 18
     }
   },
-  "digest": "d84a894b6ca8704083dc81526da7c2c36490d97c414796828177946b86467382"
+  "digest": "e1203876dff2765e0871bc3d1953e80f13640978bbd8dda5021a16fca9839118"
 }

@@ -1,6 +1,7 @@
 extends "res://ui/hud.gd"
 
 const Session = preload("res://app/session.gd")
+const LogUpload = preload("res://app/log_upload.gd")
 const Board = preload("res://ui/board.gd")
 const Army = preload("res://ui/army.gd")
 const Replay = preload("res://ui/battle.gd")
@@ -10,6 +11,7 @@ var overlay: Control
 var defense: Control
 const INVALID := Vector2i(-1, -1)
 var session
+var uploader := LogUpload.new()
 var board := Board.new()
 var detail := HoverDetail.new()
 var cursor := INVALID
@@ -30,10 +32,17 @@ func _ready() -> void:
 	board.right_clicked.connect(_right_click)
 	board.right_dragged.connect(_right_drag)
 	add_child(detail)
+	add_child(uploader)
 	portraits = preload("res://ui/units.gd").make_icons()
 	_reset()
 
+func _upload_log(reason: String) -> void:
+	if session == null or not session.has_uploadable_log():
+		return
+	uploader.submit(session.upload_payload(reason))
+
 func _reset(seed_value: int = -1) -> void:
+	_upload_log("restart")
 	_clear_defense()
 	export_status = ""
 	skip_reminders = false
@@ -79,12 +88,14 @@ func _update_detail(dt: float) -> void:
 		for i in briefing_cards:
 			if briefing_cards[i].has_point(pointer):
 				var hero: Dictionary = rules.heroes[wave[i]]
-				var position_note := "第 %d 位，前面的勇者倒下后才会挨打。" % (i + 1)
-				if i == 0:
-					position_note = "第 1 位，优先承受攻击。"
 				var lines := HoverDetail.combat_stats(str(int(hero.hp)), hero.attack, hero.armor, hero.interval_ms)
 				lines.append_array(HoverDetail.ability_lines(hero))
-				lines.append(position_note)
+				if i == 0:
+					lines.append("第 1 位，多数怪物会先打这里。")
+					lines.append("蝙蝠群会改打护甲最低的目标。")
+				else:
+					lines.append("第 %d 位，前排倒下后多数怪物才会打到这里。" % (i + 1))
+					lines.append("蝙蝠群可能直接打低甲目标。")
 				detail.offer("hero:%d" % i, pointer, hero.name, lines, dt)
 				return
 	elif modal == "" and tool == "select" and cursor != INVALID:
@@ -298,6 +309,7 @@ func _action(key: String) -> void:
 			else:
 				_clear_defense()
 				_sync()
+				_upload_log("report")
 				_replay()
 		"replay": _replay()
 		"earlier": report_page -= 1
