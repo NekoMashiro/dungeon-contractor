@@ -32,12 +32,18 @@ var _pointer := OUT
 var _dragging := false
 var _right_sweeping := false
 var _right_position := Vector2.ZERO
+var _origin := Vector2.ZERO
+var _zoom := 1.0
+var _base_zoom := 1.0
+var _panning := false
+var _right_inset := 24.0
+var _bottom_inset := 220.0
 
 
 func _ready() -> void:
-    custom_minimum_size = Vector2(768, 640)
     texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
     clip_contents = true
+    resized.connect(_resize_camera)
     mouse_exited.connect(_leave)
     get_window().focus_exited.connect(_leave)
     _icons = Art.make_icons()
@@ -68,6 +74,77 @@ func set_selection(cells: Array) -> void:
     queue_redraw()
 
 
+func reset_camera() -> void:
+    _resize_camera()
+    _zoom = _base_zoom
+    focus_cell(Vector2(_grid) / 2.0)
+
+
+func _resize_camera() -> void:
+    var available := size - Vector2(48, 202)
+    var map_size := Vector2(_grid * TILE)
+    _base_zoom = maxf(0.25, minf(available.x / map_size.x, available.y / map_size.y))
+    _zoom = clampf(_zoom, _base_zoom * 0.65, _base_zoom * 3.0)
+    _limit_camera()
+
+
+func focus_cell(cell: Vector2) -> void:
+    var safe_center := Vector2((size.x + 24 - _right_inset) / 2.0,
+        (size.y + 110 - _bottom_inset) / 2.0)
+    _origin = safe_center - cell * TILE * _zoom
+    _limit_camera()
+
+
+func set_hud_insets(right: float, bottom: float) -> void:
+    _right_inset = right
+    _bottom_inset = bottom
+
+
+func _limit_camera() -> void:
+    var map_size := Vector2(_grid * TILE) * _zoom
+    var margin := Vector2.ONE * TILE * _zoom
+    var start := Vector2(24, 110)
+    var end := size - Vector2(_right_inset, _bottom_inset)
+    _origin = _origin.clamp((end - map_size - margin).min(start - margin),
+        (start + margin).max(end - map_size + margin))
+    queue_redraw()
+
+
+func pan_by(delta: Vector2) -> void:
+    _origin += delta
+    _limit_camera()
+
+
+func cell_center(cell: Vector2i) -> Vector2:
+    return _origin + (Vector2(cell) + Vector2(0.5, 0.5)) * TILE * _zoom
+
+
+func cell_at(pos: Vector2) -> Vector2i:
+    var point := (pos - _origin) / (TILE * _zoom)
+    if not Rect2(Vector2.ZERO, Vector2(_grid)).has_point(point):
+        return OUT
+    return Vector2i(point)
+
+
+func refresh_pointer(blocked: bool) -> void:
+    _point(OUT if blocked or _panning else cell_at(get_local_mouse_position()))
+
+
+func stop_map_gesture() -> void:
+    _dragging = false
+    _right_sweeping = false
+    _panning = false
+    _point(OUT)
+
+
+func is_interacting() -> bool:
+    return _dragging or _right_sweeping or _panning
+
+
+func is_panning() -> bool:
+    return _panning
+
+
 func _point(cell: Vector2i) -> void:
     if cell != _pointer:
         _pointer = cell
@@ -76,23 +153,44 @@ func _point(cell: Vector2i) -> void:
 
 
 func _leave() -> void:
-    _point(OUT)
-    _right_sweeping = false
-    if _dragging:
-        _dragging = false
+    var was_dragging := _dragging
+    stop_map_gesture()
+    if was_dragging:
         cancelled.emit()
 
 
 func _gui_input(event: InputEvent) -> void:
     if not (event is InputEventMouseMotion or event is InputEventMouseButton):
         return
-    if not Rect2(Vector2.ZERO, size).has_point(event.position):
-        if _right_sweeping and (event.button_mask & MOUSE_BUTTON_MASK_RIGHT
-                or event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT):
-            _sweep_to(event.position)
-        _leave()
+    if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_MIDDLE:
+        _panning = event.pressed and not _dragging and not _right_sweeping
+        refresh_pointer(false)
+        accept_event()
         return
-    var cell := Vector2i(event.position * Vector2(_grid) / size)
+    if _panning:
+        if event is InputEventMouseMotion:
+            pan_by(event.relative)
+        accept_event()
+        return
+    if event is InputEventMouseButton and event.pressed and not _dragging and not _right_sweeping:
+        if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+            var factor := 1.15 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.15
+            var previous := _zoom
+            _zoom = clampf(_zoom * factor, _base_zoom * 0.65, _base_zoom * 3.0)
+            _origin = event.position - (event.position - _origin) * (_zoom / previous)
+            _limit_camera()
+            refresh_pointer(false)
+            accept_event()
+            return
+    var cell := cell_at(event.position)
+    if cell == OUT:
+        if event is InputEventMouseButton and not event.pressed:
+            _leave()
+        else:
+            _point(OUT)
+            if _right_sweeping:
+                _sweep_to(event.position)
+        return
     _point(cell)
     if event is InputEventMouseMotion and _right_sweeping:
         if event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
@@ -121,15 +219,16 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _sweep_to(pos: Vector2) -> void:
-    var scale_to_grid := Vector2(_grid) / size
-    var start := _right_position * scale_to_grid
-    var end := pos * scale_to_grid
+    var start := (_right_position - _origin) / (TILE * _zoom)
+    var end := (pos - _origin) / (TILE * _zoom)
     var steps := ceili(start.distance_to(end) * 4.0)
-    var last := Vector2i(start)
+    var grid_rect := Rect2(Vector2.ZERO, Vector2(_grid))
+    var last := Vector2i(start) if grid_rect.has_point(start) else OUT
     for i in range(1, steps + 1):
         var point := start.lerp(end, float(i) / steps)
-        if not Rect2(Vector2.ZERO, Vector2(_grid)).has_point(point):
-            break
+        if not grid_rect.has_point(point):
+            last = OUT
+            continue
         var cell := Vector2i(point)
         if cell != last:
             right_dragged.emit(cell)
@@ -140,7 +239,9 @@ func _sweep_to(pos: Vector2) -> void:
 func _draw() -> void:
     if not _terrain or _icons.is_empty():
         return
-    draw_set_transform(Vector2.ZERO, 0, size / Vector2(_grid * TILE))
+    draw_rect(Rect2(Vector2.ZERO, size), Color("#111626"))
+    draw_rect(Rect2(_origin - Vector2.ONE, Vector2(_grid * TILE) * _zoom + Vector2(2, 2)), Color("#384258"))
+    draw_set_transform(_origin, 0, Vector2.ONE * _zoom)
     draw_texture(_terrain, Vector2.ZERO)
     for cell: Vector2i in _state.roads:
         draw_rect(Rect2(cell * TILE + Vector2i(13, 13), Vector2i(6, 6)), Color("#79dfba"))

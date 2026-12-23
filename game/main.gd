@@ -12,7 +12,6 @@ const Hud = preload("res://ui/hud.gd")
 const Intel = preload("res://ui/intel.gd")
 const Report = preload("res://ui/report.gd")
 const PAGE := Hud.PAGE
-const BUILD_KEYS := Hud.BUILD_KEYS
 
 var overlay: Control
 var defense: Control
@@ -53,6 +52,9 @@ var page := 0
 var over := ""
 var modal := ""
 var areas := {}
+var palette := false
+var drawer := false
+var menu := false
 
 
 func hit(pos: Vector2) -> String:
@@ -71,6 +73,9 @@ func _benefit(definition: Dictionary) -> String:
 
 
 func _redraw() -> void:
+	board.mouse_default_cursor_shape = Control.CURSOR_CROSS if tool == "dig" and modal == "" else Control.CURSOR_ARROW
+	board.set_hud_insets(350.0 if drawer else 38.0,
+		250.0 if palette or rules.buildings.has(tool) else 120.0)
 	hud.queue_redraw()
 	intel.queue_redraw()
 	report.queue_redraw()
@@ -82,14 +87,13 @@ func _ready() -> void:
 	hud.bind(self)
 	intel.bind(self)
 	report.bind(self)
-	add_child(hud)
-	board.position = Vector2(336, 140)
-	board.size = Vector2(768, 640)
 	add_child(board)
+	board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(hud)
 	board.hovered.connect(_hover)
 	board.pressed.connect(_press)
 	board.released.connect(_release)
-	board.cancelled.connect(_cancel)
+	board.cancelled.connect(_stop_map_gesture)
 	board.right_clicked.connect(_right_click)
 	board.right_dragged.connect(_right_drag)
 	add_child(intel)
@@ -115,10 +119,13 @@ func _reset(seed_value: int = -1) -> void:
 	session = Session.new(rules, seed_value)
 	state = {}
 	page = 0
+	drawer = false
 	_modal("")
 	_tool("select")
 	_sync()
-	_notice("年末勇者来袭。先建金矿和招募站，再按 A 招募怪物、编组出战。")
+	board.reset_camera()
+	_center_camera()
+	_notice("年末勇者来袭。先建金矿和招募站，再按 G 招募怪物、编组出战。")
 
 
 func _sync() -> void:
@@ -143,7 +150,42 @@ func _process(dt: float) -> void:
 		if notice_time <= 0:
 			notice = ""
 			_redraw()
+	if modal == "" and overlay == null and drag == INVALID and not board.is_interacting():
+		_move_camera(dt)
 	_update_detail(dt)
+
+
+func _move_camera(dt: float) -> void:
+	if Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_ALT) or Input.is_key_pressed(KEY_META):
+		return
+	var direction := Vector2(
+		int(_camera_key(KEY_D, KEY_RIGHT)) - int(_camera_key(KEY_A, KEY_LEFT)),
+		int(_camera_key(KEY_S, KEY_DOWN)) - int(_camera_key(KEY_W, KEY_UP)))
+	if direction != Vector2.ZERO:
+		board.pan_by(-direction.normalized() * 560.0 * dt)
+		board.refresh_pointer(hud.blocks_map(get_local_mouse_position()))
+
+
+func _camera_key(physical: Key, arrow: Key) -> bool:
+	return Input.is_physical_key_pressed(physical) or Input.is_key_pressed(arrow)
+
+
+func _center_camera() -> void:
+	for building in state.buildings:
+		if building.type == "CORE":
+			var center := Vector2.ZERO
+			for cell in building.cells:
+				center += Vector2(cell) + Vector2(0.5, 0.5)
+			board.focus_cell(center / building.cells.size())
+			break
+	board.refresh_pointer(hud.blocks_map(get_local_mouse_position()))
+
+
+func _stop_map_gesture() -> void:
+	drag = INVALID
+	sweeping_orders = false
+	board.stop_map_gesture()
+	_preview()
 
 
 func _update_detail(dt: float) -> void:
@@ -223,6 +265,7 @@ func _order_detail(order: Dictionary, index: int) -> Array:
 
 func _tool(value: String) -> void:
 	tool = value
+	palette = rules.buildings.has(value)
 	debug_building = false
 	moving = -1
 	selected_order = -1
@@ -261,6 +304,12 @@ func _cancel() -> void:
 		return
 	if modal != "":
 		_modal("")
+	elif menu:
+		menu = false
+		_redraw()
+	elif tool == "select" and not palette and drawer:
+		drawer = false
+		_redraw()
 	else:
 		_tool("select")
 
@@ -269,24 +318,20 @@ func _modal(value: String) -> void:
 	if value == "" and not state.is_empty() and state.phase == "prepare":
 		value = "prepare"
 	modal = value
+	menu = false
+	_stop_map_gesture()
 	areas.clear()
 	intel.briefing_cards.clear()
 	detail.clear()
-	board.visible = value == ""
+	board.visible = value not in ["prepare", "army", "intel", "report"]
 	_redraw()
 
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo:
-		var shortcut: bool = event.keycode == KEY_C and not event.is_command_or_control_pressed() and not event.alt_pressed
-		if overlay is Cheats and (shortcut or event.keycode == KEY_ESCAPE):
-			_close_cheats()
-			get_viewport().set_input_as_handled()
-			return
-		if shortcut and (overlay == null or overlay == defense) and modal in ["", "intel", "prepare", "report"]:
-			_open_cheats()
-			get_viewport().set_input_as_handled()
-			return
+	if overlay is Cheats and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		_close_cheats()
+		get_viewport().set_input_as_handled()
+		return
 	if overlay != null:
 		if modal == "army" and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 			_return_to_game()
@@ -302,47 +347,69 @@ func _input(event: InputEvent) -> void:
 			match event.keycode:
 				KEY_R: _action("rotate")
 				KEY_F: _action("flip")
-				KEY_D: _tool("dig")
-				KEY_S: _tool("select")
-				KEY_A: _action("army")
+				KEY_Q: _action("dig")
+				KEY_G: _action("army")
 				KEY_SPACE: _action("end")
 				KEY_TAB:
-					if moving < 0 and rules.buildings.has(tool):
+					if not palette:
+						_action("drawer")
+					elif moving < 0 and rules.buildings.has(tool):
 						var options: Array = state.shapes[tool]
 						_action("shape:" + options[(options.find(shape)+1) % options.size()])
-				KEY_B, KEY_M:
-					if chosen.is_empty() or chosen.type == "CORE":
-						_notice("请先选中已完工的普通建筑。", true)
-					else:
-						_action("remove" if event.keycode == KEY_B else "relocate")
-				KEY_1, KEY_2, KEY_3, KEY_4:
-					_tool(BUILD_KEYS[event.keycode - KEY_1])
-				KEY_KP_1, KEY_KP_2, KEY_KP_3, KEY_KP_4:
-					_tool(BUILD_KEYS[event.keycode - KEY_KP_1])
+				KEY_1, KEY_2, KEY_3, KEY_4, KEY_KP_1, KEY_KP_2, KEY_KP_3, KEY_KP_4:
+					if not palette:
+						return
+					var first := KEY_KP_1 if event.keycode >= KEY_KP_1 else KEY_1
+					_tool(Hud.BUILD_KEYS[event.keycode - first])
+				KEY_B: _action("palette")
+				KEY_M:
+					if not chosen.is_empty() and chosen.type != "CORE":
+						_action("relocate")
 				_: return
 			get_viewport().set_input_as_handled()
+	if not (event is InputEventMouseMotion or event is InputEventMouseButton):
+		return
+	var pointer: Vector2 = make_input_local(event).position
+	var key := hit(pointer)
+	var blocked := hud.blocks_map(pointer) or key != ""
+	board.mouse_default_cursor_shape = Control.CURSOR_CROSS if tool == "dig" and not blocked else Control.CURSOR_ARROW
 	if event is InputEventMouseMotion:
-		var next := hit(event.position)
-		if over != next:
-			over = next
+		if over != key:
+			over = key
 			_redraw()
-	if event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_LEFT:
-			var key := hit(event.position)
-			if key != "":
-				get_viewport().set_input_as_handled()
+		elif tool != "select":
+			hud.queue_redraw()
+	# Middle-button capture stays with the map until release.
+	if board.is_panning():
+		return
+	if blocked:
+		if modal == "":
+			_stop_map_gesture()
+		if event is InputEventMouseButton and event.pressed:
+			if event.button_index == MOUSE_BUTTON_LEFT and key != "":
 				_action(key)
-		elif modal == "" and event.position.x > 1120 and event.position.y > 400:
-			if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-				_action("prev")
-			elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-				_action("next")
+			elif modal == "" and drawer and Rect2(Hud.ENGINEERING_PANEL).has_point(pointer):
+				if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+					_action("prev")
+				elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+					_action("next")
+		get_viewport().set_input_as_handled()
 
 
 func _action(key: String) -> void:
 	var parts := key.split(":")
 	var arg := parts[1] if parts.size() > 1 else ""
 	match parts[0]:
+		"menu":
+			menu = not menu
+		"center":
+			_center_camera()
+		"drawer":
+			drawer = not drawer
+		"palette":
+			var open := not palette
+			_tool("select")
+			palette = open
 		"cheats":
 			_open_cheats()
 			return
@@ -388,8 +455,13 @@ func _action(key: String) -> void:
 		"replay": _replay()
 		"earlier": report_page -= 1
 		"later": report_page += 1
+		"dig": _tool("select" if tool == "dig" else "dig")
 		"tool": _tool(arg)
-		"shape": shape = arg
+		"shape":
+			if shape != arg and moving < 0 and rules.buildings.has(tool) and arg in state.shapes[tool]:
+				shape = arg
+				rotation_index = 0
+				mirror = false
 		"rotate": rotation_index = (rotation_index + 1) % 4
 		"flip":
 			# Grid stores local reflection before rotation. F R(a) = R(-a) F.
@@ -398,7 +470,7 @@ func _action(key: String) -> void:
 		"reset": _modal("reset")
 		"yes": _reset()
 		"close": _cancel()
-		"history": _modal("history")
+		"gold_details": _modal("gold_details")
 		"locate":
 			_tool("select")
 			_locate(int(arg))
@@ -502,6 +574,8 @@ func _export_log() -> void:
 
 
 func _open_cheats() -> void:
+	menu = false
+	_stop_map_gesture()
 	_tool("select")
 	sweeping_orders = false
 	areas.clear()
@@ -602,6 +676,8 @@ func _submit(cmd: Dictionary) -> bool:
 func _hover(cell: Vector2i) -> void:
 	cursor = cell
 	_preview()
+	if tool != "select":
+		hud.queue_redraw()
 
 
 func _locate(id: int) -> void:
@@ -653,6 +729,7 @@ func _press(cell: Vector2i) -> void:
 			if cell in b.cells:
 				chosen = b
 				board.set_selection(b.cells)
+				_redraw()
 				return
 		for i in state.orders.size():
 			var o: Dictionary = state.orders[i]
@@ -662,7 +739,7 @@ func _press(cell: Vector2i) -> void:
 		if state.dug.has(cell):
 			_notice("核心通路，放置建筑后请保留通路。" if state.roads.has(cell) else "此空地与核心不通。")
 		else:
-			_notice(["黑曜石不可挖掘。","松土需 1 点工作量，按 D 开始挖掘。","硬岩需 2 点工作量，按 D 开始挖掘。"][state.terrain[cell]])
+			_notice(["黑曜石不可挖掘。","松土需 1 点工作量，按 Q 开始挖掘。","硬岩需 2 点工作量，按 Q 开始挖掘。"][state.terrain[cell]])
 	elif _submit(_cmd()):
 		var moved := moving >= 0
 		var instant := debug_building

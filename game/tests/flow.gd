@@ -45,23 +45,23 @@ func check_right_gestures(ui) -> void:
     expect(not ui.session.preview({"op":"prioritize","id":top.id,"revision":ui.state.revision}).ok,
         "already first")
     ui._tool("dig")
-    right_button(ui.board, Vector2(272, 208), true)
-    right_motion(ui.board, Vector2(800, 208))
-    right_button(ui.board, Vector2(800, 208), false)
+    right_button(ui.board, ui.board.cell_center(a), true)
+    right_motion(ui.board, ui.board.cell_center(b))
+    right_button(ui.board, ui.board.cell_center(b), false)
     expect(ui.tool == "select" and ui.state.orders.size() == 7, "right tool cancel does not begin a sweep")
-    right_button(ui.board, Vector2(272, 208), true)
-    right_motion(ui.board, Vector2(800, 208))
-    right_button(ui.board, Vector2(800, 208), false)
+    right_button(ui.board, ui.board.cell_center(a), true)
+    right_motion(ui.board, ui.board.cell_center(b))
+    right_button(ui.board, ui.board.cell_center(b), false)
     expect(ui.state.orders.is_empty() and ui.state.gold == 120, "right sweep cancels skipped-over excavation orders")
 
     for x in [9, 13]:
         expect(ui._submit({"op":"build","type":"MINE","anchor":Vector2i(x, 7),
             "shape":"SQUARE","rotation":0,"mirror":false}), "queue a paid building")
     expect(ui.state.orders.size() == 2 and ui.state.gold < 120, "paid orders reserved")
-    right_button(ui.board, Vector2(272, 240), true)
-    right_motion(ui.board, Vector2(464, 240))
-    right_motion(ui.board, Vector2(272, 240))
-    right_button(ui.board, Vector2(272, 240), false)
+    right_button(ui.board, ui.board.cell_center(Vector2i(8, 7)), true)
+    right_motion(ui.board, ui.board.cell_center(Vector2i(14, 7)))
+    right_motion(ui.board, ui.board.cell_center(Vector2i(8, 7)))
+    right_button(ui.board, ui.board.cell_center(Vector2i(8, 7)), false)
     expect(ui.state.orders.is_empty() and ui.state.gold == 120 and ui.state.ledger.size() == 4,
         "crossing multi-cell projects twice refunds each exactly once")
 
@@ -190,6 +190,9 @@ func click_at(pos: Vector2) -> void:
 
 func check_cheats(ui) -> void:
     var before: Dictionary = ui.state.duplicate(true)
+    click_at(ui.areas["menu"].get_center())
+    await process_frame
+    expect(not ui.areas.has("center"), "settings menu has no camera reset action")
     click_at(ui.areas["cheats"].get_center())
     expect(ui.overlay != null and ui.state == before, "opening cheats from the HUD does not change the game")
     if ui.overlay == null:
@@ -197,7 +200,8 @@ func check_cheats(ui) -> void:
     key_press(KEY_ESCAPE)
     expect(ui.overlay == null and ui.state == before, "Escape closes cheats without changes")
     key_press(KEY_C)
-    expect(ui.overlay != null, "C opens cheats")
+    expect(ui.overlay == null, "C is available")
+    ui._action("cheats")
     if ui.overlay == null:
         return
     key_press(KEY_SPACE)
@@ -227,7 +231,7 @@ func check_cheats(ui) -> void:
     expect(ui._submit({"op":"demolish","id":ui.state.buildings.back().id}) and ui.state.gold == 370,
         "free building demolition provides no refund")
 
-    key_press(KEY_C)
+    ui._action("cheats")
     panel = ui.overlay
     panel.find_child("JumpMonth", true, false).get_line_edit().text = "1"
     var jump: Button = panel.find_child("JumpDate", true, false)
@@ -243,20 +247,20 @@ func check_cheats(ui) -> void:
         "jump does not settle skipped months or create reports")
     ui._action("silence")
     expect(ui.state.phase == "prepare" and ui.state.orders.is_empty(), "normal December settlement runs once after the jump")
-    key_press(KEY_C)
+    ui._action("cheats")
     panel = ui.overlay
     panel.find_child("UnitCount", true, false).get_line_edit().text = "5"
     panel.find_child("AddUnits", true, false).pressed.emit()
     expect(ui.state.units.size() == 9 and ui.state.population > ui.state.capacity and ui.state.squads.is_empty(),
         "cheat units join unassigned even above capacity during preparation")
-    key_press(KEY_C)
-    expect(ui.modal == "prepare" and ui.overlay == ui.defense, "C closes cheats and returns to preparation")
+    key_press(KEY_ESCAPE)
+    expect(ui.modal == "prepare" and ui.overlay == ui.defense, "Escape closes cheats and returns to preparation")
     ui._action("fight")
     if ui.overlay:
         ui.overlay.finished.emit()
     expect(ui.state.phase == "report" and ui.state.history[0].totals.debug_gold == 250,
         "annual report accounts for cheat income")
-    key_press(KEY_C)
+    ui._action("cheats")
     panel = ui.overlay
     expect(panel.find_child("AddGold", true, false).disabled, "report prevents changes to settled balances")
     panel.find_child("JumpYear", true, false).get_line_edit().text = "3"
@@ -286,7 +290,7 @@ func check_hover_detail(ui) -> void:
 
 func check_seed(ui) -> void:
     var initial: Dictionary = ui.state.duplicate(true)
-    key_press(KEY_C)
+    ui._action("cheats")
     var field: LineEdit = ui.overlay.find_child("MapSeed", true, false)
     expect(field.text == str(initial.seed), "debug panel shows the current seed")
     var restart: Button = ui.overlay.find_child("RestartSeed", true, false)
@@ -308,7 +312,7 @@ func check_seed(ui) -> void:
         key_press(KEY_TAB)
         expect(ui.shape == choices[0], "Tab wraps to the first shape")
     ui._tool("select")
-    key_press(KEY_C)
+    ui._action("cheats")
     ui.overlay.find_child("MapSeed", true, false).text = "2"
     ui.overlay.find_child("RestartSeed", true, false).pressed.emit()
     expect(ui.state.seed == 2, "explicit seed applied")
@@ -331,6 +335,98 @@ func check_road_preview(ui) -> void:
     ui._release(Vector2i(16,11))
     expect(ui.preview_error == "" and "已安排挖掘 2 格" in ui.notice, "drag success is visible on release")
 
+func check_map_camera(ui) -> void:
+    ui._reset(2)
+    key_press(KEY_1)
+    expect(ui.tool == "select", "number keys are available outside the palette")
+    key_press(KEY_TAB)
+    expect(ui.drawer, "Tab opens engineering outside the palette")
+    key_press(KEY_TAB)
+    expect(not ui.drawer, "Tab closes engineering outside the palette")
+    key_press(KEY_B)
+    expect(ui.palette and ui.tool == "select", "B opens the building palette")
+    key_press(KEY_1)
+    await process_frame
+    expect(ui.tool == "MINE", "building palette selects a building")
+    var options: Array = ui.state.shapes.MINE
+    if options.size() > 1:
+        click_at(ui.areas["shape:" + options[1]].get_center())
+        expect(ui.shape == options[1], "shape thumbnails choose the active footprint")
+    ui._action("drawer")
+    await process_frame
+    var revision: int = ui.state.revision
+    click_at(Vector2(1140, 390))
+    expect(ui.state.revision == revision, "drawer background blocks map input")
+    expect(not ui.areas.has("history"), "engineering does not expose a ledger")
+    var income: Dictionary = ui.hud._income_sources()
+    expect(income.get("CORE", 0) == ui.state.forecast.income and ui.state.forecast.income > 0,
+        "the core appears as an income source and totals match the opening forecast")
+    click_at(ui.areas["gold_details"].get_center())
+    expect(ui.modal == "gold_details" and ui.drawer and ui.state.revision == revision,
+        "gold opens income and maintenance details without changing the game or the engineering drawer")
+    await process_frame
+    key_press(KEY_ESCAPE)
+    expect(ui.modal == "" and ui.drawer, "closing maintenance returns to engineering")
+    await process_frame
+    var board: Control = ui.board
+    var last: Vector2i = board._grid - Vector2i.ONE
+    for zoom in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+        for i in 14:
+            mouse_button(board, Vector2(650, 390), true, zoom)
+        for corner in [Vector2i.ZERO, Vector2i(last.x, 0), Vector2i(0, last.y), last]:
+            board.pan_by(Vector2(1 if corner.x == 0 else -1, 1 if corner.y == 0 else -1) * 10000)
+            var pointer: Vector2 = board.cell_center(corner)
+            expect(Rect2(Vector2.ZERO, board.size).has_point(pointer)
+                and not ui.hud.blocks_map(pointer) and board.cell_at(pointer) == corner,
+                "camera can expose corner %s with the drawer and shape chooser open" % corner)
+    var origin: Vector2 = board._origin
+    mouse_button(board, Vector2(500, 400), true, MOUSE_BUTTON_MIDDLE)
+    var motion := InputEventMouseMotion.new()
+    motion.position = Vector2(560, 440)
+    motion.relative = Vector2(60, 40)
+    board._gui_input(motion)
+    mouse_button(board, motion.position, false, MOUSE_BUTTON_MIDDLE)
+    expect(board._origin != origin and ui.state.revision == revision, "middle drag pans without editing the map")
+    ui._center_camera()
+    origin = board._origin
+    var movement := InputEventKey.new()
+    movement.physical_keycode = KEY_D
+    movement.pressed = true
+    Input.parse_input_event(movement)
+    Input.flush_buffered_events()
+    ui._move_camera(0.1)
+    expect(board._origin.x < origin.x and ui.tool == "MINE", "D pans while placing a building")
+    var release := InputEventKey.new()
+    release.physical_keycode = KEY_D
+    Input.parse_input_event(release)
+    Input.flush_buffered_events()
+    origin = board._origin
+    ui._move_camera(0.1)
+    expect(board._origin == origin, "releasing D stops keyboard panning")
+    key_press(KEY_Q)
+    expect(ui.tool == "dig" and not ui.palette, "Q switches from building to excavation")
+    key_press(KEY_E)
+    expect(ui.tool == "dig", "E is available")
+    key_press(KEY_B)
+    expect(ui.tool == "select" and ui.palette, "B switches from excavation to building")
+    key_press(KEY_1)
+    expect(ui.tool == "MINE", "building stays available after switching tools")
+    key_press(KEY_B)
+    expect(ui.tool == "select" and not ui.palette, "pressing B again returns to inspection")
+    key_press(KEY_Q)
+    expect(ui.tool == "dig", "Q opens excavation")
+    key_press(KEY_Q)
+    expect(ui.tool == "select", "pressing Q again returns to inspection")
+    await process_frame
+    click_at(ui.areas["dig"].get_center())
+    expect(ui.tool == "dig", "clicking excavation activates it")
+    click_at(ui.areas["dig"].get_center())
+    expect(ui.tool == "select", "clicking excavation again returns to inspection")
+    key_press(KEY_G)
+    expect(ui.overlay != null and ui.modal == "army", "G opens the army panel")
+    key_press(KEY_ESCAPE)
+
+
 func run() -> void:
     var ui = load("res://main.tscn").instantiate()
     root.add_child(ui)
@@ -340,6 +436,7 @@ func run() -> void:
     await process_frame
     await check_seed(ui)
     await check_cheats(ui)
+    await check_map_camera(ui)
     ui._reset(2)
     expect(not ui.state.debug_used and ui.state.gold == 120 and ui.state.units.size() == 4, "new game clears cheats")
     check_road_preview(ui)
