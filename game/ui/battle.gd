@@ -3,17 +3,18 @@ extends Control
 signal finished()
 
 const FACE = preload("res://fonts/DungeonSC.ttf")
+const Draw = preload("res://ui/draw.gd")
 const Units = preload("res://ui/units.gd")
 const HoverDetail = preload("res://ui/hover_detail.gd")
-const INK := Color("#10131d")
-const PANEL := Color("#191f2d")
-const EDGE := Color("#354054")
-const PAPER := Color("#f5efdf")
-const SUB := Color("#acbbd0")
-const GOLD := Color("#ffcc70")
-const MINT := Color("#79dfba")
-const RED := Color("#ff9089")
-const VIOLET := Color("#ceabff")
+const INK := Draw.INK
+const PANEL := Draw.PANEL
+const EDGE := Draw.EDGE
+const PAPER := Draw.PAPER
+const SUB := Draw.SUB
+const GOLD := Draw.GOLD
+const MINT := Draw.MINT
+const RED := Draw.RED
+const VIOLET := Draw.VIOLET
 const ROWS := 5
 
 var result: Dictionary
@@ -197,12 +198,12 @@ func _act(key: String) -> void:
 
 
 func _box(x: float, y: float, w: float, h: float, tint: Color) -> void:
-    draw_rect(Rect2(x, y, w, h), tint)
+    Draw.box(self, x, y, w, h, tint)
 
 
 func _text(x: float, y: float, msg: String, fs := 18, tint := PAPER, width := -1.0) -> void:
     var align := HORIZONTAL_ALIGNMENT_CENTER if width > 0 else HORIZONTAL_ALIGNMENT_LEFT
-    draw_string(FACE, Vector2(x, y), msg, align, width, fs, tint)
+    Draw.label(self, x, y, msg, fs, tint, width, align)
 
 
 func _button(key: String, x: int, y: int, w: int, msg: String, active := false) -> void:

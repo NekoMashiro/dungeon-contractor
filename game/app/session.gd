@@ -2,10 +2,12 @@ extends RefCounted
 
 const Grid = preload("res://domain/world/grid.gd")
 const Layout = preload("res://domain/world/layout.gd")
+const Placement = preload("res://domain/world/placement.gd")
 const Month = preload("res://domain/economy/month.gd")
 const Army = preload("res://domain/army/army.gd")
 const Combat = preload("res://domain/combat/battle.gd")
 const Oracle = preload("res://domain/combat/oracle.gd")
+const Campaign = preload("res://domain/campaign/campaign.gd")
 const PlaytestLog = preload("res://app/playtest_log.gd")
 
 var _rules: Dictionary
@@ -40,7 +42,7 @@ func _init(rules: Dictionary, seed_value: int = -1) -> void:
 	_state.buildings.append(_item("CORE", cells, shape, 0, false))
 	_state.seed = seed_value if seed_value >= 0 else randi()
 	_state.merge(Layout.generate(_rules, _state.seed, _state.dug, _state.buildings[0]))
-	_lock_hero_lineup()
+	Campaign.lock_hero_lineup(_state, _rules)
 	_game_id = _new_game_id()
 	_log = PlaytestLog.new(_state.seed, str(_rules.get("version", "")), str(_rules.get("digest", "")),
 		_state.gold, _game_id)
@@ -149,23 +151,11 @@ func _item(type: String, cells: Array, shape: String, rotation: int, mirror: boo
 
 
 func _index(items: Array, id: int) -> int:
-	for i in items.size():
-		if items[i].id == id:
-			return i
-	return -1
-
-
-func _occupied(except_id := -1) -> Dictionary:
-	var occupied := {}
-	for item in _state.buildings + _state.orders:
-		if item.id != except_id:
-			for cell in item.cells:
-				occupied[cell] = true
-	return occupied
+	return Placement.index_of(items, id)
 
 
 func _result(reason := "", cells: Array = [], affected: Array = []) -> Dictionary:
-	return {"ok": reason.is_empty(), "reason": reason, "cells": cells, "affected": affected}
+	return Placement.result(reason, cells, affected)
 
 
 func preview(cmd: Dictionary) -> Dictionary:
@@ -183,31 +173,11 @@ func preview(cmd: Dictionary) -> Dictionary:
 	var id: int = cmd.id if cmd.get("id") is int else -1
 	match cmd.get("op"):
 		"dig":
-			if not cmd.get("a") is Vector2i or not cmd.get("b") is Vector2i:
-				return _result("缺少挖掘坐标")
-			if not _bounds.has_point(cmd.a) or not _bounds.has_point(cmd.b):
-				return _result("请在地图内挖掘")
-			var cells := Grid.dig_cells(cmd.a, cmd.b, _state.dug, _occupied())
-			if cells.is_empty():
-				return _result("此处已挖掘或已排队")
-			if cmd.a == cmd.b and _state.terrain[cmd.a] == 0:
-				return _result("黑曜石不可挖掘", cells)
-			# Only planning can traverse queued digs. Flood from the core again
-			# so a cancelled bridge cannot leave an isolated starting point.
-			var planned: Dictionary = _state.dug.duplicate()
-			for order in _state.orders:
-				if order.type == "DIG":
-					planned[order.cells[0]] = true
-			var free := Layout.free_cells(planned, _state.buildings, _state.orders)
-			var reachable := Layout.roads(planned, _state.buildings, _state.orders)
-			var connected := Layout.dig_cells(cells, _state.terrain, reachable, free)
-			if connected.is_empty():
-				return _result("请从可达道路或与其相连的挖掘规划旁开始", cells)
-			return _result("", connected)
+			return Placement.preview_dig(_state, _bounds, cmd)
 		"build", "move":
-			return _placement(cmd, id)
+			return Placement.preview_place(_state, _rules, _bounds, cmd, id)
 		"recruit":
-			return _recruitment(cmd)
+			return _result(Army.validate_recruit(_state, _rules, cmd, Month.resolve(_state, _rules)))
 		"formation":
 			return _result(Army.validate_formation(cmd.get("squads"), _state.units, _rules, _state.year))
 		"fight":
@@ -268,77 +238,10 @@ func _preview_debug(cmd: Dictionary) -> Dictionary:
 		"debug_build":
 			if _state.phase != "manage":
 				return _result("只能在经营时放置建筑")
-			return _placement(cmd, -1)
+			return Placement.preview_place(_state, _rules, _bounds, cmd, -1)
 		_:
 			return _result("未知作弊操作")
 	return _result()
-
-
-func _recruitment(cmd: Dictionary) -> Dictionary:
-	if not cmd.get("type") is String or not _rules.monsters.has(cmd.type):
-		return _result("怪物类型无效")
-	if not cmd.get("count") is int or cmd.count <= 0:
-		return _result("招募数量应为正整数")
-	var stats: Dictionary = _rules.monsters[cmd.type]
-	var now := Month.resolve(_state, _rules)
-	var free: int = now.capacity - now.population - _state.reserved
-	if cmd.count > free or cmd.count * int(stats.population) > free:
-		return _result("人口容量不足，请先扩建巢穴")
-	if cmd.count * int(stats.cost) > maxi(0, _state.gold):
-		return _result("可用金币不足")
-	return _result()
-
-
-func _placement(cmd: Dictionary, id: int) -> Dictionary:
-	if not cmd.get("type") is String or not cmd.get("shape") is String:
-		return _result("缺少建筑类型或形状")
-	var type: String = cmd.type
-	if type == "CORE" or not _rules.buildings.has(type):
-		return _result("该建筑不可放置")
-	var definition: Dictionary = _rules.buildings[type]
-	var shape: String = cmd.shape
-	if not _state.shapes[type].has(shape) or not cmd.get("anchor") is Vector2i:
-		return _result("建筑形状或位置无效")
-	if not cmd.get("rotation") is int or cmd.rotation < 0 or cmd.rotation > 3 or not cmd.get("mirror") is bool:
-		return _result("建筑朝向无效")
-	var cells := Grid.footprint(_rules.shapes[shape], cmd.anchor, cmd.rotation, cmd.mirror)
-	if cmd.op == "move":
-		var index := _index(_state.buildings, id)
-		if index < 0:
-			return _result("建筑不存在", cells)
-		var source: Dictionary = _state.buildings[index]
-		if source.type != type or source.shape != shape:
-			return _result("搬迁时不可更换建筑种类或形状", cells)
-	var occupied := _occupied(id if cmd.op == "move" else -1)
-	for cell in cells:
-		if not _bounds.has_point(cell):
-			return _result("建筑超出边界", cells)
-		if cmd.op != "debug_build" and not _state.dug.has(cell):
-			return _result("请先挖掘地块", cells)
-		if _state.terrain.get(cell, 1) == 0:
-			return _result("黑曜石不可挖掘", cells)
-		if occupied.has(cell):
-			return _result("地块已占用或预留", cells)
-	# Evaluate the final footprint, including all reserved buildings.
-	var buildings: Array = _state.buildings.duplicate()
-	if cmd.op == "move":
-		buildings.remove_at(_index(buildings, id))
-	var candidate := {"type": type, "cells": cells}
-	var roads := Layout.roads(_state.dug, buildings + [candidate], _state.orders)
-	var affected := []
-	for item in Layout.disconnected(buildings, _state.orders, roads):
-		affected.append_array(item.cells)
-	if not Layout.disconnected([candidate], [], roads).is_empty():
-		affected.append_array(cells)
-		var reason := "新建筑无法到达核心" if cmd.op != "move" else "搬迁后建筑无法到达核心"
-		if affected.size() > cells.size():
-			reason += "，且会切断已有建筑的通路"
-		return _result(reason, cells, affected)
-	if not affected.is_empty():
-		return _result("会切断已有建筑的通路", cells, affected)
-	if cmd.op == "build" and int(definition.cost) > maxi(0, _state.gold):
-		return _result("可用金币不足", cells)
-	return _result("", cells)
 
 
 func dispatch(cmd: Dictionary) -> Dictionary:
@@ -366,7 +269,7 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 				_state.hero_lineup = {}
 			_state.year = cmd.year
 			_state.month = cmd.month
-			_lock_hero_lineup()
+			Campaign.lock_hero_lineup(_state, _rules)
 			_state.phase = "manage"
 			_state.result = {}
 			_state.ending = ""
@@ -418,19 +321,11 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 				push_error(outcome.reason)
 				return _result(outcome.reason)
 			_state.result = outcome
-			_archive_year(outcome)
+			Campaign.archive_year(_state, _rules, outcome)
 			_log.defend(_state, _rules, outcome)
 			_state.phase = "report"
 		"next_year":
-			# Damage belongs only to the combat snapshots. The roster stays intact.
-			_state.year += 1
-			_state.month = 1
-			_state.hero_lineup = {}
-			_lock_hero_lineup()
-			_state.phase = "manage"
-			_state.result = {}
-			_state.ending = ""
-			_state.last = {}
+			Campaign.begin_next_year(_state, _rules)
 		"end":
 			_end_month()
 	if cmd.op not in ["end", "fight", "next_year", "debug_date"]:
@@ -439,19 +334,6 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 		_state.debug_used = true
 	_state.revision += 1
 	return result
-
-
-func _archive_year(outcome: Dictionary) -> void:
-	var totals := {"income":0,"upkeep":0,"build":0,"recruit":0,"cancel":0,"cancel_recruit":0,"demolish":0}
-	for entry in _state.ledger:
-		if entry.year == _state.year:
-			totals[entry.kind] = totals.get(entry.kind, 0) + entry.amount
-	_state.ending = "defeat"
-	if outcome.won:
-		_state.ending = "victory" if _state.year >= int(_rules.globals.WIN_YEARS) else "continue"
-	_state.history.append({"year":_state.year, "won":outcome.won, "gold":_state.gold,
-		"totals":totals, "remaining":outcome.remaining, "workers":_state.units.size(),
-		"hero_lineup":outcome.hero_lineup.duplicate(true)})
 
 
 func _record(kind: String, amount: int, id := 0) -> void:
@@ -472,27 +354,7 @@ func _end_month() -> void:
 	if not report.lord_hint.is_empty():
 		_state.lord_used = true
 	_state.last = report
-	if _state.month == int(_rules.globals.MONTHS_YEAR):
-		_state.phase = "prepare"
-	else:
-		_state.month += 1
-		_lock_hero_lineup()
-
-
-func _lock_hero_lineup() -> void:
-	if _state.month < int(_rules.globals.WARNING_MONTH) or not _state.hero_lineup.is_empty():
-		return
-	var year := str(_state.year)
-	if not _rules.has("wave_pools"):
-		_state.hero_lineup = Combat.lineup_for({"year": _state.year}, _rules).duplicate(true)
-		return
-	var pool: Array = _rules.wave_pools.get(year, [])
-	if pool.is_empty():
-		return
-	# Isolate invasion draws from map generation, player actions and other years.
-	var rng := RandomNumberGenerator.new()
-	rng.seed = ("invasion:%s:%d:%d" % [_rules.get("version", ""), _state.seed, _state.year]).hash()
-	_state.hero_lineup = pool[rng.randi_range(0, pool.size() - 1)].duplicate(true)
+	Campaign.after_settlement(_state, _rules)
 
 
 static func _advance_orders(target: Dictionary, report: Dictionary) -> void:

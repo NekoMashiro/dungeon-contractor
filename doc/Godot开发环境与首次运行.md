@@ -14,7 +14,7 @@ Windows 在文件资源管理器中打开 `D:\DungeonContractor`。macOS 在 Fin
 
 1. 双击对应平台的 Open-Editor 入口。若没有自动打开场景，在左下角文件系统双击 `main.tscn`。
 2. 按 F5 运行项目。在左侧选择金矿，点击核心左上方的空地。右侧出现新工程，表示下单成功。按 F8 停止。
-3. 主界面在运行时绘制，编辑器的 2D 视口可能为空。双击 `main.gd` 查看操作流程，面板与地图分别在 `ui/hud.gd` 和 `ui/board.gd`。Ctrl+Z 撤销，Ctrl+S 保存。macOS 上对应 Command+Z、Command+S。
+3. 主界面在运行时绘制，编辑器的 2D 视口可能为空。双击 `main.gd` 查看操作流程。经营面板、敌情、年报和地图分别在 `ui/hud.gd`、`ui/intel.gd`、`ui/report.gd` 和 `ui/board.gd`。Ctrl+Z 撤销，Ctrl+S 保存。macOS 上对应 Command+Z、Command+S。
 4. 如需切换编辑器语言，在 Editor → Editor Settings 中搜索 Language，选择简体中文并按提示重启。
 
 ## 浏览器预览

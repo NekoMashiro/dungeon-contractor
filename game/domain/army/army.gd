@@ -51,6 +51,20 @@ static func validate_formation(squads: Variant, units: Array, rules: Dictionary,
 	return ""
 
 
+static func validate_recruit(state: Dictionary, rules: Dictionary, cmd: Dictionary, forecast: Dictionary) -> String:
+	if not cmd.get("type") is String or not rules.monsters.has(cmd.type):
+		return "怪物类型无效"
+	if not cmd.get("count") is int or cmd.count <= 0:
+		return "招募数量应为正整数"
+	var stats: Dictionary = rules.monsters[cmd.type]
+	var free: int = int(forecast.capacity) - int(forecast.population) - int(state.reserved)
+	if cmd.count > free or cmd.count * int(stats.population) > free:
+		return "人口容量不足，请先扩建巢穴"
+	if cmd.count * int(stats.cost) > maxi(0, int(state.gold)):
+		return "可用金币不足"
+	return ""
+
+
 static func advance(state: Dictionary, report: Dictionary, rules: Dictionary) -> void:
 	var pending: Array = []
 	for order in state.recruits:
