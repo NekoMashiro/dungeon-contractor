@@ -4,7 +4,7 @@ extends SceneTree
 const Session = preload("res://app/session.gd")
 const OPENING = [[7,1,2,3,4,5,6]]
 const YEAR2 = [[4,11,7,8,3]]
-const YEAR3 = [[8,15,4,16,19,14,13,6,17,20,10,18,1]]
+const YEAR3 = [[16,18,10,17,12,15,20,2,14,6,19,9,3,1]]
 
 var rules: Dictionary
 var game: Session

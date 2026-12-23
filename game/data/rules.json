@@ -248,7 +248,7 @@
     "SKELETON": {
       "name": "骷髅战士",
       "hp": 38,
-      "attack": 6,
+      "attack": 5,
       "armor": 3,
       "interval_ms": 2000,
       "population": 1,
@@ -544,5 +544,5 @@
       "command": 18
     }
   },
-  "digest": "e1203876dff2765e0871bc3d1953e80f13640978bbd8dda5021a16fca9839118"
+  "digest": "90b242d132a16afbaaef361b133a43b7c217b50e9db824d04ccd8c4280c6fb68"
 }

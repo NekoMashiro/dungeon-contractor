@@ -24,6 +24,7 @@ class RulesTests(unittest.TestCase):
         self.assertNotIn("RULES_VERSION", result["globals"])
         self.assertEqual(result["initial"], {"CORE": 1, "GOBLIN": 4})
         self.assertEqual(result["globals"]["START_GOLD"], 120)
+        self.assertEqual(result["monsters"]["SKELETON"]["attack"], 5)
         self.assertNotIn("SQUAD_CAP", result["globals"])
         self.assertEqual(result["deploy"], {
             "1": {"squads": 1, "command": 12},

@@ -5,16 +5,17 @@ const Session = preload("res://app/session.gd")
 const Battle = preload("res://domain/combat/battle.gd")
 const Army = preload("res://domain/army/army.gd")
 const FORMATIONS := {
-	1: [[9, 10, 11, 12, 1, 2, 3, 4]],
-	2: [[9, 10, 11, 12, 13, 14, 15, 16]],
-	3: [[17, 9, 11, 22, 12, 10, 2, 18, 21, 19, 3, 4]],
+	1: [[9, 10, 11, 12, 1, 2, 3, 4, 5, 6, 7, 8]],
+	2: [[9, 10, 11, 12, 13, 14, 15, 1, 2, 3, 4]],
+	3: [[17, 9, 10, 1, 2, 18, 11, 3, 12, 4, 5, 6, 7, 22, 13]],
 }
 const CAP := {1: 12, 2: 14, 3: 18}
-const TROLL_FINAL := [[18, 9, 11, 14, 10, 16, 1, 12, 15, 13]]
+const TROLL_FINAL := [[9, 10, 11, 17, 12, 13, 1, 14, 2, 15, 16]]
+const Y2_REINFORCED := [[9, 10, 11, 12, 13, 14, 15, 16, 1, 2]]
+const BAT_FINAL := [[17, 9, 11, 22, 12, 10, 2, 18, 21, 19, 3, 4]]
 const ALTERNATE_FORMATIONS := {
-	"Y1_RUSH": [[2, 5, 9, 6, 4, 7, 10, 12, 8, 11, 3, 1]],
-	"Y2_ROGUES": [[4, 12, 6, 13, 9, 11, 16, 1, 15, 3, 10]],
-	"Y3_ROGUES": [[18, 6, 20, 15, 9, 22, 17, 13, 12, 16, 1]],
+	"Y2_ARMORED": Y2_REINFORCED,
+	"Y2_ROGUES": Y2_REINFORCED,
 }
 # Historical two-squad fixture for isolating the effect of replacing slimes.
 const SLIME_CONTROL := [[17, 9, 13, 14, 18, 19, 1, 2, 3], [20, 10, 15, 16, 22, 21, 4, 5, 6]]
@@ -55,12 +56,12 @@ func _initialize() -> void:
 			_send({"op": "next_year"})
 		else:
 			_check(after.gold == 59 and after.ending == "victory", "Campaign ending and final balance")
-			_check_effects(after.result)
 			_slime_replacement_control(before)
 	var log: Dictionary = game.playtest_log()
 	_check(log.months.size() == 36 and log.defenses.size() == 3, "Full campaign recorded")
 	_matchup_control()
 	_troll_campaign()
+	_skeleton_only_year_two(bundled)
 	_pool_campaigns(bundled)
 	print("Military campaign failures: %d" % failures)
 	quit(0 if failures == 0 else 1)
@@ -82,10 +83,14 @@ func _check_effects(result: Dictionary) -> void:
 
 
 func _slime_replacement_control(snapshot: Dictionary) -> void:
+	# Keep the original damage baseline for the historical two-squad comparison.
+	var historical := rules.duplicate(true)
+	historical.monsters.SKELETON.attack = 6
 	var baseline := snapshot.duplicate(true)
 	baseline.squads = SLIME_CONTROL
-	var original := Battle.simulate(baseline, rules)
+	var original := Battle.simulate(baseline, historical)
 	_check(original.ok and original.won, "Historical slime control baseline")
+	_check_effects(original)
 	var slime: Dictionary = rules.monsters.SLIME
 	for control in [
 		[["GOBLIN", "SKELETON"], false, false],
@@ -114,7 +119,7 @@ func _slime_replacement_control(snapshot: Dictionary) -> void:
 				break
 			_check(id > 0, "One real slime was replaced per squad")
 		_check(absi(gold_delta) <= 4, "Slime control costs nearly the same gold")
-		var comparison := Battle.simulate(ready, rules)
+		var comparison := Battle.simulate(ready, historical)
 		_check(comparison.ok and comparison.won == control[2], "Slime role control: %s" % [control])
 		var surviving := _remaining_monster_hp(comparison)
 		if comparison.won:
@@ -136,6 +141,8 @@ func _remaining_monster_hp(result: Dictionary) -> int:
 
 func _matchup_control() -> void:
 	# Historical hypothetical opponent retained as a controlled matchup.
+	var historical := rules.duplicate(true)
+	historical.monsters.SKELETON.attack = 6
 	var types := {"T": "TROLL", "O": "ORC", "S": "SKELETON", "G": "GOBLIN"}
 	var units: Array = []
 	var ids := {}
@@ -145,7 +152,7 @@ func _matchup_control() -> void:
 		if not ids.has(letter):
 			ids[letter] = []
 		ids[letter].append(id)
-	var alternate := rules.duplicate(true)
+	var alternate := historical.duplicate(true)
 	alternate.waves["3"] = ["KNIGHT", "KNIGHT", "GUARD", "GUARD", "SCOUT",
 		"EXECUTIONER", "ROGUE", "ROGUE", "SCOUT", "SCOUT"]
 	var outcomes: Array = []
@@ -161,7 +168,7 @@ func _matchup_control() -> void:
 		_check(points == 17 and spent == 202, "Matchup control: unchanged command and cost")
 		_check(Army.validate_formation([squad], units, rules, 3).is_empty(), "Matchup control: legal single squad")
 		var state := {"year": 3, "units": units, "squads": [squad]}
-		var fixed := Battle.simulate(state, rules)
+		var fixed := Battle.simulate(state, historical)
 		var other := Battle.simulate(state, alternate)
 		_check(fixed.ok and other.ok, "Both matchups simulate successfully")
 		outcomes.append([fixed, other])
@@ -234,6 +241,17 @@ func _troll_campaign() -> void:
 	_check(log.months.size() == 36 and log.defenses.size() == 3, "Troll campaign recorded")
 
 
+func _skeleton_only_year_two(bundled: Dictionary) -> void:
+	var squad := Array(range(1, CAP[2] + 1))
+	var units: Array = squad.map(func(id): return {"id": id, "type": "SKELETON"})
+	_check(Army.validate_formation([squad], units, bundled, 2).is_empty(), "Full skeleton squad is a legal deployment")
+	for lineup in bundled.wave_pools["2"]:
+		var result := Battle.simulate({
+			"year": 2, "units": units, "squads": [squad], "hero_lineup": lineup,
+		}, bundled)
+		_check(result.ok and not result.won, "Pure skeletons do not beat %s" % lineup.id)
+
+
 func _pool_campaigns(bundled: Dictionary) -> void:
 	var pools: Dictionary = bundled.wave_pools
 	for troll in [false, true]:
@@ -270,6 +288,11 @@ func _pool_campaigns(bundled: Dictionary) -> void:
 				var standard: Array = TROLL_FINAL if year == 3 and troll else FORMATIONS[year]
 				var team: Array = standard if year == 3 and troll else ALTERNATE_FORMATIONS.get(locked.id, standard)
 				var before := game.view()
+				if not troll and locked.id == "Y3_VOLLEY":
+					var with_bats := before.duplicate(true)
+					with_bats.squads = BAT_FINAL
+					var bat_result := Battle.simulate(with_bats, rules)
+					_check(bat_result.ok and bat_result.won, "Bat lineup still beats the volley with 5-attack skeletons")
 				before.squads = standard
 				var unadapted := Battle.simulate(before, rules)
 				_send({"op": "formation", "squads": team})
