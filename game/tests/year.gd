@@ -47,6 +47,6 @@ func _initialize() -> void:
         for e in final.ledger:
             balance += e.amount
         check(balance==final.gold,"ledger mismatch")
-        check(balance == (94 if defend else 168), "unexpected year-end gold")
+        check(balance == (62 if defend else 168), "unexpected year-end gold")
         print("defend=",defend," gold=",balance," heroes=",result.remaining," won=",result.won)
     quit(1 if failed else 0)

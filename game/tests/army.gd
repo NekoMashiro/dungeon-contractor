@@ -64,7 +64,7 @@ func _station(h: SessionHarness) -> void:
     h.check(h.game.view().recruits[0].progress == 2, "lost station retains progress")
     var gold: int = h.game.view().gold
     h.submit({"op":"cancel_recruit", "id":troll})
-    h.check(h.game.view().reserved == 0 and h.game.view().gold == gold + 44, "full recruit refund")
+    h.check(h.game.view().reserved == 0 and h.game.view().gold == gold + int(h.rules.monsters.TROLL.cost), "full recruit refund")
     h.submit({"op":"recruit", "type":"TROLL", "count":1})
     h.check(h.game.view().recruits[0].progress == 0, "no recycled progress")
     h.submit(h.place("RECRUIT", 9, 7))
@@ -150,10 +150,12 @@ func _invasion(h: SessionHarness) -> void:
     h.submit(h.place("RECRUIT", 9, 7))
     for i in 11:
         h.end_month()
+    var before_order := h.game.view()
     h.submit({"op":"recruit", "type":"ORC", "count":1})
     h.end_month()
     var now := h.game.view()
-    h.check(now.year == 1 and now.month == 12 and now.phase == "prepare" and now.gold == 120, "December lock")
+    var expected_gold := int(before_order.gold) + int(before_order.forecast.net) - int(h.rules.monsters.ORC.cost)
+    h.check(now.year == 1 and now.month == 12 and now.phase == "prepare" and now.gold == expected_gold, "December lock")
     h.check(now.population == 6 and now.last.upkeep == 4 and now.units[4].type == "ORC", "December recruit")
     h.submit({"op":"end"}, false)
     h.submit(h.place("DEN", 13, 7), false)

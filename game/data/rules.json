@@ -266,7 +266,7 @@
       "interval_ms": 2000,
       "population": 2,
       "command": 2,
-      "cost": 22,
+      "cost": 26,
       "recruit": 2,
       "labor": 1,
       "maintenance": 2
@@ -279,7 +279,7 @@
       "interval_ms": 3000,
       "population": 4,
       "command": 4,
-      "cost": 44,
+      "cost": 60,
       "recruit": 4,
       "labor": 1,
       "maintenance": 4
@@ -324,7 +324,7 @@
       "effect": 500,
       "population": 3,
       "command": 3,
-      "cost": 36,
+      "cost": 42,
       "recruit": 3,
       "labor": 1,
       "maintenance": 3
@@ -544,5 +544,5 @@
       "command": 18
     }
   },
-  "digest": "90b242d132a16afbaaef361b133a43b7c217b50e9db824d04ccd8c4280c6fb68"
+  "digest": "6d31e72e015cf0797448be901c013f53bc0123b53b4a48c9079a53ddeedcbcce"
 }

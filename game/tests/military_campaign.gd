@@ -55,7 +55,7 @@ func _initialize() -> void:
 		if year < 3:
 			_send({"op": "next_year"})
 		else:
-			_check(after.gold == 59 and after.ending == "victory", "Campaign ending and final balance")
+			_check(after.gold == 31 and after.ending == "victory", "Campaign ending and final balance")
 			_slime_replacement_control(before)
 	var log: Dictionary = game.playtest_log()
 	_check(log.months.size() == 36 and log.defenses.size() == 3, "Full campaign recorded")
@@ -165,7 +165,7 @@ func _matchup_control() -> void:
 			squad.append(available[letter].pop_front())
 			points += int(rules.monsters[types[letter]].command)
 			spent += int(rules.monsters[types[letter]].cost)
-		_check(points == 17 and spent == 202, "Matchup control: unchanged command and cost")
+		_check(points == 17 and spent == 234, "Matchup control: unchanged command and cost across orders")
 		_check(Army.validate_formation([squad], units, rules, 3).is_empty(), "Matchup control: legal single squad")
 		var state := {"year": 3, "units": units, "squads": [squad]}
 		var fixed := Battle.simulate(state, historical)
@@ -343,7 +343,8 @@ func _troll_plan(date: int) -> void:
 		303:
 			_build("DEN_L", 9, 4)
 			_build("RECRUIT", 13, 4)
-		305, 308, 310:
+		# A third Troll was never deployed and no longer fits the October budget.
+		305, 308:
 			_recruit("TROLL")
 
 

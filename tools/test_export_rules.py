@@ -1,4 +1,5 @@
 """Run with python -B tools/test_export_rules.py from the project root."""
+import csv
 import json
 import re
 import subprocess
@@ -49,6 +50,18 @@ class RulesTests(unittest.TestCase):
         self.assertEqual([len(wave) for wave in result["waves"].values()], [4, 8, 12])
         for unit in (*result["monsters"].values(), *result["heroes"].values()):
             self.assertTrue(set(rules.UNIT_FIELDS).isdisjoint(unit))
+
+    def test_recruit_prices_match_csv_and_final_balance(self):
+        monsters = rules.convert(self.tables)["monsters"]
+        expected = {
+            "GOBLIN": 10, "SKELETON": 15, "ORC": 26, "TROLL": 60,
+            "SLIME": 13, "BAT_SWARM": 18, "SKELETON_GIANT": 42,
+        }
+        csv_path = rules.SOURCE.with_suffix("") / "怪物.csv"
+        with csv_path.open(encoding="utf-8-sig", newline="") as stream:
+            csv_prices = {row["单位ID"]: int(row["招募金币"]) for row in csv.DictReader(stream)}
+        self.assertEqual(csv_prices, expected)
+        self.assertEqual({key: unit["cost"] for key, unit in monsters.items()}, expected)
 
     def test_unit_fields_are_optional_and_typed(self):
         result = rules.convert(self.tables)

@@ -100,6 +100,8 @@ func _year3(month: int) -> void:
 
 func _campaign(expand: bool) -> void:
 	game = Session.new(rules, 5)  # Three square options and soft soil north of the core.
+	var troll_cost := int(rules.monsters.TROLL.cost)
+	var goblin_cost := int(rules.monsters.GOBLIN.cost)
 	_check(game.playtest_log().months.is_empty() and game.playtest_log().defenses.is_empty(),
 		"A new campaign cannot include records from a previous campaign")
 	var years := 3 if expand else 2
@@ -119,7 +121,7 @@ func _campaign(expand: bool) -> void:
 			elif year == 2 and month == 1:
 				_send({"op":"cancel", "id":current.orders[0].id})
 				_send({"op":"cancel_recruit", "id":current.recruits[0].id})
-				_check(game.view().gold == current.gold + 28 + 44 and game.view().reserved == 0,
+				_check(game.view().gold == current.gold + 28 + troll_cost and game.view().reserved == 0,
 					"Partial orders must refund their full prepaid costs across years")
 			_send({"op":"end"})
 			_check_month_log(year, month, current.gold)
@@ -153,14 +155,14 @@ func _campaign(expand: bool) -> void:
 		_check(record.year == year and record.won == won and record.gold == ready.gold,
 			"Year summary mismatch")
 		if year == 1:
-			_check(record.totals.build == -158 and record.totals.recruit == -108,
+			_check(record.totals.build == -158 and record.totals.recruit == -(2 * goblin_cost + 2 * troll_cost),
 				"All prepayments belong to year one")
 			_check(record.totals.cancel == 0 and record.totals.cancel_recruit == 0,
 				"Year one cannot include future refunds")
 		elif not expand:
 			_check(record.totals.build == 0 and record.totals.recruit == 0,
 				"Year two double-counted previous purchases")
-			_check(record.totals.cancel == 28 and record.totals.cancel_recruit == 44,
+			_check(record.totals.cancel == 28 and record.totals.cancel_recruit == troll_cost,
 				"Refunds must be booked in year two")
 		previous_history = report.history
 		var balance := int(rules.globals.START_GOLD)
