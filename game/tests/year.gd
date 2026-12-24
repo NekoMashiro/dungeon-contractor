@@ -20,6 +20,7 @@ func check(ok: bool, message: String) -> void:
 
 func _initialize() -> void:
     rules = JSON.parse_string(FileAccess.get_file_as_string("res://data/rules.json"))
+    rules.erase("wave_pools")
     for defend in [false,true]:
         session = Session.new(rules, 5)  # All three four-cell buildings have a square option.
         for month in range(1,13):
@@ -46,6 +47,6 @@ func _initialize() -> void:
         for e in final.ledger:
             balance += e.amount
         check(balance==final.gold,"ledger mismatch")
-        check(balance == (94 if defend else 168), "unexpected year-end gold")
+        check(balance == (62 if defend else 168), "unexpected year-end gold")
         print("defend=",defend," gold=",balance," heroes=",result.remaining," won=",result.won)
     quit(1 if failed else 0)

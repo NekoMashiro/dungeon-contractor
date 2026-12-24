@@ -1,5 +1,5 @@
 {
-  "version": "0.0.1",
+  "version": "0.0.2",
   "globals": {
     "MAP_W": 24,
     "MAP_H": 20,
@@ -16,7 +16,6 @@
     "DIG_GOLD": 0,
     "DIG_WORK": 1,
     "BUILD_WORK": 1,
-    "SQUAD_CAP": 16,
     "REFUND_PCT": 50,
     "ATTACK_MIN": 0,
     "MAINT_RATE": 1,
@@ -249,7 +248,7 @@
     "SKELETON": {
       "name": "骷髅战士",
       "hp": 38,
-      "attack": 6,
+      "attack": 5,
       "armor": 3,
       "interval_ms": 2000,
       "population": 1,
@@ -267,7 +266,7 @@
       "interval_ms": 2000,
       "population": 2,
       "command": 2,
-      "cost": 22,
+      "cost": 26,
       "recruit": 2,
       "labor": 1,
       "maintenance": 2
@@ -280,10 +279,55 @@
       "interval_ms": 3000,
       "population": 4,
       "command": 4,
-      "cost": 44,
+      "cost": 60,
       "recruit": 4,
       "labor": 1,
       "maintenance": 4
+    },
+    "SLIME": {
+      "name": "史莱姆",
+      "hp": 28,
+      "attack": 0,
+      "armor": 0,
+      "interval_ms": 1500,
+      "ability": "corrode",
+      "effect": 1,
+      "population": 1,
+      "command": 1,
+      "cost": 13,
+      "recruit": 1,
+      "labor": 1,
+      "maintenance": 1
+    },
+    "BAT_SWARM": {
+      "name": "蝙蝠群",
+      "hp": 19,
+      "attack": 4,
+      "armor": 0,
+      "interval_ms": 1300,
+      "ability": "lowest_armor",
+      "target_count": 3,
+      "population": 1,
+      "command": 2,
+      "cost": 18,
+      "recruit": 2,
+      "labor": 1,
+      "maintenance": 1
+    },
+    "SKELETON_GIANT": {
+      "name": "骷髅巨人",
+      "hp": 88,
+      "attack": 10,
+      "armor": 5,
+      "interval_ms": 3200,
+      "ability": "stun",
+      "effect": 500,
+      "population": 3,
+      "command": 3,
+      "cost": 42,
+      "recruit": 3,
+      "labor": 1,
+      "maintenance": 3
     }
   },
   "heroes": {
@@ -307,6 +351,30 @@
       "attack": 7,
       "armor": 1,
       "interval_ms": 1000
+    },
+    "ROGUE": {
+      "name": "盗贼",
+      "hp": 33,
+      "attack": 8,
+      "armor": 1,
+      "interval_ms": 1400,
+      "ability": "lowest_hp"
+    },
+    "ARCHER": {
+      "name": "弓箭手",
+      "hp": 28,
+      "attack": 4,
+      "armor": 0,
+      "interval_ms": 1100,
+      "ability": "front",
+      "target_count": 3
+    },
+    "EXECUTIONER": {
+      "name": "处刑人",
+      "hp": 75,
+      "attack": 9999,
+      "armor": 1,
+      "interval_ms": 5500
     }
   },
   "waves": {
@@ -318,26 +386,24 @@
     ],
     "2": [
       "KNIGHT",
-      "KNIGHT",
       "GUARD",
       "GUARD",
       "GUARD",
       "SCOUT",
-      "SCOUT",
+      "ARCHER",
+      "ROGUE",
       "SCOUT"
     ],
     "3": [
       "KNIGHT",
       "KNIGHT",
-      "KNIGHT",
-      "GUARD",
       "GUARD",
       "GUARD",
       "GUARD",
       "SCOUT",
-      "SCOUT",
-      "SCOUT",
-      "SCOUT",
+      "EXECUTIONER",
+      "ARCHER",
+      "ROGUE",
       "SCOUT"
     ]
   },
@@ -345,5 +411,138 @@
     "GOBLIN": 4,
     "CORE": 1
   },
-  "digest": "8e712a98629b5f69df9835f0dd6e726ace8585ebb9202d62df06064b7675daeb"
+  "wave_pools": {
+    "1": [
+      {
+        "id": "Y1",
+        "name": "均衡",
+        "heroes": [
+          "KNIGHT",
+          "GUARD",
+          "GUARD",
+          "SCOUT"
+        ]
+      },
+      {
+        "id": "Y1_RUSH",
+        "name": "快攻",
+        "heroes": [
+          "GUARD",
+          "KNIGHT",
+          "SCOUT",
+          "SCOUT",
+          "SCOUT"
+        ]
+      }
+    ],
+    "2": [
+      {
+        "id": "Y2",
+        "name": "均衡",
+        "heroes": [
+          "KNIGHT",
+          "GUARD",
+          "GUARD",
+          "GUARD",
+          "SCOUT",
+          "ARCHER",
+          "ROGUE",
+          "SCOUT"
+        ]
+      },
+      {
+        "id": "Y2_ARMORED",
+        "name": "重甲",
+        "heroes": [
+          "KNIGHT",
+          "GUARD",
+          "GUARD",
+          "GUARD",
+          "GUARD",
+          "ARCHER",
+          "ROGUE",
+          "SCOUT"
+        ]
+      },
+      {
+        "id": "Y2_ROGUES",
+        "name": "双盗贼",
+        "heroes": [
+          "KNIGHT",
+          "GUARD",
+          "GUARD",
+          "SCOUT",
+          "SCOUT",
+          "ARCHER",
+          "ROGUE",
+          "ROGUE"
+        ]
+      }
+    ],
+    "3": [
+      {
+        "id": "Y3",
+        "name": "均衡",
+        "heroes": [
+          "KNIGHT",
+          "KNIGHT",
+          "GUARD",
+          "GUARD",
+          "GUARD",
+          "SCOUT",
+          "EXECUTIONER",
+          "ARCHER",
+          "ROGUE",
+          "SCOUT"
+        ]
+      },
+      {
+        "id": "Y3_ROGUES",
+        "name": "双盗贼",
+        "heroes": [
+          "KNIGHT",
+          "KNIGHT",
+          "GUARD",
+          "GUARD",
+          "SCOUT",
+          "SCOUT",
+          "ARCHER",
+          "ROGUE",
+          "ROGUE",
+          "SCOUT"
+        ]
+      },
+      {
+        "id": "Y3_VOLLEY",
+        "name": "重甲与齐射",
+        "heroes": [
+          "KNIGHT",
+          "GUARD",
+          "GUARD",
+          "GUARD",
+          "GUARD",
+          "EXECUTIONER",
+          "ARCHER",
+          "ARCHER",
+          "ARCHER",
+          "ARCHER"
+        ]
+      }
+    ]
+  },
+  "deploy": {
+    "1": {
+      "squads": 1,
+      "command": 12
+    },
+    "2": {
+      "squads": 1,
+      "command": 14
+    },
+    "3": {
+      "squads": 1,
+      "command": 18
+    }
+  },
+  "digest": "6d31e72e015cf0797448be901c013f53bc0123b53b4a48c9079a53ddeedcbcce"
 }

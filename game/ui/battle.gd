@@ -3,16 +3,18 @@ extends Control
 signal finished()
 
 const FACE = preload("res://fonts/DungeonSC.ttf")
+const Draw = preload("res://ui/draw.gd")
 const Units = preload("res://ui/units.gd")
 const HoverDetail = preload("res://ui/hover_detail.gd")
-const INK := Color("#10131d")
-const PANEL := Color("#191f2d")
-const EDGE := Color("#354054")
-const PAPER := Color("#f5efdf")
-const SUB := Color("#acbbd0")
-const GOLD := Color("#ffcc70")
-const MINT := Color("#79dfba")
-const RED := Color("#ff9089")
+const INK := Draw.INK
+const PANEL := Draw.PANEL
+const EDGE := Draw.EDGE
+const PAPER := Draw.PAPER
+const SUB := Draw.SUB
+const GOLD := Draw.GOLD
+const MINT := Draw.MINT
+const RED := Draw.RED
+const VIOLET := Draw.VIOLET
 const ROWS := 5
 
 var result: Dictionary
@@ -28,8 +30,12 @@ var ended := false
 var step := 0
 var log_end := 0
 var hp := {}
+var armor := {}
+var armor_after := {}
+var delays := {}
 var hits := {}
 var swings := {}
+var last_targets := {}
 var areas := {}
 var unit_areas := {}
 var hover := ""
@@ -65,10 +71,15 @@ func _start(index: int) -> void:
     paused = false
     hits.clear()
     swings.clear()
+    last_targets.clear()
     hp.clear()
+    armor.clear()
+    armor_after.clear()
+    delays.clear()
     for team in teams:
         for unit in team:
             hp[unit.id] = unit.initial
+            armor[unit.id] = int(unit.get("base_armor", unit.armor))
     queue_redraw()
 
 
@@ -78,14 +89,7 @@ func _process(dt: float) -> void:
         return
     clock += dt * 1000.0 * speed
     while step < encounter.events.size() and encounter.events[step].time <= clock:
-        var e: Dictionary = encounter.events[step]
-        var source: int = teams[e.side][e.actor].id
-        var target: int = teams[1 - e.side][e.target].id
-        swings[source] = e.time
-        hp[target] = e.hp
-        if not hits.has(target) or hits[target].time != e.time:
-            hits[target] = {"time": e.time, "amount": 0}
-        hits[target].amount += e.damage
+        _apply_hit(encounter.events[step])
         step += 1
     log_end = step
     if clock >= encounter.duration + 900:
@@ -94,6 +98,30 @@ func _process(dt: float) -> void:
         else:
             ended = true
     queue_redraw()
+
+
+func _apply_hit(event: Dictionary) -> void:
+    var source: int = teams[event.side][event.actor].id
+    var target: int = teams[1 - event.side][event.target].id
+    if swings.get(source, -1) != event.time:
+        swings[source] = event.time
+        last_targets[source] = PackedStringArray()
+    var targets: PackedStringArray = last_targets[source]
+    targets.append(str(event.target + 1))
+    last_targets[source] = targets
+    hp[target] = event.hp
+    if not hits.has(target) or hits[target].time != event.time:
+        hits[target] = {"time": event.time, "amount": 0, "armor_lost": 0, "delay_ms": 0}
+    var lost := int(event.get("armor_lost", 0))
+    var delay := int(event.get("delay_ms", 0))
+    if lost > 0:
+        armor[target] = maxi(0, armor[target] - lost)
+        armor_after[step] = armor[target]
+    if delay > 0:
+        delays[target] = int(delays.get(target, 0)) + delay
+    hits[target].amount += event.damage
+    hits[target].armor_lost += lost
+    hits[target].delay_ms += delay
 
 
 func _update_detail(dt: float) -> void:
@@ -106,18 +134,21 @@ func _update_detail(dt: float) -> void:
                 var unit: Dictionary = teams[side][index]
                 var current: int = hp[unit.id]
                 var health := "%d / %d" % [current, unit.max_hp]
-                var lines := HoverDetail.combat_stats(health, unit.attack, unit.armor, unit.interval)
+                var lines := HoverDetail.combat_stats(health, unit.attack, armor[unit.id], unit.interval)
+                var definitions: Dictionary = rules.monsters if side == 0 else rules.heroes
+                lines.append_array(HoverDetail.ability_lines(definitions.get(unit.type, unit)))
                 if side == 1 and unit.initial < unit.max_hp:
                     lines.append("本场入场{hp} %d" % unit.initial)
+                var base_armor := int(unit.get("base_armor", unit.armor))
+                if armor[unit.id] < base_armor:
+                    lines.append("本场护甲：%d → %d" % [base_armor, armor[unit.id]])
+                if delays.has(unit.id):
+                    lines.append("本场攻击累计延后 %s 秒" % HoverDetail.seconds_text(delays[unit.id]))
+                if last_targets.has(unit.id):
+                    lines.append("上次命中站位：%s" % "、".join(last_targets[unit.id]))
                 if current == 0:
                     lines.append("已阵亡")
-                elif clock < encounter.duration:
-                    var enemies: Array = teams[1 - side]
-                    for i in enemies.size():
-                        if hp[enemies[i].id] > 0:
-                            lines.append("当前目标：%s（第 %d 位）" % [_name_of(1 - side, i), i + 1])
-                            break
-                else:
+                elif clock >= encounter.duration:
                     lines.append("本场战斗已结束")
                 detail.offer("unit:%d" % unit.id, mouse, "%s · 第 %d 位" % [_name_of(side, index), index + 1], lines, dt)
                 return
@@ -167,12 +198,12 @@ func _act(key: String) -> void:
 
 
 func _box(x: float, y: float, w: float, h: float, tint: Color) -> void:
-    draw_rect(Rect2(x, y, w, h), tint)
+    Draw.box(self, x, y, w, h, tint)
 
 
 func _text(x: float, y: float, msg: String, fs := 18, tint := PAPER, width := -1.0) -> void:
     var align := HORIZONTAL_ALIGNMENT_CENTER if width > 0 else HORIZONTAL_ALIGNMENT_LEFT
-    draw_string(FACE, Vector2(x, y), msg, align, width, fs, tint)
+    Draw.label(self, x, y, msg, fs, tint, width, align)
 
 
 func _button(key: String, x: int, y: int, w: int, msg: String, active := false) -> void:
@@ -196,7 +227,10 @@ func _draw() -> void:
         _text(0, 432, "无可出战小队", 36, RED, 1440)
         _text(0, 480, "未编组的怪物不参与防守。", 20, SUB, 1440)
         return
-    _text(352, 51, "第 %d / %d 场    ·    第 %d 小队" % [round_index + 1, result.encounters.size(), encounter.index + 1], 20)
+    if result.encounters.size() == 1:
+        _text(352, 51, "本场防御", 20)
+    else:
+        _text(352, 51, "第 %d / %d 场    ·    第 %d 小队" % [round_index + 1, result.encounters.size(), encounter.index + 1], 20)
     if not ended:
         _button("pause", 866, 23, 92, "继续" if paused else "暂停")
     for i in 3:
@@ -225,11 +259,11 @@ func _arena() -> void:
     _box(555, 313, 330, 51, INK)
     var status := "暂停" if paused else "交战中"
     if time >= encounter.duration:
-        status = "防守成功" if encounter.won else ("防守失败" if ended else "小队全灭")
+        status = "防守成功" if encounter.won else ("防守失败" if ended or result.encounters.size() == 1 else "小队全灭")
     _text(555, 346, "%s    /    %.2f 秒" % [status, time / 1000.0], 20, GOLD, 330)
     _text(40, 130, "勇者    /    入侵方", 17, RED)
     _text(40, 413, "怪物    /    防守方", 17, MINT)
-    _text(1115, 130, "双方均由左侧存活单位先承伤", 16, SUB)
+    _text(1066, 130, "普通攻击优先打前排，技能可改变目标。", 16, SUB)
     _text(1115, 413, "阵型按小队内站位从左到右排列", 16, SUB)
 
 
@@ -278,17 +312,25 @@ func _team(side: int) -> void:
         if elapsed < 500:
             var offset := elapsed / 50
             var hit_y := 312 - offset if side == 1 else 386 - offset
-            _text(x, hit_y, "-%d" % hit.amount, 21, GOLD, w)
+            if hit.amount > 0 or hit.armor_lost == 0 and hit.delay_ms == 0:
+                _text(x, hit_y, "-%d" % hit.amount, 21, GOLD, w)
+            if hit.armor_lost > 0 and hit.delay_ms > 0:
+                _text(x, hit_y - 19, "腐蚀 / 延后", 14, VIOLET, w)
+            elif hit.armor_lost > 0:
+                _text(x, hit_y - 19, "护甲 -%d" % hit.armor_lost, 14, VIOLET, w)
+            elif hit.delay_ms > 0:
+                _text(x, hit_y - 19, "延后 %s 秒" % HoverDetail.seconds_text(hit.delay_ms), 14, VIOLET, w)
 
 
 func _log() -> void:
     _box(24, 589, 1392, 210, PANEL)
     _text(45, 626, "战斗日志", 20, GOLD)
     _text(180, 625, "行动者", 16, SUB)
-    _text(462, 625, "目标", 16, SUB)
-    _text(765, 625, "有效伤害", 16, SUB)
-    _text(969, 625, "剩余生命", 16, SUB)
-    _text(1150, 625, "%d / %d 条" % [log_end, encounter.events.size()], 16, SUB)
+    _text(388, 625, "目标", 16, SUB)
+    _text(596, 625, "有效伤害", 16, SUB)
+    _text(713, 625, "剩余生命", 16, SUB)
+    _text(830, 625, "效果", 16, SUB)
+    _text(1120, 625, "%d / %d 条" % [log_end, encounter.events.size()], 16, SUB)
     if log_end > ROWS:
         _button("earlier", 1280, 599, 52, "↑")
     if log_end < step:
@@ -300,11 +342,20 @@ func _log() -> void:
         var e: Dictionary = encounter.events[i]
         _text(45, y, "%.2f 秒" % (e.time / 1000.0), 16, SUB)
         _text(180, y, "%d  %s" % [e.actor + 1, _name_of(e.side, e.actor)], 16, RED if e.side else MINT)
-        _text(462, y, "%d  %s" % [e.target + 1, _name_of(1 - e.side, e.target)], 16)
-        _text(765, y, str(e.damage), 16, GOLD)
-        _text(969, y, str(e.hp), 16)
+        _text(388, y, "%d  %s" % [e.target + 1, _name_of(1 - e.side, e.target)], 16)
+        _text(596, y, str(e.damage), 16, GOLD)
+        _text(713, y, str(e.hp), 16)
+        var lost := int(e.get("armor_lost", 0))
+        var delay := int(e.get("delay_ms", 0))
+        var effects := PackedStringArray()
+        if lost > 0:
+            var remaining: int = armor_after[i]
+            effects.append("护甲 -%d（%d → %d）" % [lost, remaining + lost, remaining])
+        if delay > 0:
+            effects.append("下次攻击延后 %s 秒" % HoverDetail.seconds_text(delay))
+        _text(830, y, " · ".join(effects), 16, VIOLET)
         if e.killed:
-            _text(1150, y, "击败", 16, RED)
+            _text(1300, y, "击败", 16, RED)
         y += 29
     if round_index > 0:
         _button("prev", 26, 825, 124, "上一场")

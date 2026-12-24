@@ -1,0 +1,159 @@
+extends SceneTree
+
+const Session = preload("res://app/session.gd")
+const Battle = preload("res://domain/combat/battle.gd")
+const Oracle = preload("res://domain/combat/oracle.gd")
+const SEED := 49
+
+var rules: Dictionary
+var game: Session
+var checks := 0
+var failures := 0
+
+
+func _initialize() -> void:
+	rules = JSON.parse_string(FileAccess.get_file_as_string("res://data/rules.json"))
+	# The scenarios below exercise particular matchups and failure bands.
+	rules.erase("wave_pools")
+	_bands()
+	_session_flow()
+	_third_year_limit()
+	_backup_squad()
+	print("Oracle checks: %d, failures: %d" % [checks, failures])
+	quit(0 if failures == 0 else 1)
+
+
+func _check(ok: bool, label: String) -> void:
+	checks += 1
+	if not ok:
+		failures += 1
+		push_error(label)
+
+
+func _submit(cmd: Dictionary, valid := true) -> Dictionary:
+	cmd.revision = game.view().revision
+	var result := game.dispatch(cmd)
+	_check(result.ok == valid, "%s -> %s" % [cmd.op, result.reason])
+	return result
+
+
+func _prepare_year1() -> void:
+	game = Session.new(rules, SEED)
+	_submit({"op": "build", "type": "MINE", "shape": "SQUARE", "anchor": Vector2i(9, 7), "rotation": 0, "mirror": false})
+	_submit({"op": "build", "type": "RECRUIT", "shape": "SQUARE", "anchor": Vector2i(13, 7), "rotation": 0, "mirror": false})
+	for month in 11:
+		_submit({"op": "end"})
+	_submit({"op": "recruit", "type": "ORC", "count": 1})
+	_submit({"op": "end"})
+	_check(game.view().phase == "prepare" and game.view().units.size() == 5, "December recruit is available")
+
+
+func _bands() -> void:
+	_check(Oracle._win_title(60, 100) == "压倒性胜利", "win band 60%")
+	_check(Oracle._win_title(59, 100) == "取得胜利", "win band mid")
+	_check(Oracle._win_title(25, 100) == "惨烈胜利", "win band 25%")
+	_check(Oracle._win_title(90, 150) == "压倒性胜利", "win band 60% of 150")
+	_check(Oracle._win_title(37, 150) == "惨烈胜利", "win band 25% of 150")
+	_check(Oracle._loss_title(20, 100) == "血战惜败", "loss band 20%")
+	_check(Oracle._loss_title(21, 100) == "防守失败", "loss band mid")
+	_check(Oracle._loss_title(60, 100) == "一败涂地", "loss band 60%")
+	_check(Oracle._loss_title(36, 181) == "血战惜败", "loss band 20% of 181")
+	_check(Oracle._loss_title(109, 181) == "一败涂地", "loss band 60% of 181")
+
+
+func _session_flow() -> void:
+	_prepare_year1()
+	var empty := game.predict()
+	_check(empty.status == "empty" and empty.title == "尚未编组 · 当前无法守住", "empty formation copy")
+	var before := game.view()
+	_check(before.oracle.status == "empty", "prepare view includes the oracle")
+	_submit({"op": "formation", "squads": [[5, 1, 2, 3, 4]]})
+	var ready := game.view()
+	var predicted := game.predict()
+	var fought := Battle.simulate(ready, rules)
+	_check(predicted.status == "ready" and predicted.won == fought.won and predicted.remaining == fought.remaining,
+		"prediction matches official combat")
+	var fought_hp := 0
+	var fought_max := 0
+	for encounter in fought.encounters:
+		for monster in encounter.monsters:
+			fought_hp += int(monster.hp)
+			fought_max += int(monster.initial)
+	_check(predicted.monster_hp == fought_hp and predicted.monster_max == fought_max,
+		"win bands use remaining HP of squads that actually fought")
+	_check(ready.gold == before.gold and ready.squads == [[5, 1, 2, 3, 4]], "prediction does not spend or rewrite")
+	_check(game.playtest_log().defenses.is_empty(), "prediction is not logged as a defense")
+	_submit({"op": "formation", "squads": [[1, 2, 3, 4, 5]]})
+	var swapped := game.predict()
+	_check(swapped.key != predicted.key, "standing order changes the snapshot key")
+	_submit({"op": "formation", "squads": [[5, 1, 2, 3, 4], []]}, true)
+	_submit({"op": "formation", "squads": [[1], [2]]}, false)
+	_check(game.view().squads == [[5, 1, 2, 3, 4], []], "illegal second squad is rejected")
+	_check(game.predict().status == "ready", "illegal candidate does not replace the legal forecast")
+
+	var stalled := rules.duplicate(true)
+	stalled.heroes.KNIGHT.armor = 99
+	stalled.heroes.GUARD.armor = 99
+	stalled.heroes.SCOUT.armor = 99
+	stalled.monsters.GOBLIN.attack = 1
+	stalled.monsters.GOBLIN.armor = 99
+	stalled.heroes.KNIGHT.attack = 1
+	stalled.heroes.GUARD.attack = 1
+	stalled.heroes.SCOUT.attack = 1
+	var broken := Session.new(stalled, SEED)
+	for month in 12:
+		broken.dispatch({"op": "end", "revision": broken.view().revision})
+	broken.dispatch({"op": "formation", "squads": [[1, 2, 3, 4]], "revision": broken.view().revision})
+	var error := broken.predict()
+	_check(error.status == "error" and error.title == "无法预测", "simulation errors stay distinct from defeat")
+
+	_submit({"op": "fight"})
+	_check(game.view().result.won == fought.won and game.view().result.remaining == fought.remaining,
+		"official fight matches the earlier prediction")
+	_check(game.playtest_log().defenses.size() == 1, "only the official fight is logged")
+	_check(not game.view().has("oracle"), "oracle leaves the prepare snapshot after combat")
+
+
+func _third_year_limit() -> void:
+	game = Session.new(rules, SEED)
+	_submit({"op": "debug_date", "year": 3, "month": 12})
+	_submit({"op": "debug_units", "type": "GOBLIN", "count": 15})
+	_submit({"op": "end"})
+	var squad := Array(range(1, 19))
+	_submit({"op": "formation", "squads": [squad]})
+	var predicted := game.predict()
+	_submit({"op": "formation", "squads": [Array(range(1, 20))]}, false)
+	_submit({"op": "formation", "squads": [squad, [19]]}, false)
+	_check(predicted.status == "ready" and game.predict() == predicted,
+		"an over-cap candidate or second squad preserves the 18-point prediction")
+	_submit({"op": "fight"})
+	_check(game.view().result.won == predicted.won and game.view().result.remaining == predicted.remaining,
+		"the year-three single-squad prediction matches the official fight")
+
+
+func _backup_squad() -> void:
+	# Keep coverage for the simulator's multi-squad format using explicit test rules.
+	var multi := rules.duplicate(true)
+	multi.deploy["2"].squads = 2
+	game = Session.new(multi, SEED)
+	_submit({"op": "debug_date", "year": 2, "month": 12})
+	_submit({"op": "debug_units", "type": "TROLL", "count": 2})
+	_submit({"op": "debug_units", "type": "ORC", "count": 2})
+	_submit({"op": "end"})
+	_check(game.view().phase == "prepare" and game.view().year == 2, "year 2 prepare for backup squad")
+	_submit({"op": "formation", "squads": [[5, 6, 7, 8], [1, 2, 3, 4]]})
+	var predicted := game.predict()
+	var fought := Battle.simulate(game.view(), multi)
+	_check(fought.ok and fought.won and fought.encounters.size() == 1,
+		"year 2 first squad can win without the backup")
+	var fought_max := 0
+	for monster in fought.encounters[0].monsters:
+		fought_max += int(monster.initial)
+	var deployed_max := 0
+	for squad in game.view().squads:
+		for id in squad:
+			deployed_max += int(rules.monsters[game.view().units[id - 1].type].hp)
+	_check(predicted.monster_max == fought_max and fought_max < deployed_max,
+		"unused backup squad is excluded from the win-band denominator")
+	_check(predicted.won == fought.won and predicted.remaining == fought.remaining,
+		"backup-squad prediction still matches official combat")

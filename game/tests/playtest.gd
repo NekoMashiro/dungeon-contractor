@@ -9,6 +9,8 @@ var failed := false
 
 func _initialize() -> void:
     rules = JSON.parse_string(FileAccess.get_file_as_string("res://data/rules.json"))
+    # Hold the opposition constant for the historical map comparison.
+    rules.erase("wave_pools")
     _play(5, false)    # Squares, all soft soil along the northern route.
     _play(57, false)   # Two T shapes block the north edge.
     _play(57, true)

@@ -1,3 +1,5 @@
 /game/.godot/
 /build/
 /game/export_credentials.cfg
+*.pem
+/haroldyhli.pem

@@ -7,14 +7,32 @@ var _ledger_offset := 0
 var _opening_gold: int
 
 
-func _init(seed_value: int, rules_version: String, opening_gold: int) -> void:
-	_log = {"seed": seed_value, "rules_version": rules_version, "months": [],
-		"defenses": [], "final": {}, "debug_jumps": []}
+func _init(seed_value: int, rules_version: String, rules_digest: String, opening_gold: int,
+		game_id: String) -> void:
+	_log = {"game_id": game_id, "seed": seed_value, "rules_version": rules_version,
+		"rules_digest": rules_digest, "months": [], "defenses": [], "final": {}, "debug_jumps": []}
 	_opening_gold = opening_gold
 
 
 func snapshot() -> Dictionary:
 	return _log.duplicate(true)
+
+
+func pending_operations() -> Array:
+	return _operations.duplicate(true)
+
+
+func pending_preparation() -> Array:
+	return _preparation.duplicate(true)
+
+
+func pending_ledger(ledger: Array) -> Array:
+	return ledger.slice(_ledger_offset).duplicate(true)
+
+
+func has_records() -> bool:
+	return not (_log.months.is_empty() and _log.defenses.is_empty() and _log.debug_jumps.is_empty()
+		and _operations.is_empty() and _preparation.is_empty())
 
 
 func operation(cmd: Dictionary, phase: String, first_id: int, next_id: int,
@@ -102,11 +120,12 @@ func defend(state: Dictionary, rules: Dictionary, outcome: Dictionary) -> void:
 			monsters.append({"id": unit.id, "type": unit.type, "position": i + 1})
 		squads.append({"index": encounter.index, "monsters": monsters})
 	var heroes := []
-	for type in rules.waves[str(state.year)]:
+	for type in outcome.hero_lineup.heroes:
 		var position := heroes.size() + 1
 		heroes.append({"id": -position, "type": type, "position": position,
 			"hp": int(rules.heroes[type].hp)})
 	_log.defenses.append({"year": state.year, "squads": squads, "heroes": heroes,
+		"lineup_id": outcome.hero_lineup.id, "lineup_name": outcome.hero_lineup.name,
 		"won": outcome.won, "remaining": outcome.remaining,
 		"preparation_operations": _preparation})
 	_preparation = []

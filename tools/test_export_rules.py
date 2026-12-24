@@ -1,11 +1,17 @@
 """Run with python -B tools/test_export_rules.py from the project root."""
+import csv
 import json
+import re
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import export_rules as rules
+
+LEGACY = rules.ROOT / "doc/0.0.1/地下城_Demo_v0.0.1_数值表.xlsx"
 
 
 class RulesTests(unittest.TestCase):
@@ -15,12 +21,166 @@ class RulesTests(unittest.TestCase):
     def test_runtime_file_matches_workbook(self):
         result = rules.convert(self.tables)
         self.assertEqual(json.loads(rules.OUTPUT.read_text("utf-8")), result)
+        self.assertEqual(result["version"], "0.0.2")
+        self.assertNotIn("RULES_VERSION", result["globals"])
         self.assertEqual(result["initial"], {"CORE": 1, "GOBLIN": 4})
         self.assertEqual(result["globals"]["START_GOLD"], 120)
+        self.assertEqual(result["monsters"]["SKELETON"]["attack"], 5)
+        self.assertNotIn("SQUAD_CAP", result["globals"])
+        self.assertEqual(result["deploy"], {
+            "1": {"squads": 1, "command": 12},
+            "2": {"squads": 1, "command": 14},
+            "3": {"squads": 1, "command": 18},
+        })
+
+    def test_explicit_legacy_export_unchanged(self):
+        with TemporaryDirectory() as folder:
+            output = Path(folder) / "legacy.json"
+            subprocess.run(
+                [sys.executable, "-B", str(Path(rules.__file__)), str(LEGACY), "--output", str(output)],
+                check=True, capture_output=True,
+            )
+            result = json.loads(output.read_text("utf-8"))
+        self.assertEqual(result["version"], "0.0.1")
+        self.assertEqual(result["digest"], "8e712a98629b5f69df9835f0dd6e726ace8585ebb9202d62df06064b7675daeb")
+        self.assertEqual(result["globals"]["SQUAD_CAP"], 16)
+        self.assertNotIn("deploy", result)
+        self.assertNotIn("wave_pools", result)
         self.assertEqual(result["waves"]["1"], ["KNIGHT", "GUARD", "GUARD", "SCOUT"])
         self.assertEqual([len(wave) for wave in result["waves"].values()], [4, 8, 12])
+        for unit in (*result["monsters"].values(), *result["heroes"].values()):
+            self.assertTrue(set(rules.UNIT_FIELDS).isdisjoint(unit))
+
+    def test_recruit_prices_match_csv_and_final_balance(self):
+        monsters = rules.convert(self.tables)["monsters"]
+        expected = {
+            "GOBLIN": 10, "SKELETON": 15, "ORC": 26, "TROLL": 60,
+            "SLIME": 13, "BAT_SWARM": 18, "SKELETON_GIANT": 42,
+        }
+        csv_path = rules.SOURCE.with_suffix("") / "怪物.csv"
+        with csv_path.open(encoding="utf-8-sig", newline="") as stream:
+            csv_prices = {row["单位ID"]: int(row["招募金币"]) for row in csv.DictReader(stream)}
+        self.assertEqual(csv_prices, expected)
+        self.assertEqual({key: unit["cost"] for key, unit in monsters.items()}, expected)
+
+    def test_unit_fields_are_optional_and_typed(self):
+        result = rules.convert(self.tables)
+        for group, key, ability, extra in [
+            ("monsters", "SLIME", "corrode", "effect"),
+            ("monsters", "BAT_SWARM", "lowest_armor", "target_count"),
+            ("monsters", "SKELETON_GIANT", "stun", "effect"),
+            ("heroes", "ROGUE", "lowest_hp", None),
+            ("heroes", "ARCHER", "front", "target_count"),
+            ("heroes", "EXECUTIONER", None, None),
+            ("monsters", "GOBLIN", None, None),
+            ("heroes", "KNIGHT", None, None),
+        ]:
+            with self.subTest(key=key):
+                unit = result[group][key]
+                fields = {"ability"} if ability else set()
+                if extra:
+                    fields.add(extra)
+                    self.assertIs(type(unit[extra]), int)
+                    self.assertGreaterEqual(unit[extra], 2 if extra == "target_count" else 1)
+                self.assertEqual(set(unit).intersection(rules.UNIT_FIELDS), fields)
+                self.assertEqual(unit.get("ability"), ability)
+        slime = result["monsters"]["SLIME"]
+        self.assertEqual(slime["attack"], 0)
+        self.assertGreaterEqual(slime["armor"], 0)
+
+    def test_tuning_combat_values_and_wave_units(self):
+        with patch.dict(self.tables["怪物"][10], {"Q": "2"}), \
+             patch.dict(self.tables["怪物"][11], {"P": "4"}), \
+             patch.dict(self.tables["怪物"][12], {"Q": "700"}), \
+             patch.dict(self.tables["勇者"][10], {"J": "5"}):
+            result = rules.convert(self.tables)
+        self.assertEqual(result["monsters"]["SLIME"]["effect"], 2)
+        self.assertEqual(result["monsters"]["BAT_SWARM"]["target_count"], 4)
+        self.assertEqual(result["monsters"]["SKELETON_GIANT"]["effect"], 700)
+        self.assertEqual(result["heroes"]["ARCHER"]["target_count"], 5)
+
+        # Build a small test wave independently of the workbook's tuned formations.
+        self.tables["年度入侵"] = {
+            5: self.tables["年度入侵"][5],
+            **{i + 5: {"B": f"Y{i}", "C": str(i), "D": "1", "E": key, "G": "试排"}
+               for i, key in enumerate(("ROGUE", "ARCHER", "EXECUTIONER"), start=1)},
+        }
+        self.assertEqual(rules.convert(self.tables)["waves"],
+                         {"1": ["ROGUE"], "2": ["ARCHER"], "3": ["EXECUTIONER"]})
+
+    def test_final_wave_pools_and_order(self):
+        result = rules.convert(self.tables)
+        expected = {
+            "Y1": "KNIGHT GUARD GUARD SCOUT",
+            "Y1_RUSH": "GUARD KNIGHT SCOUT SCOUT SCOUT",
+            "Y2": "KNIGHT GUARD GUARD GUARD SCOUT ARCHER ROGUE SCOUT",
+            "Y2_ARMORED": "KNIGHT GUARD GUARD GUARD GUARD ARCHER ROGUE SCOUT",
+            "Y2_ROGUES": "KNIGHT GUARD GUARD SCOUT SCOUT ARCHER ROGUE ROGUE",
+            "Y3": "KNIGHT KNIGHT GUARD GUARD GUARD SCOUT EXECUTIONER ARCHER ROGUE SCOUT",
+            "Y3_ROGUES": "KNIGHT KNIGHT GUARD GUARD SCOUT SCOUT ARCHER ROGUE ROGUE SCOUT",
+            "Y3_VOLLEY": "KNIGHT GUARD GUARD GUARD GUARD EXECUTIONER ARCHER ARCHER ARCHER ARCHER",
+        }
+        pools = result["wave_pools"]
+        self.assertEqual([len(pool) for pool in pools.values()], [2, 3, 3])
+        self.assertEqual({entry["id"]: " ".join(entry["heroes"])
+                          for pool in pools.values() for entry in pool}, expected)
+        for year, pool in pools.items():
+            self.assertEqual(result["waves"][year], pool[0]["heroes"])
+        self.tables["年度入侵"] = dict(reversed(list(self.tables["年度入侵"].items())))
+        self.assertEqual(rules.convert(self.tables), result)
+
+    def test_invalid_wave_pool_reports_exact_address(self):
+        for row, col, value in [
+            (6, "C", "4"), (7, "B", "invalid id"), (7, "D", "1"), (7, "E", "MISSING"),
+            (7, "G", "名称冲突"), (10, "G", ""), (15, "B", "Y1"),
+        ]:
+            with self.subTest(row=row, col=col, value=value):
+                with patch.dict(self.tables["年度入侵"][row], {col: value}):
+                    with self.assertRaisesRegex(ValueError, f"年度入侵!{col}{row} "):
+                        rules.convert(self.tables)
+
+    def test_ability_misconfiguration_reports_exact_address(self):
+        for sheet, column, row, value in [
+            ("全局参数", "D", 26, "99.99.99"),
+            ("怪物", "O", 10, "unknown"), ("怪物", "O", 10, "="),
+            ("怪物", "E", 10, "1"), ("怪物", "P", 10, "3"),
+            ("怪物", "Q", 10, ""), ("怪物", "Q", 10, "0"), ("怪物", "Q", 10, "TRUE"),
+            ("怪物", "P", 11, ""), ("怪物", "P", 11, "0"), ("怪物", "P", 11, "1"),
+            ("怪物", "P", 11, "2.5"), ("怪物", "Q", 11, "1"),
+            ("怪物", "Q", 12, "="), ("怪物", "Q", 12, "-1"), ("怪物", "P", 6, "3"),
+            ("勇者", "J", 9, "2"), ("勇者", "K", 9, "1"), ("勇者", "E", 11, "0"),
+        ]:
+            address = f"{sheet}!{column}{row}"
+            with self.subTest(address=address, value=value):
+                with patch.dict(self.tables[sheet][row], {column: value}):
+                    with self.assertRaisesRegex(ValueError, re.escape(address) + " "):
+                        rules.convert(self.tables)
+
+    def test_optional_header_validation(self):
+        with patch.dict(self.tables["勇者"][5], {"L": "ability"}):
+            with self.assertRaisesRegex(ValueError, "勇者!5 .*ability"):
+                rules.convert(self.tables)
+        with patch.dict(self.tables["勇者"][5], {"J": "unused"}):
+            with self.assertRaisesRegex(ValueError, "勇者!5 .*target_count"):
+                rules.convert(self.tables)
+
+    def test_combat_time_grid(self):
+        for sheet, row, column in [("怪物", 6, "G"), ("勇者", 9, "G"), ("怪物", 12, "Q")]:
+            with self.subTest(sheet=sheet, row=row, column=column):
+                with patch.dict(self.tables[sheet][row], {column: "1150"}):
+                    with self.assertRaisesRegex(ValueError, f"{sheet}!{column}{row} .*100ms"):
+                        rules.convert(self.tables)
+        legacy = rules.read_tables(LEGACY)
+        with patch.dict(legacy["勇者"][6], {"G": "1150"}):
+            self.assertEqual(rules.convert(legacy)["heroes"]["GUARD"]["interval_ms"], 1150)
 
     def test_invalid_cell_reports_exact_address(self):
+        # Use fixed wave coordinates so these assertions survive draft formation changes.
+        self.tables["年度入侵"] = rules.read_tables(LEGACY)["年度入侵"]
+        self.tables["年度入侵"][5]["G"] = "阵容名称"
+        for row, cells in self.tables["年度入侵"].items():
+            if row > 5:
+                cells["G"] = "原阵容"
         for sheet, address, value in [
             ("建筑", "L7", "T / S"), ("全局参数", "D6", "16"), ("全局参数", "D19", "2"),
             ("建筑", "B7", "DIG"), ("建筑", "D8", "7"), ("建筑", "L7", "MISSING"),

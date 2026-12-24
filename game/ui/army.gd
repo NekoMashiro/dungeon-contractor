@@ -1,25 +1,19 @@
 extends Control
+## Army overlay. Coordinates recruit, formation, and year-end preparation screens.
 
 signal command(cmd: Dictionary)
 signal closed()
 signal fight_requested()
 
-const FACE = preload("res://fonts/DungeonSC.ttf")
-const Resources = preload("res://ui/resources.gd")
+const Draw = preload("res://ui/draw.gd")
 const HoverDetail = preload("res://ui/hover_detail.gd")
-const INK := Color("#10131d")
-const PANEL := Color("#191f2d")
-const EDGE := Color("#354054")
-const CARD := Color("#252e40")
-const PAPER := Color("#f5efdf")
-const SUB := Color("#acbbd0")
-const GOLD := Color("#ffcc70")
-const MINT := Color("#79dfba")
-const VIOLET := Color("#ceabff")
-const RED := Color("#ff9089")
+const Recruit = preload("res://ui/army/recruit.gd")
+const Formation = preload("res://ui/army/formation.gd")
+const Prepare = preload("res://ui/army/prepare.gd")
 const SLOTS := 16
 const TEAMS := 3
 const ORDERS := 3
+const RECRUITS_PER_PAGE := 4
 const SLOT_W := 53
 const START_X := 546
 const POOL_Y := 172
@@ -34,10 +28,12 @@ var actors := {}
 var pool := []
 var counts := {}
 var areas := {}
+var detail_areas := {}
 var hint := ""
 var team_page := 0
 var pool_page := 0
 var queue_page := 0
+var recruit_page := 0
 var pointer := Vector2.ZERO
 var picked := -1
 var pressed_id := -1
@@ -48,6 +44,9 @@ var right_targets := {}
 var right_position := Vector2.ZERO
 var right_source_is_pool := false
 var detail := HoverDetail.new()
+var oracle := {}
+var oracle_pending := false
+var oracle_token := 0
 
 
 func setup(snapshot: Dictionary, definitions: Dictionary, art: Dictionary) -> void:
@@ -59,6 +58,7 @@ func setup(snapshot: Dictionary, definitions: Dictionary, art: Dictionary) -> vo
 	team_page = 0
 	pool_page = 0
 	queue_page = 0
+	recruit_page = 0
 	counts.clear()
 	for kind in rules.monsters:
 		counts[kind] = 1
@@ -68,6 +68,7 @@ func setup(snapshot: Dictionary, definitions: Dictionary, art: Dictionary) -> vo
 
 
 func refresh(snapshot: Dictionary, message: String) -> void:
+	var previous_key := str(oracle.get("key", ""))
 	state = snapshot
 	hint = message
 	_clear_pick()
@@ -83,6 +84,26 @@ func refresh(snapshot: Dictionary, message: String) -> void:
 		if not deployed.has(actor.id):
 			pool.append(actor.id)
 	_clamp_pages()
+	if state.phase == "prepare":
+		var next: Dictionary = state.get("oracle", {})
+		if next.is_empty() or str(next.get("key", "")) != previous_key or oracle.is_empty():
+			oracle_pending = true
+			oracle_token += 1
+			_reveal_oracle.call_deferred(oracle_token)
+		else:
+			oracle = next
+			oracle_pending = false
+	else:
+		oracle = {}
+		oracle_pending = false
+	queue_redraw()
+
+
+func _reveal_oracle(token: int) -> void:
+	if token != oracle_token or state.is_empty() or state.phase != "prepare":
+		return
+	oracle = state.get("oracle", {})
+	oracle_pending = false
 	queue_redraw()
 
 
@@ -100,30 +121,28 @@ func _clamp_pages() -> void:
 	team_page = clampi(team_page, 0, _page_count(state.squads.size(), TEAMS) - 1)
 	pool_page = clampi(pool_page, 0, _page_count(pool.size(), SLOTS) - 1)
 	queue_page = clampi(queue_page, 0, _page_count(state.recruits.size(), ORDERS) - 1)
+	recruit_page = clampi(recruit_page, 0, _page_count(rules.monsters.size(), RECRUITS_PER_PAGE) - 1)
 
 
-func _label(x: int, y: int, text: String, fs := 17, tint := PAPER,
+func _label(x: int, y: int, text: String, fs := 17, tint := Draw.PAPER,
 			width := -1, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
-	draw_string(FACE, Vector2(x, y), text, align, width, fs, tint)
+	Draw.label(self, x, y, text, fs, tint, width, align)
 
 
 func _box(x: int, y: int, w: int, h: int, fill: Color, edge := Color.TRANSPARENT) -> void:
-	var rect := Rect2(x, y, w, h)
-	draw_rect(rect, fill)
-	if edge.a:
-		draw_rect(rect, edge, false, 2)
+	Draw.box(self, x, y, w, h, fill, edge)
 
 
 func _button(key: String, x: int, y: int, w: int, h: int, title: String,
 			 primary := false, fs := 16, enabled := true) -> void:
 	var rect := Rect2(x, y, w, h)
 	var hover := enabled and rect.has_point(pointer)
-	var fill := GOLD if primary else CARD
+	var fill := Draw.GOLD if primary else Draw.CARD
 	if enabled:
 		areas[key] = rect
-	_box(x, y, w, h, fill.lightened(0.12) if hover else (fill if enabled else PANEL),
-		GOLD if primary and enabled or hover else EDGE)
-	_label(x, y + (h + fs) / 2 - 2, title, fs, (INK if primary else PAPER) if enabled else SUB,
+	_box(x, y, w, h, fill.lightened(0.12) if hover else (fill if enabled else Draw.PANEL),
+		Draw.GOLD if primary and enabled or hover else Draw.EDGE)
+	_label(x, y + (h + fs) / 2 - 2, title, fs, (Draw.INK if primary else Draw.PAPER) if enabled else Draw.SUB,
 		w, HORIZONTAL_ALIGNMENT_CENTER)
 
 
@@ -131,7 +150,7 @@ func _pager(key: String, x: int, y: int, page: int, total: int) -> void:
 	if total <= 1:
 		return
 	_button(key + ":-1", x, y, 34, 32, "<", false, 17, page > 0)
-	_label(x + 34, y + 21, "%d / %d" % [page + 1, total], 15, SUB, 82, HORIZONTAL_ALIGNMENT_CENTER)
+	_label(x + 34, y + 21, "%d / %d" % [page + 1, total], 15, Draw.SUB, 82, HORIZONTAL_ALIGNMENT_CENTER)
 	_button(key + ":1", x + 116, y, 34, 32, ">", false, 17, page + 1 < total)
 
 
@@ -141,261 +160,83 @@ func _portrait(kind: String, x: int, y: int, side: int) -> void:
 	else:
 		var unit: Dictionary = rules.monsters.get(kind, rules.heroes.get(kind, {}))
 		_label(x, y + side * 3 / 4, str(unit.get("name", "?")).left(1),
-			side / 2, VIOLET, side, HORIZONTAL_ALIGNMENT_CENTER)
+			side / 2, Draw.VIOLET, side, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _draw() -> void:
 	if state.is_empty():
 		return
 	areas.clear()
-	_box(0, 0, 1440, 900, INK)
-	_box(0, 0, 1440, 80, PANEL)
-	_box(0, 78, 1440, 2, EDGE)
+	detail_areas.clear()
+	_box(0, 0, 1440, 900, Draw.INK)
+	_box(0, 0, 1440, 80, Draw.PANEL)
+	_box(0, 78, 1440, 2, Draw.EDGE)
 	if state.phase == "prepare":
-		_label(32, 51, "年末 · 防御准备", 28, GOLD)
-		_label(298, 50, "第 %d 年   /   勇者已抵达地下城" % state.year, 21)
-		_label(1000, 50, "%d 名出战   /   %d 名未编组" % [
-			state.units.size() - pool.size(), pool.size(),
-		], 19, MINT, 392, HORIZONTAL_ALIGNMENT_RIGHT)
-		_invaders()
+		Prepare.header(self)
+		Prepare.invaders(self)
 	else:
-		_management_header()
-		_recruitment()
-		_queue()
-	_formation()
+		Recruit.header(self)
+		Recruit.recruitment(self)
+		Recruit.queue(self)
+	Formation.draw(self)
 	_footer()
 	if dragging and picked != -1:
 		var span := _command_cost(picked)
 		var width := roundi(span * _formation_slot_width()) - 5
 		var x := clampi(roundi(pointer.x - width * 0.5), 0, int(size.x) - width)
-		_unit_card(x, maxi(0, int(pointer.y) - 82), width, picked, span, true, true)
-
-
-func _management_header() -> void:
-	_label(32, 51, "军团管理", 28, GOLD)
-	var summary := [
-		[216, "金币", str(state.gold), GOLD, "gold"],
-		[362, "人口  ·  已用 + 预留 / 上限", "%d + %d / %d" % [state.population, state.reserved, state.capacity], MINT, "population"],
-		[612, "招募速度", "%d 点 / 月" % state.recruit, VIOLET, "recruit"],
-		[806, "编组人数", "%d / %d" % [state.units.size() - pool.size(), state.units.size()], PAPER, ""],
-		[991, "经营日历", "第 %d 年   %02d 月" % [state.year, state.month], PAPER, ""],
-	]
-	for item in summary:
-		_box(item[0] - 18, 18, 1, 44, EDGE)
-		var text_x: int = item[0]
-		if item[4] != "":
-			Resources.draw(self, item[4], text_x, 28)
-			text_x += 32
-		_label(text_x, 29, item[1], 15, SUB)
-		_label(text_x, 60, item[2], 22, item[3])
-	_button("close", 1238, 17, 178, 46, "返回地下城", true, 18)
-
-
-func _invaders() -> void:
-	var wave: Array = rules.waves[str(state.year)]
-	_box(24, 100, 480, 710, PANEL, EDGE)
-	_label(42, 137, "勇者阵容  %d" % wave.size(), 21)
-	_label(191, 136, "按站位先后承伤，跨小队保留生命", 16, SUB)
-	_label(43, 170, "站位", 15, SUB)
-	_label(119, 170, "勇者", 15, SUB)
-	_label(235, 170, "生命", 15, SUB)
-	_label(295, 170, "攻击", 15, SUB)
-	_label(355, 170, "护甲", 15, SUB)
-	_label(414, 170, "攻击间隔", 15, SUB)
-	for i in wave.size():
-		var kind: String = wave[i]
-		var hero: Dictionary = rules.heroes[kind]
-		var y := 180 + i * HERO_ROW_H
-		_box(36, y, 456, HERO_ROW_H - 4, CARD)
-		_label(43, y + 30, "%02d" % (i + 1), 17, GOLD)
-		_portrait(kind, 74, y + 3, 40)
-		_label(119, y + 30, hero.name, 17)
-		_label(235, y + 30, str(int(hero.hp)), 17)
-		_label(295, y + 30, str(int(hero.attack)), 17)
-		_label(355, y + 30, str(int(hero.armor)), 17)
-		_label(414, y + 30, "%s 秒" % str(hero.interval_ms / 1000.0), 17)
-
-
-func _recruitment() -> void:
-	_box(24, 100, 480, 438, PANEL, EDGE)
-	_label(42, 137, "怪物招募", 21)
-	Resources.draw_inline(self, FACE, Vector2(187, 136),
-		"排队时支付{gold}，并预留{population}", 16, SUB)
-	var y := 152
-	for kind in rules.monsters:
-		var m: Dictionary = rules.monsters[kind]
-		var qty: int = counts[kind]
-		_box(36, y, 456, 88, CARD)
-		_portrait(kind, 44, y + 13, 52)
-		_label(104, y + 25, m.name, 18, GOLD)
-		_label(195, y + 25, "人口 %d   指挥 %d" % [m.population, m.command], 15)
-		_label(104, y + 51, "生命 %d   攻击 %d   护甲 %d" % [m.hp, m.attack, m.armor], 15, SUB)
-		_label(46, y + 77, "间隔 %.1f 秒   维护 %d 金   进度要求 %d" % [m.interval_ms / 1000.0, m.maintenance, m.recruit], 15, SUB)
-		_button("less:" + kind, 334, y + 7, 41, 32, "-", false, 20, qty > 1)
-		_label(375, y + 29, str(qty), 17, PAPER, 65, HORIZONTAL_ALIGNMENT_CENTER)
-		_button("more:" + kind, 440, y + 7, 41, 32, "+", false, 20)
-		var price := int(m.cost) * qty
-		var action := "招募"
-		if int(m.population) * qty > state.capacity - state.population - state.reserved:
-			action = "人口不足"
-		elif price > maxi(0, state.gold):
-			action = "金币不足"
-		_button("order:" + kind, 334, y + 45, 147, 36, "%s  %d 金" % [action, price], true, 16, action == "招募")
-		y += 95
-
-
-func _queue() -> void:
-	var orders: Array = state.recruits
-	_box(24, 554, 480, 256, PANEL, EDGE)
-	_label(42, 590, "招募队列   %d" % orders.size(), 20)
-	_pager("queue", 334, 566, queue_page, _page_count(orders.size(), ORDERS))
-	if state.recruit == 0:
-		_label(42, 622, "没有已完工的招募站。可先排队，完工次月开始招募。", 15, GOLD)
-	else:
-		_label(42, 622, "按顺序逐只招募，取消退全款并清空该笔进度。", 15, SUB)
-	if orders.is_empty():
-		_label(24, 722, "暂无招募订单", 18, SUB, 480, HORIZONTAL_ALIGNMENT_CENTER)
-	for row in ORDERS:
-		var i := queue_page * ORDERS + row
-		if i >= orders.size():
-			break
-		var order: Dictionary = orders[i]
-		var y := 634 + row * 56
-		_box(42, y, 442, 1, EDGE)
-		_portrait(order.type, 42, y + 7, 40)
-		_label(92, y + 21, "%d. %s    已付 %d 金" % [i + 1, rules.monsters[order.type].name, order.cost], 16)
-		var detail := "进度 %d/%d   剩 %d" % [order.progress, order.work, order.work - order.progress]
-		var amount: int = state.forecast.assigned.get(order.id, 0)
-		detail += "   本月 +%d" % amount if amount else ("   等待中" if state.recruit else "   等招募站")
-		_label(92, y + 44, detail, 15, MINT)
-		_button("earlier:%d" % i, 332, y + 11, 38, 34, "↑", false, 17, i > 0)
-		_button("later:%d" % i, 378, y + 11, 38, 34, "↓", false, 17, i + 1 < orders.size())
-		_button("cancel:%d" % i, 424, y + 11, 60, 34, "取消")
+		Formation.unit_card(self, x, maxi(0, int(pointer.y) - 82), width, picked, span, true, true)
 
 
 func _command_cost(id: int) -> int:
-	return int(rules.monsters[actors[id]].command)
+	return Formation.command_cost(self, id)
+
+
+func _limits() -> Dictionary:
+	return Formation.limits(self)
+
+
+func _command_cap() -> int:
+	return Formation.command_cap(self)
+
+
+func _squad_cap() -> int:
+	return Formation.squad_cap(self)
+
+
+func _can_create_squad() -> bool:
+	return Formation.can_create_squad(self)
 
 
 func _formation_slot_width() -> float:
-	return float(SLOTS * SLOT_W) / int(rules.globals.SQUAD_CAP)
+	return Formation.slot_width(self)
 
 
 func _points(ids: Array) -> int:
-	var total := 0
-	for id in ids:
-		total += _command_cost(id)
-	return total
-
-
-func _formation() -> void:
-	_box(524, 100, 892, 177, PANEL, EDGE)
-	_label(546, 138, "未编组  %d" % pool.size(), 21, GOLD if pool.size() else PAPER)
-	_label(716, 137, "未编组不会参战", 16, SUB)
-	_button("fill", 909, 113, 146, 36, "自动分配余兵", false, 16, not pool.is_empty())
-	_pager("pool", 1244, 115, pool_page, _page_count(pool.size(), SLOTS))
-	_slots(-1, POOL_Y, pool, pool_page * SLOTS)
-	_box(524, 293, 892, 517, PANEL, EDGE)
-	_label(546, 333, "出战顺序", 21)
-	Resources.draw_inline(self, FACE, Vector2(654, 332),
-		"先上后下、左侧先承伤、空队跳过 · 每格 1 {command}", 15, SUB)
-	_button("new", 1053, 307, 158, 38, "+  新建小队", true, 17)
-	_pager("teams", 1244, 310, team_page, _page_count(state.squads.size(), TEAMS))
-	if state.squads.is_empty():
-		_label(524, 554, "尚未建立小队", 23, PAPER, 892, HORIZONTAL_ALIGNMENT_CENTER)
-		_label(524, 598, "新建小队后，将上方怪物拖入目标站位。", 17, SUB, 892, HORIZONTAL_ALIGNMENT_CENTER)
-		_button("new_center", 875, 630, 190, 48, "+  新建小队", true, 18)
-	for row in TEAMS:
-		var i := team_page * TEAMS + row
-		if i >= state.squads.size():
-			break
-		var y := FIRST_Y + row * ROW_H
-		var members: Array = state.squads[i]
-		_box(544, y - 65, 850, 1, EDGE)
-		_label(546, y - 26, "第 %d 队" % (i + 1), 19, GOLD)
-		var points := _points(members)
-		var capacity := int(rules.globals.SQUAD_CAP)
-		Resources.draw(self, "command", 666, y - 45)
-		_label(696, y - 26, "指挥点  %d / %d" % [points, capacity], 16, MINT)
-		if points == capacity:
-			_label(831, y - 26, "满编", 15, MINT)
-		elif members.is_empty():
-			_label(831, y - 26, "拖到下方空位加入", 15, SUB)
-		_button("rise:%d" % i, 1160, y - 50, 72, 34, "上移", false, 16, i > 0)
-		_button("fall:%d" % i, 1241, y - 50, 72, 34, "下移", false, 16, i + 1 < state.squads.size())
-		_button("disband:%d" % i, 1322, y - 50, 72, 34, "解散")
-		_slots(i, y, members, 0)
-
-
-func _slots(team: int, y: int, ids: Array, offset: int) -> void:
-	var capacity := SLOTS if team < 0 else int(rules.globals.SQUAD_CAP)
-	var pitch := float(SLOT_W) if team < 0 else _formation_slot_width()
-	var cell := 0
-	var idx := offset
-	while cell < capacity:
-		var id: int = ids[idx] if idx < ids.size() else -1
-		var span := _command_cost(id) if team >= 0 and id >= 0 else 1
-		var x := START_X + roundi(cell * pitch)
-		var end_x := START_X + roundi((cell + span) * pitch)
-		var area := Rect2(x, y, end_x - x, 72)
-		areas["slot:%d:%d:%d" % [team, idx, id]] = area
-		var hover := area.has_point(pointer)
-		var width := end_x - x - 5
-		if id < 0:
-			_box(x, y, width, 70, INK, GOLD if hover else EDGE)
-			_label(x, y + 42, "+" if team < 0 else str(cell + 1), 15, SUB, width, HORIZONTAL_ALIGNMENT_CENTER)
-		else:
-			_unit_card(x, y, width, id, span, team >= 0, hover or id == picked or right_targets.has(id))
-		if hover and picked >= 0 and team >= 0 and id != picked:
-			var after := id >= 0 and pointer.x >= area.get_center().x
-			_box(end_x - 4 if after else x - 3, y, 3, 70, MINT)
-		cell += span
-		idx += 1
-
-
-func _unit_card(x: int, y: int, width: int, id: int, span: int, in_formation: bool, active: bool) -> void:
-	var kind: String = actors[id]
-	_box(x, y, width, 70, CARD, GOLD if active else EDGE)
-	if span > 1:
-		_portrait(kind, x + 5, y + 9, 44)
-		_label(x + 50, y + 27, rules.monsters[kind].name, 15)
-		_label(x + 50, y + 48, "#%d" % id, 13, SUB)
-	else:
-		_portrait(kind, x + (width - 44) / 2, y + 1, 44)
-		_label(x, y + 61, "#%d" % id, 14, PAPER, width, HORIZONTAL_ALIGNMENT_CENTER)
-	if in_formation:
-		var segment := float(width) / span
-		for i in span:
-			var start := roundi(i * segment)
-			var end := roundi((i + 1) * segment)
-			_box(x + start + 3, y + 64, end - start - 6, 3, GOLD if active else MINT)
-	elif _command_cost(id) > 1:
-		_box(x + width - 17, y + 3, 14, 18, PANEL)
-		_label(x + width - 17, y + 17, str(_command_cost(id)), 13, GOLD, 14, HORIZONTAL_ALIGNMENT_CENTER)
+	return Formation.points(self, ids)
 
 
 func _footer() -> void:
-	_box(24, 826, 1392, 58, PANEL, EDGE)
+	_box(24, 826, 1392, 58, Draw.PANEL, Draw.EDGE)
 	var message := "左键拖动调整站位。右键点击或划过多个怪物，松开后批量入队或退队。"
-	var tint := SUB
+	var tint := Draw.SUB
 	if state.phase == "prepare" and pool.size() == state.units.size():
 		message = "当前没有怪物出战。可以先把未编组的怪物编入小队。"
-		tint = RED
+		tint = Draw.RED
 	if hint != "":
 		message = hint
-		tint = GOLD
+		tint = Draw.GOLD
 	if not right_targets.is_empty():
 		message = "松开右键，%s %d 名怪物" % ["编入" if right_source_is_pool else "移出", right_targets.size()]
-		tint = MINT
+		tint = Draw.MINT
 	if picked >= 0:
 		message = "已选中 %s #%d    放在怪物左半边插在它之前，右半边插在它之后。右键取消。" % [
 			rules.monsters[actors[picked]].name, picked]
-		tint = MINT
+		tint = Draw.MINT
 	_label(46, 861, message, 17, tint)
 	if state.phase == "prepare":
 		_button("fight", 1142, 835, 252, 40, "开始战斗", true, 20)
 	else:
-		_label(1174, 861, "编组更改即时生效", 16, MINT, 218, HORIZONTAL_ALIGNMENT_RIGHT)
+		_label(1174, 861, "编组更改即时生效", 16, Draw.MINT, 218, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 func _process(dt: float) -> void:
@@ -403,6 +244,18 @@ func _process(dt: float) -> void:
 		detail.clear()
 		return
 	var mouse := get_local_mouse_position()
+	for area_key in detail_areas:
+		if detail_areas[area_key].has_point(mouse):
+			var arg: String = area_key.get_slice(":", 1)
+			var definition: Dictionary
+			if area_key.begins_with("hero:"):
+				var wave: Array = state.hero_lineup.heroes
+				definition = rules.heroes[wave[int(arg)]]
+			else:
+				definition = rules.monsters[arg]
+			var roster_lines := _stats_and_ability(definition)
+			detail.offer(area_key, mouse, definition.name, roster_lines, dt)
+			return
 	var key := _hit(mouse)
 	if not key.begins_with("slot:"):
 		detail.clear()
@@ -413,16 +266,29 @@ func _process(dt: float) -> void:
 		return
 	var unit: Dictionary = rules.monsters[actors[id]]
 	var team := int(key.get_slice(":", 1))
-	var lines := HoverDetail.combat_stats(str(int(unit.hp)), unit.attack, unit.armor, unit.interval_ms)
+	var lines := _stats_and_ability(unit)
 	lines.append("占 %d 点{command} · 提供 %d 点{work}/月" % [unit.command, unit.labor])
 	if team < 0:
 		lines.append("未编组，不会出战。拖入小队或右键加入。")
 	else:
 		var slot := int(key.get_slice(":", 2))
-		lines.append("第 %d 队 · 第 %d 位%s" % [
-			team + 1, slot + 1, " · 优先承受攻击" if slot == 0 else "",
-		])
+		if _squad_cap() == 1:
+			lines.append("第 %d 位" % (slot + 1))
+		else:
+			lines.append("第 %d 队 · 第 %d 位" % [team + 1, slot + 1])
+		if slot == 0:
+			lines.append("多数勇者会先打这里。")
+			lines.append("盗贼会改打生命最低的目标。")
+		else:
+			lines.append("弓箭手可能打到前排多名。")
+			lines.append("盗贼会打生命最低的目标。")
 	detail.offer(key, mouse, "%s #%d" % [unit.name, id], lines, dt)
+
+
+func _stats_and_ability(unit: Dictionary) -> Array:
+	var lines := HoverDetail.combat_stats(str(int(unit.hp)), unit.attack, unit.armor, unit.interval_ms)
+	lines.append_array(HoverDetail.ability_lines(unit))
+	return lines
 
 
 func _hit(pos: Vector2) -> String:
@@ -471,7 +337,10 @@ func _gui_input(event: InputEvent) -> void:
 		var delta := -1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1
 		if pointer.x < 524:
 			if state.phase == "manage":
-				queue_page += delta
+				if pointer.y < 538:
+					recruit_page += delta
+				else:
+					queue_page += delta
 		elif pointer.y < 293:
 			pool_page += delta
 		else:
@@ -533,10 +402,11 @@ func _commit_right_targets() -> void:
 func _quick_add_to(teams: Array, id: int) -> void:
 	var cost := _command_cost(id)
 	var dst := preferred
-	if dst >= teams.size() or _points(teams[dst]) + cost > rules.globals.SQUAD_CAP:
-		dst = 0
-		while dst < teams.size() and _points(teams[dst]) + cost > rules.globals.SQUAD_CAP:
-			dst += 1
+	if dst >= teams.size() or not _can_join(teams, dst, cost):
+		dst = _first_joinable(teams, cost)
+	if dst < 0:
+		hint = "指挥点不足，无法再编入"
+		return
 	if dst == teams.size():
 		teams.append([])
 	teams[dst].append(id)
@@ -581,7 +451,7 @@ func _activate(key: String) -> void:
 	var op := key.get_slice(":", 0)
 	var arg := key.get_slice(":", 1)
 	var i := int(arg)
-	if op not in ["pool", "teams", "queue"]:
+	if op not in ["pool", "teams", "queue", "recruit_page"]:
 		_clear_pick()
 		hint = ""
 	match op:
@@ -590,7 +460,10 @@ func _activate(key: String) -> void:
 		"pool": pool_page += i
 		"teams": team_page += i
 		"queue": queue_page += i
+		"recruit_page": recruit_page += i
 		"new", "new_center":
+			if not _can_create_squad():
+				return
 			var teams: Array = state.squads.duplicate(true)
 			team_page = teams.size() / TEAMS
 			preferred = teams.size()
@@ -624,15 +497,16 @@ func _activate(key: String) -> void:
 
 
 func _assign_pool() -> void:
-	# Keep existing ranks intact and append each available unit to the first team with space.
-	var teams: Array = state.squads.duplicate(true)
-	var cap: int = rules.globals.SQUAD_CAP
-	for id in pool:
-		var cost := _command_cost(id)
-		var dest := 0
-		while dest < teams.size() and _points(teams[dest]) + cost > cap:
-			dest += 1
-		if dest == teams.size():
-			teams.append([])
-		teams[dest].append(id)
-	_commit(teams)
+	Formation.assign_pool(self)
+
+
+func _nonempty(teams: Array) -> int:
+	return Formation.nonempty(teams)
+
+
+func _can_join(teams: Array, dest: int, cost: int) -> bool:
+	return Formation.can_join(self, teams, dest, cost)
+
+
+func _first_joinable(teams: Array, cost: int) -> int:
+	return Formation.first_joinable(self, teams, cost)

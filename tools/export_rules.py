@@ -1,4 +1,5 @@
-"""Build game/data/rules.json from the v0.0.1 workbook (Python 3.11, stdlib)."""
+"""Build game/data/rules.json from the Demo workbook using only the stdlib."""
+import argparse
 import hashlib
 import json
 import posixpath
@@ -11,10 +12,14 @@ from tempfile import NamedTemporaryFile
 from zipfile import BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "doc/地下城_Demo_v0.0.1_数值表.xlsx"
+SOURCE = ROOT / "doc/0.0.2/地下城_Demo_v0.0.2_数值表.xlsx"
 OUTPUT = ROOT / "game/data/rules.json"
 NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 RID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+UNIT_FIELDS = ("ability", "target_count", "effect")
+MULTI_TARGET = {"front", "lowest_armor"}
+EFFECT_ABILITIES = {"corrode", "stun"}
+ABILITIES = MULTI_TARGET | EFFECT_ABILITIES | {"lowest_hp"}
 
 
 @dataclass
@@ -28,8 +33,13 @@ class Row:
         if not condition:
             raise ValueError(f"{self.sheet}!{self.columns[field]}{self.number} {message}")
 
+    def value(self, field):
+        return self.data.get(self.columns.get(field), "")
+
     def text(self, field):
-        value = self.data.get(self.columns[field], "")
+        if field not in self.columns:
+            raise ValueError(f"{self.sheet}!5 缺少字段 {field}")
+        value = self.value(field)
         self.check(field, value, f"{field} 不能为空")
         self.check(field, not value.startswith("="), f"{field} 请填写静态值")
         return value
@@ -56,7 +66,7 @@ def read_tables(source):
             shared = [content(s) for s in ET.fromstring(book.read("xl/sharedStrings.xml"))]
         for sheet in ET.fromstring(book.read("xl/workbook.xml")).iter(NS + "sheet"):
             name = sheet.get("name")
-            if name not in ("全局参数", "建筑", "占地形状", "怪物", "勇者", "年度入侵", "初始阵容"):
+            if name not in ("全局参数", "建筑", "占地形状", "怪物", "勇者", "年度入侵", "年度出战", "初始阵容"):
                 continue
             root = ET.fromstring(book.read(paths[sheet.get(RID)]))
             table = tables[name] = {}
@@ -73,6 +83,8 @@ def read_tables(source):
                         value = shared[int(value)]
                     elif c.get("t") == "inlineStr":
                         value = content(c)
+                    elif c.get("t") == "b":
+                        value = "TRUE" if value == "1" else "FALSE"
                     if value.strip():
                         cells[c.get("r").rstrip("0123456789")] = value.strip()
                 if cells:
@@ -80,7 +92,7 @@ def read_tables(source):
     return tables
 
 
-def rows(tables, name, fields):
+def rows(tables, name, fields, optional=()):
     if name not in tables:
         raise ValueError(f"缺少工作表 {name}")
     cells = tables[name]
@@ -88,15 +100,18 @@ def rows(tables, name, fields):
     for field in fields.split():
         if list(header.values()).count(field) != 1:
             raise ValueError(f"{name}!5 缺少或重复字段 {field}")
+    for field in optional:
+        if list(header.values()).count(field) > 1:
+            raise ValueError(f"{name}!5 重复字段 {field}")
     columns = {label: col for col, label in header.items()}
     for n, data in cells.items():
         if n > 5:
             yield Row(name, n, columns, data)
 
 
-def indexed(tables, name, field, fields, required=()):
+def indexed(tables, name, field, fields, required=(), *, optional=()):
     result = {}
-    for row in rows(tables, name, field + " " + fields):
+    for row in rows(tables, name, field + " " + fields, optional):
         key = row.text(field)
         row.check(field, key not in result, f"重复 ID {key}")
         result[key] = row
@@ -111,6 +126,11 @@ def convert(tables):
                 "START_GOLD MONTHS_YEAR WARNING_MONTH WIN_YEARS DIG_GOLD DIG_WORK BUILD_WORK "
                 "SQUAD_CAP REFUND_PCT ATTACK_MIN MAINT_RATE WORK_PER_MONSTER").split()
     params = indexed(tables, "全局参数", "配置ID", "数值", required)
+    version = "0.0.1"  # The frozen v0.0.1 workbook has no version row.
+    version_row = params.pop("RULES_VERSION", None)
+    if version_row:
+        version = version_row.text("数值")
+        version_row.check("数值", version in {"0.0.1", "0.0.2"}, f"未知规则版本 {version}")
     g = {key: row.num("数值") for key, row in params.items()}
     positive = ("MAP_W MAP_H START_DUG_W START_DUG_H MONTHS_YEAR WARNING_MONTH WIN_YEARS "
                 "DIG_WORK BUILD_WORK SQUAD_CAP WORK_PER_MONSTER")
@@ -124,6 +144,20 @@ def convert(tables):
     params["DIG_GOLD"].check("数值", g["DIG_GOLD"] == 0, "本版仅支持免费挖掘")
     params["WARNING_MONTH"].check("数值", g["WARNING_MONTH"] <= g["MONTHS_YEAR"], "预警月份超出范围")
     params["REFUND_PCT"].check("数值", g["REFUND_PCT"] <= 100, "退款比例不能超过 100%")
+    deploy = {}
+    if version == "0.0.2":
+        g.pop("SQUAD_CAP", None)
+        deploy_rows = {}
+        for r in rows(tables, "年度出战", "年份 最多出战小队 单队指挥上限"):
+            year = r.num("年份", 1)
+            r.check("年份", str(year) not in deploy_rows, f"重复年份 {year}")
+            squads = r.num("最多出战小队", 1)
+            command = r.num("单队指挥上限", 1)
+            deploy_rows[str(year)] = r
+            deploy[str(year)] = {"squads": squads, "command": command}
+        for year in range(1, g["WIN_YEARS"] + 1):
+            if str(year) not in deploy:
+                raise ValueError(f"年度出战!5 缺少第 {year} 年额度")
 
     shapes = {}
     coord = "相对坐标（x,y；零基）"
@@ -184,33 +218,77 @@ def convert(tables):
     combat = "名称 生命HP 攻击 护甲 攻击间隔ms"
 
     def stats(r):
-        return dict(name=r.text("名称"), hp=r.num("生命HP", 1), attack=r.num("攻击"),
-                    armor=r.num("护甲"), interval_ms=r.num("攻击间隔ms", 1))
+        ability = r.value("ability")
+        if ability:
+            ability = r.text("ability")
+            r.check("ability", version != "0.0.1", "v0.0.1 不支持 ability")
+            r.check("ability", ability in ABILITIES, f"未知 ability {ability}")
+        attack = r.num("攻击", 0 if version == "0.0.1" or ability == "corrode" else 1)
+        if ability == "corrode":
+            r.check("攻击", attack == 0, "corrode 只移除护甲，攻击必须为零")
+        values = dict(name=r.text("名称"), hp=r.num("生命HP", 1), attack=attack,
+                      armor=r.num("护甲"), interval_ms=r.num("攻击间隔ms", 1))
+        if version != "0.0.1":
+            r.check("攻击间隔ms", values["interval_ms"] % 100 == 0, "攻击间隔必须是 100ms 的整数倍")
+        if ability:
+            values["ability"] = ability
+        if ability in MULTI_TARGET:
+            values["target_count"] = r.num("target_count", 2)
+        elif r.value("target_count"):
+            r.check("target_count", False, "仅 front 或 lowest_armor 多目标攻击可填写")
+        if ability in EFFECT_ABILITIES:
+            values["effect"] = r.num("effect", 1)
+            if ability == "stun":
+                r.check("effect", values["effect"] % 100 == 0, "眩晕时长必须是 100ms 的整数倍")
+        elif r.value("effect"):
+            r.check("effect", False, "仅 corrode 或 stun 可填写")
+        return values
 
     monsters = {}
-    for key, r in indexed(tables, "怪物", "单位ID", combat + " 人口占用 指挥占用 招募金币 招募进度").items():
+    fields = combat + " 人口占用 指挥占用 招募金币 招募进度"
+    for key, r in indexed(tables, "怪物", "单位ID", fields, optional=UNIT_FIELDS).items():
         r.check("单位ID", key not in buildings, "单位与建筑 ID 冲突")
         pop = r.num("人口占用", 1)
         monsters[key] = dict(**stats(r), population=pop, command=r.num("指挥占用", 1),
                              cost=r.num("招募金币"), recruit=r.num("招募进度", 1),
                              labor=g["WORK_PER_MONSTER"], maintenance=pop * g["MAINT_RATE"])
-    heroes = {k: stats(r) for k, r in indexed(tables, "勇者", "单位ID", combat).items()}
-    waves = {}
+    heroes = {k: stats(r) for k, r in indexed(tables, "勇者", "单位ID", combat, optional=UNIT_FIELDS).items()}
+    wave_pools = {}
+    wave_ids = {}
     wave_rows = {}
-    for r in rows(tables, "年度入侵", "年份 站位 勇者ID"):
+    pooled = version != "0.0.1"
+    fields = "年份 站位 勇者ID"
+    if pooled:
+        fields += " 波次ID 阵容名称"
+    for r in rows(tables, "年度入侵", fields):
         year, pos, hero = r.num("年份", 1), r.num("站位", 1), r.text("勇者ID")
+        r.check("年份", year <= g["WIN_YEARS"], "超过结局年份")
         r.check("勇者ID", hero in heroes, "未知勇者 " + hero)
-        slots = waves.setdefault(str(year), {})
+        key = r.text("波次ID") if pooled else f"Y{year}"
+        name = r.text("阵容名称") if pooled else ""
+        if pooled:
+            r.check("波次ID", re.fullmatch(r"[A-Z][A-Z0-9_]*", key), "阵容 ID 格式无效")
+            r.check("波次ID", wave_ids.setdefault(key, year) == year, "阵容 ID 不可跨年复用")
+        wave = wave_pools.setdefault(str(year), {}).setdefault(key, {"name": name, "slots": {}})
+        if pooled:
+            r.check("阵容名称", wave["name"] == name, "同一阵容 ID 的名称不一致")
+        slots = wave["slots"]
         r.check("站位", pos not in slots, "重复站位")
         slots[pos] = hero
-        wave_rows[str(year), pos] = r
+        wave_rows[key, pos] = r
+    waves = {}
     for year in range(1, g["WIN_YEARS"] + 1):
-        if str(year) not in waves:
+        year_key = str(year)
+        if year_key not in wave_pools:
             raise ValueError(f"年度入侵!5 缺少第 {year} 年阵容")
-    for year, slots in waves.items():
-        for expected, pos in enumerate(sorted(slots), start=1):
-            wave_rows[year, pos].check("站位", expected == pos, f"第 {year} 年缺少站位 {expected}")
-        waves[year] = [slots[i] for i in sorted(slots)]
+        entries = []
+        for key, wave in sorted(wave_pools[year_key].items()):
+            slots = wave["slots"]
+            for expected, pos in enumerate(sorted(slots), start=1):
+                wave_rows[key, pos].check("站位", expected == pos, f"{key} 缺少站位 {expected}")
+            entries.append(dict(id=key, name=wave["name"], heroes=[slots[i] for i in sorted(slots)]))
+        wave_pools[year_key] = entries
+        waves[year_key] = entries[0]["heroes"]
 
     initial = {}
     population = 0
@@ -225,8 +303,12 @@ def convert(tables):
             population += monsters[key]["population"] * qty
             r.check("数量", population <= buildings["CORE"]["capacity"], "初始人口超过核心容量")
         initial[key] = qty
-    config = dict(version="0.0.1", globals=g, buildings=buildings, shapes=shapes,
+    config = dict(version=version, globals=g, buildings=buildings, shapes=shapes,
                   monsters=monsters, heroes=heroes, waves=waves, initial=initial)
+    if pooled:
+        config["wave_pools"] = wave_pools
+    if deploy:
+        config["deploy"] = deploy
     config["digest"] = hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
     return config
 
@@ -247,8 +329,12 @@ def export(source=SOURCE, output=OUTPUT):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path, nargs="?", default=SOURCE, help="source .xlsx workbook")
+    parser.add_argument("--output", type=Path, default=OUTPUT, help="destination .json file")
+    args = parser.parse_args()
     try:
-        export()
+        export(args.source, args.output)
     except (ValueError, OSError, BadZipFile, ET.ParseError, KeyError, IndexError) as error:
         sys.exit(f"配置导出失败：{error}")
-    print(f"OK: {OUTPUT}")
+    print(f"OK: {args.output}")

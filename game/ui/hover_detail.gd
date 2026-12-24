@@ -78,3 +78,68 @@ static func combat_stats(health: String, attack: int, armor: int, interval_ms: i
 		"{hp} %s   {attack_interval} %s 秒" % [health, str(interval_ms / 1000.0)],
 		"{attack} %d   {armor} %d" % [attack, armor],
 	]
+
+
+static func seconds_text(ms: int) -> String:
+	return str(ms / 1000.0)
+
+
+static func is_executioner(unit: Dictionary) -> bool:
+	return int(unit.get("attack", 0)) >= 9999
+
+
+static func ability_target(unit: Dictionary) -> String:
+	var targets := maxi(1, int(unit.get("target_count", 1)))
+	match unit.get("ability", ""):
+		"corrode":
+			return "腐蚀最靠前的有甲敌人"
+		"lowest_armor":
+			return "攻击护甲最低的敌人" if targets == 1 else "最多打 %d 名最低护甲敌人" % targets
+		"lowest_hp":
+			return "攻击剩余生命最低的敌人" if targets == 1 else "攻击剩余生命最低的 %d 名敌人" % targets
+	if targets > 1:
+		return "最多打前排 %d 名敌人" % targets
+	if is_executioner(unit):
+		return "重击最前方的敌人"
+	return "攻击最前方的敌人"
+
+
+static func ability_effect(unit: Dictionary) -> String:
+	var effect := int(unit.get("effect", 0))
+	match unit.get("ability", ""):
+		"corrode":
+			return "每次降低 %d 点护甲，不造成伤害" % effect
+		"stun":
+			return "延后下次攻击 %s 秒" % seconds_text(effect)
+	return ""
+
+
+static func ability_tiebreak(unit: Dictionary) -> String:
+	var targets := maxi(1, int(unit.get("target_count", 1)))
+	match unit.get("ability", ""):
+		"corrode":
+			return "只腐蚀仍有护甲的敌人；都有甲时打最靠前的。"
+		"lowest_armor":
+			if targets > 1:
+				return "护甲相同则打更靠前的。人数不够只打现有目标，不补位。"
+			return "护甲相同则打更靠前的。"
+		"lowest_hp":
+			return "看当前生命值，不看比例。生命值相同则打更靠前的。"
+	if targets > 1:
+		return "人数不够只打现有目标，不补位、不重复命中。"
+	return "只打存活目标。"
+
+
+static func ability_lines(unit: Dictionary) -> Array:
+	var lines := [ability_target(unit) + "。", ability_tiebreak(unit)]
+	var effect := ability_effect(unit)
+	if not effect.is_empty():
+		lines.append("技能：" + effect + "。")
+	match unit.get("ability", ""):
+		"corrode":
+			lines.append("护甲降低只在本场战斗中有效。")
+		"stun":
+			lines.append("只延后仍存活目标的下次攻击，多次命中会叠加。")
+	if is_executioner(unit):
+		lines.append("首击也要等满间隔，伤害仍先扣护甲。")
+	return lines
