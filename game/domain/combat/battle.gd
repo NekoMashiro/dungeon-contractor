@@ -11,7 +11,10 @@ static func simulate(state: Dictionary, rules: Dictionary) -> Dictionary:
 
 
 static func simulate_battle(state: Dictionary, rules: Dictionary, options: Dictionary = {}) -> Dictionary:
-	var setup := resolve_setup(state, rules, options)
+	return simulate_with_setup(state, rules, resolve_setup(state, rules, options))
+
+
+static func simulate_with_setup(state: Dictionary, rules: Dictionary, setup: Dictionary) -> Dictionary:
 	var result := {
 		"ok": true, "reason": "", "won": false, "year": int(state.get("year", 1)),
 		"mode": setup.mode, "camp_id": setup.camp_id,
@@ -48,14 +51,21 @@ static func simulate_battle(state: Dictionary, rules: Dictionary, options: Dicti
 			monsters.append(_fighter(id, type, rules.monsters[type]))
 			available.erase(id)
 		# A new encounter has its own snapshots. Earlier log entries stay immutable.
-		enemies = enemies.duplicate(true)
-		for enemy in enemies:
+		var next_enemies: Array = []
+		for prev_enemy in enemies:
+			if prev_enemy.get("is_mirror", false):
+				continue
+			var enemy: Dictionary = prev_enemy.duplicate(true)
 			enemy.initial = enemy.hp
 			enemy.armor = enemy.base_armor
+			enemy.attack = enemy.base_attack
+			enemy.interval = enemy.base_interval
 			enemy.erase("banished")
 			enemy.erase("banish_until")
+			next_enemies.append(enemy)
+		enemies = next_enemies
 		var encounter := {
-			"index": index, "duration": 0, "damage": 0, "remaining": result.remaining,
+			"index": index, "duration": 0, "damage": 0, "remaining": _living_hp(enemies),
 			"heroes": enemies, "monsters": monsters, "events": [],
 			"opening_events": [], "periodic_events": [], "won": false,
 		}
@@ -63,6 +73,8 @@ static func simulate_battle(state: Dictionary, rules: Dictionary, options: Dicti
 		var error := _fight(encounter, budget, rules, setup.player_relics, setup.enemy_relics)
 		budget -= encounter.events.size() + encounter.periodic_events.size()
 		result.duration += encounter.duration
+		if result.encounters.size() == 1:
+			result.initial = maxi(result.initial, _initial_hp(encounter.heroes))
 		result.remaining = encounter.remaining
 		if not error.is_empty():
 			return _stop(result, error)
@@ -188,11 +200,40 @@ static func _stop(result: Dictionary, reason: String) -> Dictionary:
 static func _fighter(id: int, type: String, stats: Dictionary) -> Dictionary:
 	return {
 		"id": id, "type": type, "hp": int(stats.hp), "initial": int(stats.hp),
-		"max_hp": int(stats.hp), "attack": int(stats.attack),
-		"armor": int(stats.armor), "interval": int(stats.interval_ms),
-		"base_armor": int(stats.armor), "ability": str(stats.get("ability", "front")),
+		"max_hp": int(stats.hp), "attack": int(stats.attack), "base_attack": int(stats.attack),
+		"armor": int(stats.armor), "base_armor": int(stats.armor),
+		"interval": int(stats.interval_ms), "base_interval": int(stats.interval_ms),
+		"ability": str(stats.get("ability", "front")),
 		"target_count": int(stats.get("target_count", 1)), "effect": int(stats.get("effect", 0)),
 	}
+
+
+static func _pct_floor(value: int, pct: int) -> int:
+	if value <= 0 or pct <= 0:
+		return 0
+	return (value * pct) / 100
+
+
+static func _pct_ceil(value: int, pct: int) -> int:
+	if value <= 0 or pct <= 0:
+		return 0
+	return (value * pct + 99) / 100
+
+
+static func _living_hp(team: Array) -> int:
+	var total := 0
+	for unit in team:
+		if unit.hp > 0 and not unit.get("is_mirror", false):
+			total += int(unit.hp)
+	return total
+
+
+static func _initial_hp(team: Array) -> int:
+	var total := 0
+	for unit in team:
+		if not unit.get("is_mirror", false):
+			total += int(unit.initial)
+	return total
 
 
 static func _is_active(unit: Dictionary) -> bool:
@@ -349,7 +390,7 @@ static func _apply_opening_static(teams: Array, ordered_relics: Array, rules: Di
 				if not best_type.is_empty():
 					for i in allies.size():
 						if _is_active(allies[i]) and allies[i].type == best_type:
-							var bonus := int(floor(allies[i].max_hp * pct / 100.0))
+							var bonus := _pct_floor(int(allies[i].max_hp), pct)
 							allies[i].max_hp += bonus
 							allies[i].hp += bonus
 							allies[i].initial += bonus
@@ -445,14 +486,15 @@ static func _apply_opening_special(
 				var orig: Dictionary = allies[first_idx]
 				# Copy post-opening stats INCLUDING War Cry (at t=0), then mark skip_war_cry so it never double-counts.
 				var effective_orig_atk := _effective_attack(orig, side, 0, ctx)
-				var mirror_hp := maxi(1, int(floor(orig.max_hp * pct / 100.0)))
-				var mirror_atk := int(floor(effective_orig_atk * pct / 100.0))
+				var mirror_hp := maxi(1, _pct_floor(int(orig.max_hp), pct))
+				var mirror_atk := _pct_floor(effective_orig_atk, pct)
 				var mirror := {
 					"id": MIRROR_ID_BASE + side, "type": orig.type,
 					"hp": mirror_hp, "initial": mirror_hp, "max_hp": mirror_hp,
-					"attack": mirror_atk, "armor": orig.armor, "base_armor": orig.armor,
-					"interval": orig.interval, "ability": orig.ability,
-					"target_count": orig.target_count, "effect": orig.effect,
+					"attack": mirror_atk, "base_attack": mirror_atk,
+					"armor": orig.armor, "base_armor": orig.armor,
+					"interval": orig.interval, "base_interval": orig.interval,
+					"ability": orig.ability, "target_count": orig.target_count, "effect": orig.effect,
 					"is_mirror": true, "skip_war_cry": true, "expire_at": duration,
 				}
 				allies.insert(0, mirror)
@@ -469,17 +511,24 @@ static func _apply_opening_special(
 				var step := _relic_param(rules, id, 1, 10)
 				var cap := _relic_param(rules, id, 2, 200)
 				var victim: Dictionary = foes[target_idx]
-				var raw := int(floor(victim.hp * pct / 100.0))
+				var raw := _pct_floor(int(victim.hp), pct)
 				var stepped := (raw / step) * step if step > 0 else raw
 				var dmg := mini(victim.hp, mini(cap, stepped))
 				victim.hp -= dmg
 				if side == 0:
 					encounter.damage += dmg
-					encounter.remaining -= dmg
+				encounter.remaining = _living_hp(teams[1])
 				log.append({
 					"relic": id, "side": side, "target": target_idx,
 					"damage": dmg, "hp": victim.hp, "killed": victim.hp == 0,
 				})
+				if victim.hp == 0:
+					var front := [_first_active(teams[0]), _first_active(teams[1])]
+					var drum_err := _trigger_death_drums(
+						0, enemy_side, [target_idx], teams, front, next, ctx, encounter, budget, uses_lowest_hp
+					)
+					if not drum_err.is_empty():
+						return drum_err
 			"RUIN_BANISH_SEAL":
 				var target_idx := _first_active(foes)
 				if target_idx < 0:
@@ -494,6 +543,7 @@ static func _apply_opening_special(
 			"RUIN_ASH_BATTERY":
 				var base_dmg := _relic_param(rules, id, 0, 60)
 				var hits: Array = []
+				var killed_indices: Array[int] = []
 				for i in foes.size():
 					if not _is_active(foes[i]):
 						continue
@@ -502,10 +552,19 @@ static func _apply_opening_special(
 					victim.hp -= dmg
 					if side == 0:
 						encounter.damage += dmg
-						encounter.remaining -= dmg
+					if victim.hp == 0:
+						killed_indices.append(i)
 					hits.append({"target": i, "damage": dmg, "hp": victim.hp, "killed": victim.hp == 0})
+				encounter.remaining = _living_hp(teams[1])
 				if not hits.is_empty():
 					log.append({"relic": id, "side": side, "hits": hits})
+				if not killed_indices.is_empty():
+					var front := [_first_active(teams[0]), _first_active(teams[1])]
+					var drum_err := _trigger_death_drums(
+						0, enemy_side, killed_indices, teams, front, next, ctx, encounter, budget, uses_lowest_hp
+					)
+					if not drum_err.is_empty():
+						return drum_err
 			"SHOP_HASTE_CHARM":
 				var count := _relic_param(rules, id, 0, 2)
 				var actors := _rear_indices(allies, count)
@@ -600,7 +659,7 @@ static func _can_progress(team: Array, side: int, enemies: Array, front: int, ne
 		if not _is_active(unit):
 			continue
 		var atk := _effective_attack(unit, side, int(next[unit.id]), ctx)
-		var eff_atk := int(floor(atk * crit_pct / 100.0)) if (has_crit and unit.ability != "corrode") else atk
+		var eff_atk := _pct_floor(atk, crit_pct) if (has_crit and unit.ability != "corrode") else atk
 		for target in _targets(unit, enemies, front):
 			if unit.ability == "corrode":
 				if unit.effect > 0:
@@ -670,14 +729,14 @@ static func _process_timed_at(time: int, teams: Array, front: Array, encounter: 
 				var missing: int = unit.max_hp - unit.hp
 				if missing <= 0:
 					continue
-				var raw_heal: int = (int(unit.max_hp) * pct + 99) / 100
+				var raw_heal := _pct_ceil(int(unit.max_hp), pct)
 				var actual := mini(missing, raw_heal)
 				if actual > 0:
 					unit.hp += actual
 					total_healed += actual
 					heals.append({"index": i, "amount": actual, "hp": unit.hp})
 			if s == 1 and total_healed > 0:
-				encounter.remaining += total_healed
+				encounter.remaining = _living_hp(teams[1])
 			if encounter.events.size() + encounter.periodic_events.size() >= budget:
 				return {"error": "战斗事件数量异常", "recheck": false}
 			encounter.periodic_events.append({
@@ -691,19 +750,23 @@ static func _process_timed_at(time: int, teams: Array, front: Array, encounter: 
 			var delta: int = int(ctx.miasma_delta[s])
 			var enemy_side := 1 - s
 			var affected: Array = []
+			var any_reduced := false
 			for i in teams[enemy_side].size():
 				var foe: Dictionary = teams[enemy_side][i]
 				if not _is_active(foe):
 					continue
 				var before: int = foe.attack
 				foe.attack = maxi(0, before - delta)
+				if foe.attack < before:
+					any_reduced = true
 				affected.append({"index": i, "attack": foe.attack})
 			if encounter.events.size() + encounter.periodic_events.size() >= budget:
 				return {"error": "战斗事件数量异常", "recheck": false}
 			encounter.periodic_events.append({
 				"time": time, "relic": "CAMP_MIASMA", "side": s, "affected": affected,
 			})
-			recheck = true
+			if any_reduced:
+				recheck = true
 	return {"error": "", "recheck": recheck}
 
 
@@ -756,7 +819,7 @@ static func _resolve_attack(
 
 	var eff_attack := _effective_attack(source, side, time, ctx)
 	if used_crit:
-		eff_attack = int(floor(eff_attack * int(ctx.deep_slash_pct[side]) / 100.0))
+		eff_attack = _pct_floor(eff_attack, int(ctx.deep_slash_pct[side]))
 
 	var killed := false
 	var killed_indices: Array[int] = []
@@ -766,13 +829,13 @@ static func _resolve_attack(
 		if source.ability != "corrode" and not used_ethereal:
 			var raw_dmg := eff_attack if used_ambush else maxi(0, eff_attack - victim.armor)
 			if damage_pct != 100:
-				raw_dmg = int(floor(raw_dmg * damage_pct / 100.0))
+				raw_dmg = _pct_floor(raw_dmg, damage_pct)
 			damage = clampi(raw_dmg, 0, victim.hp)
 		victim.hp -= damage
 		encounter.duration = maxi(encounter.duration, time)
 		if side == 0:
 			encounter.damage += damage
-			encounter.remaining -= damage
+		encounter.remaining = _living_hp(teams[1])
 		var event := {
 			"time": time, "side": side, "actor": actor, "target": target,
 			"damage": damage, "hp": victim.hp, "killed": victim.hp == 0,
@@ -795,8 +858,11 @@ static func _resolve_attack(
 				victim.armor -= break_amt
 				event.armor_lost = break_amt
 		elif source.ability == "stun" and source.effect > 0 and victim.hp > 0:
-			next[victim.id] += source.effect
+			var before_next: int = int(next[victim.id])
+			next[victim.id] = before_next + source.effect
 			event.delay_ms = source.effect
+			if ctx.war_cry_bonus[enemy_side] > 0 and before_next <= ctx.war_cry_until[enemy_side] and int(next[victim.id]) > ctx.war_cry_until[enemy_side]:
+				recheck = true
 		if victim.hp == 0:
 			killed = true
 			killed_indices.append(target)
@@ -870,6 +936,7 @@ static func _fight(encounter: Dictionary, budget: int, rules: Dictionary, player
 	var ctx := _init_ctx()
 	var ordered_relics := _merged_relics(player_relics, enemy_relics, rules)
 	_apply_opening_static(teams, ordered_relics, rules, ctx, encounter.opening_events)
+	encounter.remaining = _living_hp(teams[1])
 	_apply_opening_timing_and_runtime(teams, ordered_relics, rules, next, ctx, encounter.opening_events)
 	var special_err := _apply_opening_special(teams, ordered_relics, rules, next, ctx, encounter, budget, uses_lowest_hp)
 	if not special_err.is_empty():

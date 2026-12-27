@@ -19,6 +19,7 @@ func _initialize() -> void:
 	_test_haste_charm_mirror_boulder_and_shell_chime()
 	_test_death_drum_stunned_multikill_mirror_and_effects()
 	_test_opening_direct_damage_bypasses_ethereal()
+	_test_review_edge_regressions()
 	_test_all_nine_camps_full_relic_oracle_parity()
 	print("Phase 1d special relic & matrix checks: %d, failures: %d" % [checks, failures])
 	quit(0 if failures == 0 else 1)
@@ -283,6 +284,69 @@ func _test_opening_direct_damage_bypasses_ethereal() -> void:
 	# Check exact total blocked attacks == 4 (proving Fireball & Ash Battery spent 0 Ethereal charges!).
 	var blocked: Array = p_hits.filter(func(e): return e.get("ethereal_blocked", false))
 	_check(blocked.size() == 4 or p_hits.size() < 4, "all 4 Ethereal charges remain for real attacks (Fireball/Ash spent 0)")
+
+
+func _test_review_edge_regressions() -> void:
+	# 1. Stun pushing War Cry attacker past 2000ms must trigger immediate stalemate detection,
+	#    NOT spin to EVENT_LIMIT ("战斗事件数量异常")!
+	var custom := rules.duplicate(true)
+	custom.heroes["STUN_WALL"] = {
+		"hp": 500, "attack": 10, "armor": 60, "interval_ms": 500,
+		"ability": "stun", "target_count": 1, "effect": 1500,
+	}
+	# Goblin: 50 atk (+20 War Cry -> 70 > 60 armor at <=2000ms), 1000ms interval.
+	# Give Goblin armor >= 10 via Steel Shield so STUN_WALL deals 0 dmg while pushing Goblin from 1000 -> 2500ms!
+	var stale := Battle.simulate_battle(_state(["GOBLIN"], ["CAMP_WAR_CRY", "SHOP_STEEL_SHIELD"]), custom, {
+		"mode": "invasion", "enemies": ["STUN_WALL"],
+	})
+	_check(not stale.ok and stale.reason == "双方均无法造成伤害或改变护甲",
+		"stun pushing War Cry past 2000ms detects stalemate cleanly (got: %s)" % stale.reason)
+
+	# 2. Symmetric enemy Terracotta & Twin Mirror keep result.remaining exact and non-negative.
+	var sym := Battle.simulate_battle(_state(["TROLL", "TROLL"], []), rules, {
+		"mode": "invasion", "enemies": ["KNIGHT", "KNIGHT"],
+		"enemy_relics": ["RUIN_TERRACOTTA", "RUIN_TWIN_MIRROR"],
+	})
+	var expected_rem := 0
+	for h in sym.encounters[0].heroes:
+		if not h.get("is_mirror", false):
+			expected_rem += int(h.hp)
+	_check(sym.ok and sym.remaining == expected_rem and sym.remaining >= 0 and sym.remaining <= sym.initial,
+		"symmetric enemy Terracotta + Twin Mirror keep remaining exact (%d == %d) and <= initial (%d)" % [sym.remaining, expected_rem, sym.initial])
+
+	# 3. Multi-squad relay resets enemy attack/interval and strips previous encounter mirrors.
+	var relay_rules := rules.duplicate(true)
+	relay_rules.heroes["RELAY_BOSS"] = {"hp": 1000, "attack": 100, "armor": 0, "interval_ms": 1000}
+	var relay_state := {
+		"year": 1,
+		"units": [
+			{"id": 1, "type": "GOBLIN"},
+			{"id": 2, "type": "TROLL"},
+		],
+		"squads": [[1], [2]],
+		"relics": ["SHOP_DULL_CURSE"],
+		"hero_lineup": {"id": "RELAY", "name": "Relay", "heroes": ["RELAY_BOSS"]},
+	}
+	var relay := Battle.simulate_battle(relay_state, relay_rules, {
+		"mode": "invasion", "enemies": ["RELAY_BOSS"],
+		"enemy_relics": ["CAMP_SHELL_CHIME", "RUIN_TWIN_MIRROR"],
+	})
+	_check(relay.ok and relay.encounters.size() == 2, "multi-squad relay runs 2 encounters")
+	# Encounter 2 should have only 1 real enemy + 1 fresh mirror (total 2, not 3!),
+	# and its real boss attack was reset to 100 before Dull Curse (-8 -> 92), NOT double-cursed to 84!
+	var enc2_heroes: Array = relay.encounters[1].heroes
+	var real_bosses: Array = enc2_heroes.filter(func(h): return not h.get("is_mirror", false))
+	_check(enc2_heroes.size() == 2 and real_bosses.size() == 1 and int(real_bosses[0].attack) == 92,
+		"multi-squad relay strips old mirror and resets enemy base attack before encounter 2")
+
+	# 4. Opening direct damage (Ash Battery) killing a unit symmetrically triggers Death Drum.
+	custom.heroes["GLASS"] = {"hp": 50, "attack": 100, "armor": 0, "interval_ms": 2000}
+	var ash_drum := Battle.simulate_battle(_state(["TROLL"], ["RUIN_ASH_BATTERY"]), custom, {
+		"mode": "invasion", "enemies": ["GLASS"], "enemy_relics": ["RUIN_DEATH_DRUM"],
+	})
+	var drum_ev: Array = ash_drum.encounters[0].events.filter(func(e): return e.get("death_drum", false))
+	_check(ash_drum.ok and ash_drum.won and drum_ev.size() == 1 and int(drum_ev[0].damage) == 48,
+		"opening Ash Battery kill triggers enemy Death Drum (floor((100-40)*80%) = 48 dmg)")
 
 
 func _test_all_nine_camps_full_relic_oracle_parity() -> void:

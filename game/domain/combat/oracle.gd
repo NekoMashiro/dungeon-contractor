@@ -14,7 +14,7 @@ static func predict_battle(state: Dictionary, rules: Dictionary, options: Dictio
 	var result := {
 		"status": "ready", "reason": "", "title": "", "summary": "",
 		"won": false, "remaining": 0, "monster_hp": 0, "monster_max": 0,
-		"key": snapshot_key(state, rules, options),
+		"key": _snapshot_key_for(state, rules, setup),
 	}
 	var extra_cap := Army.deploy_cap_bonus(setup.player_relics, rules)
 	var illegal := Army.validate_formation(state.squads, state.units, rules, int(state.get("year", 1)), extra_cap)
@@ -27,7 +27,7 @@ static func predict_battle(state: Dictionary, rules: Dictionary, options: Dictio
 		result.status = "empty"
 		result.title = "尚未编组 · 当前无法守住" if setup.mode == "invasion" else "尚未编组 · 无法出征"
 		return result
-	var outcome := Combat.simulate_battle(state, rules, options)
+	var outcome := Combat.simulate_with_setup(state, rules, setup)
 	if not outcome.ok:
 		result.status = "error"
 		result.reason = outcome.reason
@@ -49,7 +49,10 @@ static func predict_battle(state: Dictionary, rules: Dictionary, options: Dictio
 
 
 static func snapshot_key(state: Dictionary, rules: Dictionary, options: Dictionary = {}) -> String:
-	var setup := Combat.resolve_setup(state, rules, options)
+	return _snapshot_key_for(state, rules, Combat.resolve_setup(state, rules, options))
+
+
+static func _snapshot_key_for(state: Dictionary, rules: Dictionary, setup: Dictionary) -> String:
 	return JSON.stringify({
 		"year": int(state.get("year", 1)),
 		"mode": setup.mode,
