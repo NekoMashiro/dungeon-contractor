@@ -25,7 +25,7 @@ func _draw() -> void:
 	Draw.box(self, 0, 0, 1440, 900, Draw.INK)
 	Draw.label(self, 100, 90, "第 %d 年  /  %02d 月    ·    斥候来报" % [host.state.year, host.state.month], 20, Draw.GOLD)
 	Draw.hud_button(self, host.areas, host.over, "cheats", 1218, 53, 122, 42,
-		"作弊已用  C" if host.state.debug_used else "作弊面板  C", host.state.debug_used, false, 15)
+		"作弊已用" if host.state.debug_used else "作弊面板", host.state.debug_used, false, 15)
 	Draw.label(self, 100, 160, "年末入侵预警 · %s" % host.state.hero_lineup.name, 40)
 	var extra_cap := ArmyRules.deploy_cap_bonus(host.state.get("relics", []), host.rules)
 	var limit: Dictionary = ArmyRules.deploy_limit(host.rules, int(host.state.year), extra_cap)

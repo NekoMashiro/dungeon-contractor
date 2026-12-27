@@ -110,6 +110,7 @@ static func _resolve_v003(state: Dictionary, rules: Dictionary) -> Dictionary:
 	# v0.0.3 removes core fixed income, monster upkeep, and the 1-point lord fallback labor.
 	var available := remaining
 	var completed: Array = []
+	var granted: Array = []
 	var pending: Array = []
 	for order in state.orders:
 		assigned[order.id] = 0
@@ -145,6 +146,11 @@ static func _resolve_v003(state: Dictionary, rules: Dictionary) -> Dictionary:
 			completed.append(order.id)
 			if order.type == "DIG":
 				Layout.expand_roads(order.cells[0], roads, free)
+			elif order.type == "BLUEPRINT":
+				var bp_def: Dictionary = rules.get("blueprints", {}).get(str(order.get("bp_id", "")), {})
+				for g in bp_def.get("grants", []):
+					for _gi in int(g.count):
+						granted.append(str(g.type))
 
 	var waiting: Array = []
 	for order in pending:
@@ -157,7 +163,7 @@ static func _resolve_v003(state: Dictionary, rules: Dictionary) -> Dictionary:
 		"lord": 0, "lord_hint": "", "blocked": waiting.front() if not waiting.is_empty() else -1,
 		"waiting_for_access": waiting,
 		"production": production, "available": available, "spent": available - remaining,
-		"completed": completed, "assigned": assigned, "mine_reports": mine_reports,
+		"completed": completed, "granted": granted, "assigned": assigned, "mine_reports": mine_reports,
 		"population": population, "capacity": 0, "labor": labor,
 		"temp_labor": temp_labor, "pickaxe_bonus": pickaxe_bonus,
 		"recruit": 0, "recruited": [],

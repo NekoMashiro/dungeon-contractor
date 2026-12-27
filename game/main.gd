@@ -46,6 +46,7 @@ var blueprint_picks: Array = []
 var bp_page := 0
 var notice := ""
 var preview_error := ""
+var preview_meta := {}
 var warning := false
 var selected_order := -1
 var rotation_index := 0
@@ -282,7 +283,7 @@ func _building_detail(building: Dictionary) -> Array:
 		var rep: Dictionary = state.forecast.get("mine_reports", {}).get(building.id, {})
 		var target := int(building.get("labor_target", 0))
 		var actual := int(rep.get("actual", 0))
-		var gold := int(rep.get("gold", 0))
+		var gold := int(rep.get("income", 0))
 		return [
 			"压矿剩余 %d 金 · 选中可调整 0~3 点劳力。" % rem,
 			"目标 %d 点{work} · 本月实分 %d 点 · 产 %d {coin}。" % [target, actual, gold],
@@ -797,10 +798,12 @@ func _preview() -> void:
 	if preview_error != "":
 		preview_error = ""
 		_redraw()
+	preview_meta = {}
 	if cursor == INVALID or tool == "select" or state.is_empty():
 		board.set_preview([], true)
 		return
 	var result: Dictionary = session.preview(_cmd())
+	preview_meta = result
 	board.set_preview(result.cells, result.ok, result.get("affected", []))
 	if not result.ok:
 		preview_error = result.reason
@@ -831,7 +834,14 @@ func _press(cell: Vector2i) -> void:
 			else:
 				_notice("核心通路，放置建筑后请保留通路。" if state.roads.has(cell) else "此空地与核心不通。")
 		else:
-			_notice(["黑曜石不可挖掘。","松土需 1 点工作量，按 Q 开始挖掘。","硬岩需 2 点工作量，按 Q 开始挖掘。"][state.terrain[cell]])
+			var hit_site := false
+			for site in state.get("sites", []):
+				if not site.get("resolved", false) and cell in site.get("cells", []):
+					_notice("未知遗迹站点（2×2），挖通边缘接通核心后可探索。")
+					hit_site = true
+					break
+			if not hit_site:
+				_notice(["黑曜石不可挖掘。","松土需 1 点工作量，按 Q 开始挖掘。","硬岩需 2 点工作量，按 Q 开始挖掘。"][state.terrain[cell]])
 	elif _submit(_cmd()):
 		var instant := debug_building
 		_tool("select")

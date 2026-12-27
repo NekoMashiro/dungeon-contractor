@@ -142,12 +142,22 @@ func _completion_times(first: Dictionary) -> Dictionary:
 		sim.deposits = _state.get("deposits", [])
 		sim.sites = _state.get("sites", [])
 		sim.owned_blueprints = _state.get("owned_blueprints", []).duplicate(true)
+		sim.next_unit_id = int(_state.get("next_unit_id", _state.units.size() + 1))
 	var report := first
 	var horizon := mini(3, int(_rules.globals.MONTHS_YEAR) - _state.month + 1)
 	for turns in range(1, horizon + 1):
 		if turns > 1:
 			report = Month.resolve(sim, _rules)
-		if report.spent == 0 and (sim.recruits.is_empty() or report.recruit == 0):
+		var can_change_later := false
+		if _is_v003():
+			if int(report.get("production", 0)) > 0:
+				can_change_later = true
+			else:
+				for u in sim.units:
+					if u.has("recover_until"):
+						can_change_later = true
+						break
+		if report.spent == 0 and (sim.recruits.is_empty() or report.recruit == 0) and not can_change_later:
 			break
 		for id in report.completed:
 			eta[id] = turns
@@ -157,6 +167,7 @@ func _completion_times(first: Dictionary) -> Dictionary:
 			Month.apply_extractions(sim, report)
 		_advance_orders(sim, report, _rules)
 		Army.advance(sim, report, _rules)
+		sim.month += 1
 	return eta
 
 
@@ -444,9 +455,10 @@ func _end_month() -> void:
 	Campaign.after_settlement(_state, _rules)
 
 
-static func _advance_orders(target: Dictionary, report: Dictionary, rules: Dictionary) -> void:
+static func _advance_orders(target: Dictionary, report: Dictionary, rules: Dictionary) -> Array:
 	var pending: Array = []
 	var completed: Array = []
+	var granted: Array = []
 	for order in target.orders:
 		order.progress += report.assigned[order.id]
 		if order.progress < order.work:
@@ -457,7 +469,9 @@ static func _advance_orders(target: Dictionary, report: Dictionary, rules: Dicti
 			if order.type == "BLUEPRINT":
 				Blueprints.set_status(target, int(order.blueprint_uid), "built")
 				order.unit_ids = Blueprints.grant_units(target, rules, str(order.bp_id))
+				granted.append_array(order.unit_ids)
 			completed.append(order)
 	completed.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.id < b.id)
 	target.buildings.append_array(completed)
 	target.orders = pending
+	return granted

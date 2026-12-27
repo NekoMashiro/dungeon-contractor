@@ -239,29 +239,19 @@ static func generate(rules: Dictionary, seed_value: int) -> Dictionary:
 			grid[(ay + 1) * w + ax + 1] = CELL_SITE
 
 		# Unified final verification with all 11 sites acting as non-passable blocks.
-		var digs := _shortest_paths(grid, w, h, start_sources, exits_mask, false, PackedByteArray())
-		var dig_d0 := _min_cells_dist(caves_info[0].cave_cells, digs, w)
-		var dig_d1 := _min_cells_dist(caves_info[1].cave_cells, digs, w)
+		# 1) True opening-map shortest paths (all 8x8 starter edges open) enforce lower bounds & exact 3/4/4 site bands.
+		var open_digs := _shortest_paths(grid, w, h, start_sources, PackedByteArray(), false, PackedByteArray())
+		var dig_d0 := _min_cells_dist(caves_info[0].cave_cells, open_digs, w)
+		var dig_d1 := _min_cells_dist(caves_info[1].cave_cells, open_digs, w)
 		if not (dig_d0 >= 8 and dig_d0 <= 10 and dig_d1 >= 10 and dig_d1 <= 14):
 			continue
 
-		var work := _shortest_paths(grid, w, h, start_sources, exits_mask, true, PackedByteArray())
-		var near_mine_work := _min_cells_dist(caves_info[0].cave_cells, work, w)
-		var gate0: Vector2i = caves_info[0].gate
-		var gate1: Vector2i = caves_info[1].gate
-		if near_mine_work > 12 or work[gate0.y * w + gate0.x] > 12 or work[gate1.y * w + gate1.x] >= INF_DIST:
-			continue
-
-		var branch_work := _shortest_paths(grid, w, h, start_sources, exits_mask, true, all_room_mask)
-		var indep_work := _site_access_cost(near_min.x, near_min.y, branch_work, w, h)
-		if indep_work < 8 or indep_work > 12:
-			continue
-
+		var open_work := _shortest_paths(grid, w, h, start_sources, PackedByteArray(), true, PackedByteArray())
 		var band_counts := [0, 0, 0]
 		var site_costs: Array[int] = []
 		var sites_valid := true
 		for anchor in site_anchors:
-			var c := _site_access_cost(anchor.x, anchor.y, work, w, h)
+			var c := _site_access_cost(anchor.x, anchor.y, open_work, w, h)
 			if c < 8 or c > 34:
 				sites_valid = false
 				break
@@ -270,9 +260,22 @@ static func generate(rules: Dictionary, seed_value: int) -> Dictionary:
 		if not sites_valid or band_counts != SITE_QUOTA:
 			continue
 
+		# 2) Witness-exit shortest paths guarantee upper-bound reachability even after starter mines + barracks occupy the starter room.
+		var witness_work := _shortest_paths(grid, w, h, start_sources, exits_mask, true, PackedByteArray())
+		var near_mine_work := _min_cells_dist(caves_info[0].cave_cells, witness_work, w)
+		var gate0: Vector2i = caves_info[0].gate
+		var gate1: Vector2i = caves_info[1].gate
+		if near_mine_work > 12 or witness_work[gate0.y * w + gate0.x] > 12 or witness_work[gate1.y * w + gate1.x] >= INF_DIST:
+			continue
+
+		var branch_work := _shortest_paths(grid, w, h, start_sources, exits_mask, true, all_room_mask)
+		var indep_work := _site_access_cost(near_min.x, near_min.y, branch_work, w, h)
+		if indep_work < 8 or indep_work > 12:
+			continue
+
 		return _build_output(
 			rules, grid, w, h, opening, caves_info, site_anchors, site_costs,
-			[dig_d0, dig_d1], [near_mine_work, _min_cells_dist(caves_info[1].cave_cells, work, w)],
+			[dig_d0, dig_d1], [near_mine_work, _min_cells_dist(caves_info[1].cave_cells, witness_work, w)],
 			indep_work, band_counts, float(Time.get_ticks_usec() - t0) / 1000.0
 		)
 
@@ -725,6 +728,7 @@ static func _shortest_paths(
 			var cx := idx % w
 			var cy := idx / w
 			var in_start := grid[idx] == CELL_START
+			var filter_exits := not exits_mask.is_empty()
 
 			# Unrolled 4-neighbor expansion (zero Vector2i allocation).
 			if cx + 1 < w:
@@ -732,7 +736,7 @@ static func _shortest_paths(
 				if not (has_block and blocked_mask[nidx] == 1):
 					var kind := grid[nidx]
 					if kind != CELL_OBSIDIAN and kind != CELL_CORE and kind != CELL_SITE:
-						if not (in_start and kind != CELL_START and exits_mask[nidx] == 0):
+						if not (filter_exits and in_start and kind != CELL_START and exits_mask[nidx] == 0):
 							var nd := cur_d + (1 if kind == CELL_SOIL else (rock_step if kind == CELL_ROCK else 0))
 							if nd < dist[nidx]:
 								dist[nidx] = nd
@@ -743,7 +747,7 @@ static func _shortest_paths(
 				if not (has_block and blocked_mask[nidx] == 1):
 					var kind := grid[nidx]
 					if kind != CELL_OBSIDIAN and kind != CELL_CORE and kind != CELL_SITE:
-						if not (in_start and kind != CELL_START and exits_mask[nidx] == 0):
+						if not (filter_exits and in_start and kind != CELL_START and exits_mask[nidx] == 0):
 							var nd := cur_d + (1 if kind == CELL_SOIL else (rock_step if kind == CELL_ROCK else 0))
 							if nd < dist[nidx]:
 								dist[nidx] = nd
@@ -754,7 +758,7 @@ static func _shortest_paths(
 				if not (has_block and blocked_mask[nidx] == 1):
 					var kind := grid[nidx]
 					if kind != CELL_OBSIDIAN and kind != CELL_CORE and kind != CELL_SITE:
-						if not (in_start and kind != CELL_START and exits_mask[nidx] == 0):
+						if not (filter_exits and in_start and kind != CELL_START and exits_mask[nidx] == 0):
 							var nd := cur_d + (1 if kind == CELL_SOIL else (rock_step if kind == CELL_ROCK else 0))
 							if nd < dist[nidx]:
 								dist[nidx] = nd
@@ -765,7 +769,7 @@ static func _shortest_paths(
 				if not (has_block and blocked_mask[nidx] == 1):
 					var kind := grid[nidx]
 					if kind != CELL_OBSIDIAN and kind != CELL_CORE and kind != CELL_SITE:
-						if not (in_start and kind != CELL_START and exits_mask[nidx] == 0):
+						if not (filter_exits and in_start and kind != CELL_START and exits_mask[nidx] == 0):
 							var nd := cur_d + (1 if kind == CELL_SOIL else (rock_step if kind == CELL_ROCK else 0))
 							if nd < dist[nidx]:
 								dist[nidx] = nd
@@ -803,7 +807,7 @@ static func _pick_sites(
 		for rc in route:
 			forbidden[rc.y * w + rc.x] = 1
 
-	var work := _shortest_paths(grid, w, h, start_sources, exits_mask, true, PackedByteArray())
+	var work := _shortest_paths(grid, w, h, start_sources, PackedByteArray(), true, PackedByteArray())
 	var candidates: Array = [[], [], []]
 	for y in range(3, h - 4):
 		var row0 := y * w

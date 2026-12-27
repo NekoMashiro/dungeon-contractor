@@ -8,6 +8,7 @@ signal right_clicked(cell: Vector2i)
 signal right_dragged(cell: Vector2i)
 
 const Art = preload("res://ui/board_art.gd")
+const Mining = preload("res://domain/world/mining.gd")
 const TILE := 32
 const OUT := Vector2i(-1, -1)
 const ACCENT := {
@@ -372,7 +373,7 @@ func _mine_labor_badge(cells: Array, building: Dictionary) -> void:
         if cell.y < corner.y or (cell.y == corner.y and cell.x < corner.x):
             corner = cell
     var rep: Dictionary = _state.get("forecast", {}).get("mine_reports", {}).get(building.id, {})
-    var depleted: bool = rep.get("depleted", false)
+    var depleted: bool = int(rep.get("remaining_before", Mining.covered_remaining(_state.get("ore", {}), cells))) <= 0
     var target := int(building.get("labor_target", 0))
     var actual := int(rep.get("actual", 0))
     var text := "空" if depleted else ("%d" % actual if actual == target else "%d/%d" % [actual, target])

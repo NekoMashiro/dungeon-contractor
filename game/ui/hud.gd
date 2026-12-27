@@ -343,7 +343,7 @@ func _tools() -> void:
             var rep: Dictionary = host.state.forecast.get("mine_reports", {}).get(host.chosen.id, {})
             var target := int(host.chosen.get("labor_target", 0))
             var actual := int(rep.get("actual", 0))
-            var out_gold := int(rep.get("gold", 0))
+            var out_gold := int(rep.get("income", 0))
             _label(bx, by+28, "金矿", 20, GOLD)
             _right(rect.position.x + rect.size.x - 12, by+28, "剩 %d 金" % rem, 16, MINT if rem > 0 else RED)
             _label(bx, by+56, "本月预计产 %d 金（实际 %d/%d 劳力）" % [out_gold, actual, target], 14, SUB)
@@ -443,6 +443,10 @@ func _feedback() -> void:
             if host.tool == "BLUEPRINT":
                 var bp: Dictionary = host.active_blueprint()
                 text = "%s · %d 金" % [str(bp.get("name", "蓝图")), int(bp.get("cost", 0))]
+            elif host.tool == "MINE" and host.preview_meta.get("ok", false):
+                var ore_cells: Array = host.preview_meta.get("ore_cells", [])
+                var extractable := int(host.preview_meta.get("extractable", 0))
+                text = "金矿 · 覆盖 %d 矿格 · 可采 %d 金" % [ore_cells.size(), extractable]
             else:
                 var price: int = host.rules.buildings[host.tool].cost
                 text = title_of(host.tool) + (" · 免费" if host.debug_building else " · %d 金" % price)
@@ -569,7 +573,7 @@ func _income_sources() -> Array:
     var active_mines := 0
     for building in host.state.buildings:
         if building.type == "MINE":
-            var g := int(reports.get(building.id, {}).get("gold", 0))
+            var g := int(reports.get(building.id, {}).get("income", 0))
             if g > 0:
                 mine_total += g
                 active_mines += 1

@@ -80,7 +80,7 @@ func _draw() -> void:
 		notes.victory = "已击退最后一年的勇者。本局使用过作弊面板。"
 	Draw.label(self, 92, 796, notes[host.state.ending], 19, Draw.SUB)
 	Draw.hud_button(self, host.areas, host.over, "cheats", 92, 834, 122, 42,
-		"作弊已用  C" if host.state.debug_used else "作弊面板  C", host.state.debug_used, false, 15)
+		"作弊已用" if host.state.debug_used else "作弊面板", host.state.debug_used, false, 15)
 	Draw.hud_button(self, host.areas, host.over, "export_log", 234, 834, 176, 42, "导出试玩日志")
 	Draw.label(self, 430, 862, host.export_status, 16, Draw.MINT)
 	Draw.hud_button(self, host.areas, host.over, "replay", 786, 754, 250, 70, "回看战斗", true, false, 21)

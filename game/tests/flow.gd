@@ -114,6 +114,10 @@ func run() -> void:
 	ui._action("set_labor:%d:2" % mine_b.id)
 	await process_frame
 	expect(int(ui.chosen.labor_target) == 2, "set_labor updates chosen mine labor_target")
+	var sources: Array = ui.hud._income_sources()
+	expect(not sources.is_empty() and int(sources[0][1]) > 0, "active mine reports non-zero income in gold details")
+	var mine_tip: Array = ui._building_detail(ui.chosen)
+	expect(not ("产 0 {coin}" in str(mine_tip[1])), "active mine hover detail displays real expected gold (>0)")
 
 	# 3. Build an owned blueprint, verify BLUEPRINT icon & queue render without error, then cancel & rebuild
 	var bp_cmd := _find_bp_placement(ui, bp0_uid)

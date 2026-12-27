@@ -170,7 +170,27 @@ func _test_hundred_seeds() -> void:
 					all_ok = false
 					_check(false, "seed %d: sites %s and %s gap < 2" % [seed_val, sa.id, m.sites[j].id])
 
-		# 6. Metrics check: digs [8..10, 10..14], near mine work <= 12, independent site work in [8..12].
+		# 6. Independent opening-map shortest-path verification (all 60 non-core starter cells open).
+		var map_w := int(rules.globals.MAP_W)
+		var map_h := int(rules.globals.MAP_H)
+		var indep_work_dist := _independent_opening_dist(m, map_w, map_h, sx, sy, sw, sh, cx, cy)
+		var indep_bands := [0, 0, 0]
+		for sa in m.sites:
+			var best := 999999
+			for c in sa.cells:
+				for dir: Vector2i in DIRS:
+					var n: Vector2i = c + dir
+					if n.x >= 0 and n.x < map_w and n.y >= 0 and n.y < map_h:
+						best = mini(best, indep_work_dist[n.y * map_w + n.x])
+			if best != int(sa.work_cost) or best < 8 or best > 34:
+				all_ok = false
+				_check(false, "seed %d site %s: independent opening work=%d != reported=%d" % [seed_val, sa.id, best, int(sa.work_cost)])
+			indep_bands[0 if best <= 14 else (1 if best <= 22 else 2)] += 1
+		if indep_bands != [3, 4, 4]:
+			all_ok = false
+			_check(false, "seed %d: independent opening bands=%s != [3,4,4]" % [seed_val, str(indep_bands)])
+
+		# Metrics check: digs [8..10, 10..14], near mine work <= 12, independent site work in [8..12].
 		var met: Dictionary = m.metrics
 		if not (met.near_mine_digs >= 8 and met.near_mine_digs <= 10 and met.far_mine_digs >= 10 and met.far_mine_digs <= 14):
 			all_ok = false
@@ -254,3 +274,62 @@ func _min_chebyshev_gap(a_cells: Array, b_cells: Array) -> int:
 		for b in b_cells:
 			best = mini(best, maxi(absi(a.x - b.x), absi(a.y - b.y)) - 1)
 	return best
+
+
+func _independent_opening_dist(m: Dictionary, w: int, h: int, sx: int, sy: int, sw: int, sh: int, cx: int, cy: int) -> PackedInt32Array:
+	var INF := 999999
+	var dist := PackedInt32Array()
+	dist.resize(w * h)
+	dist.fill(INF)
+	var site_block := {}
+	for sa in m.sites:
+		for c in sa.cells:
+			site_block[c] = true
+	var buckets: Array = [[], [], []]
+	var pending := 0
+	for y in range(sy, sy + sh):
+		for x in range(sx, sx + sw):
+			if x >= cx and x < cx + 2 and y >= cy and y < cy + 2:
+				continue
+			var idx := y * w + x
+			dist[idx] = 0
+			buckets[0].append(idx)
+			pending += 1
+	var cur := 0
+	while pending > 0:
+		var b: Array = buckets[cur % 3]
+		if b.is_empty():
+			cur += 1
+			continue
+		buckets[cur % 3] = []
+		pending -= b.size()
+		for idx_v in b:
+			var idx: int = idx_v
+			if dist[idx] != cur:
+				continue
+			var x := idx % w
+			var y := idx / w
+			for dir: Vector2i in DIRS:
+				var nx: int = x + dir.x
+				var ny: int = y + dir.y
+				if nx < 0 or nx >= w or ny < 0 or ny >= h:
+					continue
+				if nx >= cx and nx < cx + 2 and ny >= cy and ny < cy + 2:
+					continue
+				var ncell := Vector2i(nx, ny)
+				if site_block.has(ncell):
+					continue
+				var step := 0
+				if not m.dug.has(ncell):
+					var mat := int(m.terrain.get(ncell, 0))
+					if mat == 0:
+						continue
+					step = mat
+				var nidx := ny * w + nx
+				var nd := cur + step
+				if nd < dist[nidx]:
+					dist[nidx] = nd
+					buckets[nd % 3].append(nidx)
+					pending += 1
+		cur += 1
+	return dist

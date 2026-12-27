@@ -14,6 +14,8 @@ static func init_decks(state: Dictionary, rules: Dictionary) -> void:
 			y1.append(id)
 		elif pool == "Y2_3":
 			y23.append(id)
+	y1.sort()
+	y23.sort()
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = ("blueprints:%s:%d" % [str(rules.get("version", "")), int(state.get("seed", 0))]).hash()
