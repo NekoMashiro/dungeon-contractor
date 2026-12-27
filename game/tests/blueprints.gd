@@ -45,10 +45,23 @@ func _find_bp_cmd(v: Dictionary, uid: int) -> Dictionary:
 	return {}
 
 
+func _pick_neutral_gift(s: GameSession) -> void:
+	var v := s.view()
+	if v.phase != "pick_gift":
+		return
+	var pick := str(v.gift_offers[0])
+	for g in ["GIFT_SANATORIUM", "GIFT_PICKAXE", "GIFT_COMPASS", "GIFT_TEMP_LABOR"]:
+		if v.gift_offers.has(g):
+			pick = g
+			break
+	s.dispatch({"op": "pick_gift", "id": pick, "revision": v.revision})
+
+
 func _test_y1_offer_and_pick_validation() -> void:
 	var s := GameSession.new(rules, 17)
+	_pick_neutral_gift(s)
 	var v := s.view()
-	_check(v.phase == "pick_blueprints", "new v0.0.3 session starts in pick_blueprints phase")
+	_check(v.phase == "pick_blueprints", "after gift pick enters pick_blueprints phase")
 	_check(v.annual_offers.size() == 4, "Y1 offers exactly 4 blueprints")
 	for expected in ["BP_WORKSHOP", "BP_BONE_PILE", "BP_IRON_POST", "BP_OOZE_BONES"]:
 		_check(v.annual_offers.has(expected), "Y1 fixed pool contains %s" % expected)
@@ -98,6 +111,7 @@ func _test_y2_y3_deck_disjoint_and_deterministic() -> void:
 
 func _test_blueprint_build_cancel_complete_demolish() -> void:
 	var s := GameSession.new(rules, 23)
+	_pick_neutral_gift(s)
 	var v := s.view()
 	_check(s.dispatch({"op": "pick_blueprints", "ids": ["BP_WORKSHOP", "BP_BONE_PILE"], "revision": v.revision}).ok,
 		"pick Workshop (2x3, 40g, 6w -> 4 Goblins) + Bone Pile (2x2, 39g, 4w -> 3 Skeletons)")
@@ -177,6 +191,7 @@ func _test_small_blueprint_multi_copies() -> void:
 
 func _test_december_completion_joins_annual_defense_and_next_year_offer() -> void:
 	var s := GameSession.new(rules, 31)
+	_pick_neutral_gift(s)
 	var v := s.view()
 	_check(s.dispatch({"op": "pick_blueprints", "ids": ["BP_WORKSHOP", "BP_BONE_PILE"], "revision": v.revision}).ok,
 		"pick Y1 blueprints for Dec completion test")

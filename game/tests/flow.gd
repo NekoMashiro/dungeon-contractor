@@ -69,6 +69,13 @@ func _shortest_dig_path(v: Dictionary, target_site: Dictionary) -> Array:
 		if not bool(sa.get("resolved", false)):
 			for c in sa.cells:
 				site_block[c] = true
+	for b in v.get("buildings", []):
+		for c in b.cells:
+			site_block[c] = true
+	for o in v.get("orders", []):
+		if str(o.get("type", "")) != "DIG":
+			for c in o.cells:
+				site_block[c] = true
 	var goals := {}
 	for c in target_site.cells:
 		for d: Vector2i in dirs:
@@ -102,8 +109,9 @@ func _shortest_dig_path(v: Dictionary, target_site: Dictionary) -> Array:
 		return []
 	var path: Array = []
 	var p := found
-	while not v.dug.has(p):
-		path.push_front(p)
+	while not v.roads.has(p):
+		if not v.dug.has(p):
+			path.push_front(p)
 		p = prev[p]
 	return path
 
@@ -112,12 +120,30 @@ func run() -> void:
 	var ui := preload("res://main.tscn").instantiate()
 	root.add_child(ui)
 	ui.size = Vector2(1440, 900)
+	ui._reset(7)
 	await process_frame
 	await process_frame
 
-	# 1. Start in Year 1 pick_blueprints modal
+	# 0. Start in Year 1 pick_gift modal (3-pick-1)
+	expect(ui.state.phase == "pick_gift" and ui.modal == "pick_gift",
+		"Y1 starts in pick_gift modal")
+	var gift_offers: Array = ui.state.gift_offers
+	expect(gift_offers.size() == 3, "3 opening gift offers displayed")
+	var pick_gid := str(gift_offers[0])
+	for g in ["GIFT_PICKAXE", "GIFT_TEMP_LABOR", "GIFT_LOAN", "GIFT_COMPASS", "GIFT_SANATORIUM"]:
+		if gift_offers.has(g):
+			pick_gid = g
+			break
+	expect(ui.areas.has("gift_select:" + pick_gid) and ui.areas.has("gift_confirm"),
+		"gift modal renders card hitboxes and confirm button")
+	ui._action("gift_select:" + pick_gid)
+	expect(ui.gift_pick == pick_gid, "clicking gift card selects it")
+	ui._action("gift_confirm")
+	await process_frame
+
+	# 1. Transition cleanly into Year 1 pick_blueprints modal
 	expect(ui.state.phase == "pick_blueprints" and ui.modal == "pick_blueprints",
-		"Y1 starts in pick_blueprints modal")
+		"after gift confirm transitions to Y1 pick_blueprints modal")
 	var offers: Array = ui.state.annual_offers
 	expect(offers.size() == 4, "4 annual blueprint offers displayed")
 	expect(ui.areas.has("bp_toggle:" + str(offers[0])) and ui.areas.has("bp_confirm"),
@@ -322,20 +348,21 @@ func run() -> void:
 		await process_frame
 		var ruin_ord := preload("res://domain/world/events.gd").find_ruin_order(ui.state, ruin_id)
 		expect(ui.modal == "ruin" and not ruin_ord.is_empty(), "clicking active ruin reopens ruin modal")
-		expect(ui.areas.has("ruin_pause:%d" % ruin_ord.id) and ui.areas.has("ruin_cancel:%d" % ruin_ord.id),
-			"active ruin modal renders pause and cancel buttons")
-		ui._action("ruin_pause:%d" % ruin_ord.id)
-		await process_frame
-		expect(bool(preload("res://domain/world/events.gd").find_ruin_order(ui.state, ruin_id).paused),
-			"ruin_pause toggles ruin order paused state")
-		ui._action("ruin_cancel:%d" % ruin_ord.id)
-		await process_frame
-		expect(ui.state.gold == gold_before_ruin and ui.modal == "ruin",
-			"ruin_cancel refunds 40g and keeps ruin modal open for re-selection")
-		ui._action("ruin_start:dismantle")
-		await process_frame
-		expect(ui.modal == "" and str(preload("res://domain/world/events.gd").find_ruin_order(ui.state, ruin_id).mode) == "dismantle",
-			"can switch directly to dismantle after cancelling explore")
+		if not ruin_ord.is_empty():
+			expect(ui.areas.has("ruin_pause:%d" % ruin_ord.id) and ui.areas.has("ruin_cancel:%d" % ruin_ord.id),
+				"active ruin modal renders pause and cancel buttons")
+			ui._action("ruin_pause:%d" % ruin_ord.id)
+			await process_frame
+			expect(bool(preload("res://domain/world/events.gd").find_ruin_order(ui.state, ruin_id).paused),
+				"ruin_pause toggles ruin order paused state")
+			ui._action("ruin_cancel:%d" % ruin_ord.id)
+			await process_frame
+			expect(ui.state.gold == gold_before_ruin and ui.modal == "ruin",
+				"ruin_cancel refunds 40g and keeps ruin modal open for re-selection")
+			ui._action("ruin_start:dismantle")
+			await process_frame
+			expect(ui.modal == "" and str(preload("res://domain/world/events.gd").find_ruin_order(ui.state, ruin_id).mode) == "dismantle",
+				"can switch directly to dismantle after cancelling explore")
 
 	# 6d. Dig to a near CAMP (ensure month <= 10), click on board -> Camp Expedition screen -> fight -> replay -> recovering units!
 	var near_camp := {}

@@ -1,0 +1,177 @@
+extends RefCounted
+## v0.0.3 Demon Lord opening gifts (7-draw-3-pick-1) and lifecycle helpers (§0.2).
+
+const Blueprints = preload("res://domain/world/blueprints.gd")
+const Events = preload("res://domain/world/events.gd")
+
+
+static func _relic_param(rules: Dictionary, id: String, index: int, fallback: int) -> int:
+	var params: Array = rules.get("relics", {}).get(id, {}).get("params", [])
+	return int(params[index]) if index < params.size() else fallback
+
+
+static func all_gift_ids(rules: Dictionary) -> Array:
+	var ids: Array = []
+	var defs: Dictionary = rules.get("relics", {})
+	for rid in defs:
+		if str(defs[rid].get("pool", "")) == "GIFT":
+			ids.append(str(rid))
+	ids.sort_custom(func(a: String, b: String) -> bool:
+		var oa := int(defs.get(a, {}).get("order", 999))
+		var ob := int(defs.get(b, {}).get("order", 999))
+		return oa < ob if oa != ob else a < b
+	)
+	return ids
+
+
+static func init_offers(state: Dictionary, rules: Dictionary) -> void:
+	var pool := all_gift_ids(rules)
+	if pool.is_empty():
+		state.gift_offers = []
+		state.gift_picked = ""
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = ("gifts:%s:%d" % [str(rules.get("version", "")), int(state.get("seed", 0))]).hash()
+	for i in range(pool.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp = pool[i]
+		pool[i] = pool[j]
+		pool[j] = tmp
+	var offer_count := mini(3, pool.size())
+	state.gift_offers = pool.slice(0, offer_count)
+	state.gift_picked = ""
+	state.phase = "pick_gift"
+
+
+static func validate_pick(state: Dictionary, rules: Dictionary, gift_id: Variant) -> String:
+	if str(state.get("phase", "")) != "pick_gift":
+		return "当前不在开局赠礼选择阶段"
+	if not gift_id is String or str(gift_id).is_empty():
+		return "请选择 1 件魔王开局赠礼"
+	var id := str(gift_id)
+	var offers: Array = state.get("gift_offers", [])
+	if not offers.has(id) or not rules.get("relics", {}).has(id):
+		return "所选赠礼不在本局候选中"
+	return ""
+
+
+static func apply_immediate_effect(state: Dictionary, rules: Dictionary, gift_id: String) -> Dictionary:
+	var out := {"gold_delta": 0, "extra_bp": {}, "scouted_sites": []}
+	if not state.has("relic_flags"):
+		state.relic_flags = {}
+	match gift_id:
+		"GIFT_LOAN":
+			out.gold_delta = _relic_param(rules, "GIFT_LOAN", 0, 100)
+		"GIFT_EXTRA_BP":
+			var small_ids := Blueprints.small_pool_ids(rules)
+			small_ids.sort()
+			if not small_ids.is_empty():
+				var rng := RandomNumberGenerator.new()
+				rng.seed = ("gift_extra_bp:%s:%d" % [str(rules.get("version", "")), int(state.get("seed", 0))]).hash()
+				var bp_id := str(small_ids[rng.randi_range(0, small_ids.size() - 1)])
+				var granted := Blueprints.grant_blueprint(state, rules, bp_id)
+				state.relic_flags.extra_bp_id = bp_id
+				out.extra_bp = granted
+		"GIFT_COMPASS":
+			var count := _relic_param(rules, "GIFT_COMPASS", 0, 3)
+			var candidates: Array = []
+			for site in state.get("sites", []):
+				if not bool(site.get("resolved", false)):
+					candidates.append(site)
+			candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				var wa := int(a.get("work_cost", 9999))
+				var wb := int(b.get("work_cost", 9999))
+				return wa < wb if wa != wb else str(a.get("id", "")) < str(b.get("id", ""))
+			)
+			var scouted_ids: Array = []
+			for i in mini(count, candidates.size()):
+				var site: Dictionary = candidates[i]
+				site.scouted = true
+				scouted_ids.append(str(site.get("id", "")))
+			state.relic_flags.compass_sites = scouted_ids
+			out.scouted_sites = scouted_ids
+	return out
+
+
+static func commit_pick(state: Dictionary, rules: Dictionary, gift_id: String) -> Dictionary:
+	Events.grant_relic(state, rules, gift_id)
+	state.gift_picked = gift_id
+	state.gift_offers = []
+	var effect := apply_immediate_effect(state, rules, gift_id)
+	if rules.has("blueprints"):
+		Blueprints.open_year_offer(state, rules)
+	else:
+		state.phase = "manage"
+	return effect
+
+
+static func apply_loan_repayment(state: Dictionary, rules: Dictionary) -> int:
+	state.last_loan_repaid = 0
+	var relics: Array = state.get("relics", [])
+	if not relics.has("GIFT_LOAN"):
+		return 0
+	var repay := _relic_param(rules, "GIFT_LOAN", 1, 50)
+	var installments := _relic_param(rules, "GIFT_LOAN", 2, 2)
+	var year := int(state.get("year", 1))
+	if repay <= 0 or year < 2 or year > 1 + installments:
+		return 0
+	state.gold = int(state.get("gold", 0)) - repay
+	if not state.has("ledger"):
+		state.ledger = []
+	state.ledger.append({
+		"year": year,
+		"month": int(state.get("month", 1)),
+		"kind": "loan_repay",
+		"amount": -repay,
+		"balance": int(state.gold),
+		"id": 0,
+	})
+	state.last_loan_repaid = repay
+	return repay
+
+
+static func can_use_voucher(state: Dictionary, rules: Dictionary, bp_item: Dictionary) -> bool:
+	var relics: Array = state.get("relics", [])
+	if not relics.has("GIFT_VOUCHER"):
+		return false
+	if bool(state.get("relic_flags", {}).get("voucher_used", false)):
+		return false
+	var max_year := _relic_param(rules, "GIFT_VOUCHER", 1, 1)
+	if int(state.get("year", 1)) > max_year:
+		return false
+	var pool := str(bp_item.get("pool", ""))
+	return pool == "Y1" or pool == "Y2_3"
+
+
+static func relic_status_text(state: Dictionary, rules: Dictionary, relic_id: String) -> String:
+	var year := int(state.get("year", 1))
+	var flags: Dictionary = state.get("relic_flags", {})
+	match relic_id:
+		"GIFT_LOAN":
+			var installments := _relic_param(rules, "GIFT_LOAN", 2, 2)
+			if year == 1:
+				return "已领 +100金 · 第2/3年初各扣50金"
+			if year <= installments:
+				return "第2年初已扣 · 第3年初还将扣50金"
+			return "贷款已全部结清"
+		"GIFT_TEMP_LABOR":
+			var max_year := _relic_param(rules, "GIFT_TEMP_LABOR", 1, 1)
+			return "第1年生效中（每月 +2 劳力）" if year <= max_year else "第2年起已过期"
+		"GIFT_EXTRA_BP":
+			var bp_id := str(flags.get("extra_bp_id", ""))
+			var bname := str(rules.get("blueprints", {}).get(bp_id, {}).get("name", ""))
+			return ("已发放小型蓝图【%s】" % bname) if not bname.is_empty() else "已生效"
+		"GIFT_COMPASS":
+			var n: int = flags.get("compass_sites", []).size()
+			return "已侦察最近 %d 处问号（仅情报）" % n if n > 0 else "已生效"
+		"GIFT_PICKAXE":
+			var max_year := _relic_param(rules, "GIFT_PICKAXE", 1, 1)
+			return "第1年生效中（采矿每点 +1 金）" if year <= max_year else "第2年起已过期"
+		"GIFT_VOUCHER":
+			if bool(flags.get("voucher_used", false)):
+				return "已消耗"
+			var max_year := _relic_param(rules, "GIFT_VOUCHER", 1, 1)
+			return "待生效（第1年首座年度怪物建筑秒完工）" if year <= max_year else "第2年起已过期"
+		"GIFT_SANATORIUM":
+			return "已消耗" if bool(flags.get("sanatorium_used", false)) else "待生效（本局首战全员免疗养）"
+	return "自动生效"

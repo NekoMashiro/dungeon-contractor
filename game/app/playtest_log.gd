@@ -10,7 +10,8 @@ var _opening_gold: int
 func _init(seed_value: int, rules_version: String, rules_digest: String, opening_gold: int,
 		game_id: String) -> void:
 	_log = {"game_id": game_id, "seed": seed_value, "rules_version": rules_version,
-		"rules_digest": rules_digest, "months": [], "defenses": [], "final": {}, "debug_jumps": []}
+		"rules_digest": rules_digest, "gift_picked": "", "relics": [], "months": [],
+		"defenses": [], "camp_battles": [], "final": {}, "debug_jumps": []}
 	_opening_gold = opening_gold
 
 
@@ -31,8 +32,26 @@ func pending_ledger(ledger: Array) -> Array:
 
 
 func has_records() -> bool:
-	return not (_log.months.is_empty() and _log.defenses.is_empty() and _log.debug_jumps.is_empty()
-		and _operations.is_empty() and _preparation.is_empty())
+	return not (_log.months.is_empty() and _log.defenses.is_empty() and _log.camp_battles.is_empty()
+		and _log.debug_jumps.is_empty() and _operations.is_empty() and _preparation.is_empty())
+
+
+func sync_meta(state: Dictionary) -> void:
+	_log.gift_picked = str(state.get("gift_picked", ""))
+	_log.relics = state.get("relics", []).duplicate()
+
+
+func camp_battle(state: Dictionary, site_id: String, camp_id: String, relic_id: String, outcome: Dictionary) -> void:
+	sync_meta(state)
+	_log.camp_battles.append({
+		"year": int(state.get("year", 1)),
+		"month": int(state.get("month", 1)),
+		"site_id": site_id,
+		"camp_id": camp_id,
+		"relic_id": relic_id,
+		"won": bool(outcome.get("won", false)),
+		"remaining": int(outcome.get("remaining", 0)),
+	})
 
 
 func operation(cmd: Dictionary, phase: String, first_id: int, next_id: int,
@@ -67,11 +86,14 @@ func settle(state: Dictionary, rules: Dictionary, report: Dictionary) -> void:
 	var entries: Array = state.ledger.slice(_ledger_offset)
 	var spending := 0
 	var refunds := 0
+	var grants := 0
 	for entry in entries:
 		if entry.amount < 0:
 			spending -= entry.amount
 		elif entry.kind in ["cancel", "cancel_recruit", "demolish"]:
 			refunds += entry.amount
+		elif entry.kind in ["gift_loan", "debug_gold"]:
+			grants += entry.amount
 	var population: int = report.population
 	var capacity: int = report.capacity
 	var reserved: int = state.reserved
@@ -98,7 +120,7 @@ func settle(state: Dictionary, rules: Dictionary, report: Dictionary) -> void:
 		"year": report.year, "month": report.month, "operations": _operations,
 		"gold": {"opening": _opening_gold, "closing": state.gold,
 			"income": report.income, "upkeep": report.upkeep, "spending": spending,
-			"refunds": refunds, "entries": entries},
+			"refunds": refunds, "grants": grants, "entries": entries},
 		"population": {"opening_used": report.population, "opening_limit": report.capacity,
 			"used": population, "limit": capacity, "reserved": reserved},
 		"labor": {"monsters": report.labor, "mining": report.production,

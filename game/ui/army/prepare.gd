@@ -154,11 +154,15 @@ static func camp_panel(host) -> void:
 			host._label(48, cy + 90, summary, 14, Draw.SUB)
 
 	# Pre-battle recovery & labor impact line (baseline §4.1)
+	var Month := preload("res://domain/economy/month.gd")
 	var deployed_labor := 0
+	var cur_y := int(host.state.year)
 	for sq in host.state.squads:
 		for uid in sq:
-			var mtype: String = host.actors.get(uid, "")
-			deployed_labor += int(host.rules.monsters.get(mtype, {}).get("labor", 0))
+			var uobj: Dictionary = host.unit_by_id.get(uid, {})
+			if Month.is_unit_working(uobj, cur_y, month):
+				var mtype: String = host.actors.get(uid, "")
+				deployed_labor += int(host.rules.monsters.get(mtype, {}).get("labor", 0))
 	var has_sanatorium: bool = host.state.get("relics", []).has("GIFT_SANATORIUM") and not bool(host.state.get("relic_flags", {}).get("sanatorium_used", false))
 	var rec_y := cy + 120
 	if has_sanatorium:

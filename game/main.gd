@@ -44,6 +44,7 @@ var shape := ""
 var tool := "select"
 var active_blueprint_uid := -1
 var active_site_id := ""
+var gift_pick := ""
 var blueprint_picks: Array = []
 var bp_page := 0
 var notice := ""
@@ -140,6 +141,7 @@ func _reset(seed_value: int = -1) -> void:
 	export_status = ""
 	skip_reminders = false
 	report_page = 0
+	gift_pick = ""
 	blueprint_picks = []
 	active_site_id = ""
 	bp_page = 0
@@ -152,7 +154,9 @@ func _reset(seed_value: int = -1) -> void:
 	_sync()
 	board.reset_camera()
 	_center_camera()
-	if state.phase == "pick_blueprints":
+	if state.phase == "pick_gift":
+		_notice("年末勇者来袭。请先从 3 件魔王开局赠礼中选定 1 件。")
+	elif state.phase == "pick_blueprints":
 		_notice("年末勇者来袭。请先为第 1 年选定 2 张怪物蓝图。")
 	else:
 		_notice("年末勇者来袭。先在起步矿脉建金矿采金，再建蓝图获取怪物。")
@@ -177,7 +181,11 @@ func _sync() -> void:
 		if site.is_empty() or bool(site.get("resolved", false)):
 			modal = ""
 			active_site_id = ""
-	if state.phase == "pick_blueprints" and overlay == null and modal != "pick_blueprints":
+	if state.phase == "pick_gift" and overlay == null and modal != "pick_gift":
+		gift_pick = ""
+		modal = "pick_gift"
+		board.visible = true
+	elif state.phase == "pick_blueprints" and overlay == null and modal != "pick_blueprints":
 		blueprint_picks = []
 		modal = "pick_blueprints"
 		board.visible = true
@@ -422,7 +430,7 @@ func _cancel_order_at(cell: Vector2i) -> bool:
 
 
 func _cancel() -> void:
-	if modal in ["prepare", "report", "pick_blueprints"]:
+	if modal in ["prepare", "report", "pick_gift", "pick_blueprints"]:
 		return
 	if modal != "":
 		_modal("")
@@ -440,6 +448,8 @@ func _modal(value: String) -> void:
 	if value == "" and not state.is_empty():
 		if state.phase == "prepare":
 			value = "prepare"
+		elif state.phase == "pick_gift":
+			value = "pick_gift"
 		elif state.phase == "pick_blueprints":
 			value = "pick_blueprints"
 	modal = value
@@ -542,6 +552,24 @@ func _action(key: String) -> void:
 			var open := not palette
 			_tool("select")
 			palette = open
+		"gift_select":
+			gift_pick = arg
+		"gift_confirm":
+			if not gift_pick.is_empty():
+				var chosen_gid := gift_pick
+				if _submit({"op": "pick_gift", "id": chosen_gid}):
+					gift_pick = ""
+					var gname := str(rules.relics.get(chosen_gid, {}).get("name", chosen_gid))
+					var eff: Dictionary = state.get("last_gift_effect", {})
+					var extra := ""
+					if int(eff.get("gold_delta", 0)) > 0:
+						extra = "（+%d 金）" % int(eff.gold_delta)
+					elif not eff.get("extra_bp", {}).is_empty():
+						extra = "（获得小型蓝图【%s】）" % str(eff.extra_bp.name)
+					elif not eff.get("scouted_sites", []).is_empty():
+						extra = "（已侦察最近 %d 处问号）" % eff.scouted_sites.size()
+					_modal("pick_blueprints" if state.phase == "pick_blueprints" else "")
+					_notice("已选定开局赠礼【%s】%s。请继续选定第 1 年 2 张怪物蓝图。" % [gname, extra])
 		"bp_toggle":
 			if blueprint_picks.has(arg):
 				blueprint_picks.erase(arg)
@@ -593,7 +621,10 @@ func _action(key: String) -> void:
 				page = 0
 				_tool("select")
 				_modal("pick_blueprints" if state.phase == "pick_blueprints" else "")
-				_notice("第 %d 年开始。请先选定本年 2 张怪物蓝图（年末参战单位 3 月初归队）。" % state.year)
+				var loan_paid := int(state.get("last_loan_repaid", 0))
+				var loan_msg := "（地城发展贷款自动偿还 -%d 金，当前余额 %d 金）" % [loan_paid, state.gold] if loan_paid > 0 else ""
+				var rec_hint := "（王城疗养院已免除疗养，全员可直接开工）" if bool(state.get("last_recovery", {}).get("waived", false)) else "（年末参战单位 3 月初归队）"
+				_notice("第 %d 年开始%s。请先选定本年 2 张怪物蓝图%s。" % [state.year, loan_msg, rec_hint])
 		"fight":
 			var outcome: Dictionary = session.dispatch({"op":"fight","revision":state.revision})
 			if not outcome.ok:
@@ -812,6 +843,15 @@ func _debug_command(cmd: Dictionary) -> void:
 		"debug_blueprint":
 			overlay.refresh(state)
 			overlay.feedback("已获得蓝图【%s】，可在建造栏放置。" % rules.blueprints[cmd.blueprint_id].name, true)
+		"debug_relic":
+			overlay.refresh(state)
+			overlay.feedback("已获得遗物【%s】。" % rules.relics[cmd.relic_id].name, true)
+		"debug_reveal_all":
+			overlay.refresh(state)
+			overlay.feedback("已侦察全图全部未解决事件（仅情报，需挖通后交互）。", true)
+		"debug_clear_recovery":
+			overlay.refresh(state)
+			overlay.feedback("已解除全部单位疗养与同月限制，可用劳力已刷新。", true)
 
 
 func _debug_place_building(kind: String) -> void:
@@ -1022,9 +1062,12 @@ func _press(cell: Vector2i) -> void:
 				_notice(["黑曜石不可挖掘。","松土需 1 点工作量，按 Q 开始挖掘。","硬岩需 2 点工作量，按 Q 开始挖掘。"][state.terrain[cell]])
 	elif _submit(_cmd()):
 		var instant := debug_building
+		var voucher_hit := bool(state.get("last_voucher_used", false))
 		_tool("select")
 		if instant:
 			_notice("建筑已免费完工。")
+		elif voucher_hit:
+			_notice("工匠奖券已生效！本座年度怪物建筑立即完工，获得怪物（次月起提供劳力）。")
 		else:
 			_notice("已支付造价并预留地块。结束月份以推进施工。")
 

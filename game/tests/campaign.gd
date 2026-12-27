@@ -136,6 +136,9 @@ func _greedy_squad(v: Dictionary) -> Array:
 
 func _run_expand_campaign() -> void:
 	game = Session.new(rules, 7)
+	var g0 := game.view()
+	_check(g0.phase == "pick_gift" and g0.gift_offers.size() == 3, "Y1 starts in pick_gift")
+	_send({"op": "pick_gift", "id": str(g0.gift_offers[0])})
 	var barracks_built := 0
 	for year in range(1, 4):
 		var v := game.view()
@@ -229,6 +232,13 @@ func _run_expand_campaign() -> void:
 
 func _run_passive_defeat_campaign() -> void:
 	game = Session.new(rules, 7)
+	var g0 := game.view()
+	var non_loan := str(g0.gift_offers[0])
+	for gid in g0.gift_offers:
+		if str(gid) != "GIFT_LOAN":
+			non_loan = str(gid)
+			break
+	_send({"op": "pick_gift", "id": non_loan})
 	_send({"op": "pick_blueprints", "ids": ["BP_WORKSHOP", "BP_BONE_PILE"]})
 	for _m in 12:
 		_send({"op": "end"})

@@ -206,8 +206,21 @@ func _shortest_dig_path_to_site(v: Dictionary, target_site: Dictionary) -> Array
 	return path
 
 
+func _pick_neutral_gift(s: Session) -> void:
+	var v := s.view()
+	if v.phase != "pick_gift":
+		return
+	var pick := str(v.gift_offers[0])
+	for g in ["GIFT_PICKAXE", "GIFT_SANATORIUM", "GIFT_TEMP_LABOR", "GIFT_EXTRA_BP"]:
+		if v.gift_offers.has(g):
+			pick = g
+			break
+	s.dispatch({"op": "pick_gift", "id": pick, "revision": v.revision})
+
+
 func _test_live_session_dig_reveals_site_and_blocks_diagonal() -> void:
 	var s := Session.new(rules, 7)
+	_pick_neutral_gift(s)
 	var v := s.view()
 	_check(s.dispatch({"op": "pick_blueprints", "ids": [v.annual_offers[0], v.annual_offers[1]], "revision": v.revision}).ok,
 		"pick Y1 blueprints")
@@ -330,6 +343,7 @@ func _dig_to_site(s: Session, site_id: String) -> bool:
 
 func _test_shop_buy_rules_and_session_flow() -> void:
 	var s := Session.new(rules, 11)
+	_pick_neutral_gift(s)
 	var v := s.view()
 	_check(s.dispatch({"op": "pick_blueprints", "ids": [v.annual_offers[0], v.annual_offers[1]], "revision": v.revision}).ok,
 		"shop test: pick Y1 blueprints")
@@ -469,6 +483,7 @@ func _test_shop_tactics_raises_deploy_cap() -> void:
 		return
 
 	var s := Session.new(rules, found_seed)
+	_pick_neutral_gift(s)
 	var v := s.view()
 	s.dispatch({"op": "pick_blueprints", "ids": [v.annual_offers[0], v.annual_offers[1]], "revision": v.revision})
 	v = s.view()
@@ -501,6 +516,7 @@ func _test_shop_tactics_raises_deploy_cap() -> void:
 
 func _test_ruins_cap_pause_cancel_switch_and_completion() -> void:
 	var s := Session.new(rules, 13)
+	_pick_neutral_gift(s)
 	var v := s.view()
 	_check(s.dispatch({"op": "pick_blueprints", "ids": [v.annual_offers[0], v.annual_offers[1]], "revision": v.revision}).ok,
 		"ruin test: pick Y1 blueprints")
@@ -752,6 +768,7 @@ func _test_ruins_cap_pause_cancel_switch_and_completion() -> void:
 
 func _test_ancient_camps_oracle_gate_and_victory() -> void:
 	var s := Session.new(rules, 31)
+	_pick_neutral_gift(s)
 	var v := s.view()
 	s.dispatch({"op": "pick_blueprints", "ids": [v.annual_offers[0], v.annual_offers[1]], "revision": v.revision})
 	v = s.view()

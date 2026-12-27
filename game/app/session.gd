@@ -11,6 +11,7 @@ const Army = preload("res://domain/army/army.gd")
 const Combat = preload("res://domain/combat/battle.gd")
 const Oracle = preload("res://domain/combat/oracle.gd")
 const Campaign = preload("res://domain/campaign/campaign.gd")
+const Gifts = preload("res://domain/campaign/gifts.gd")
 const PlaytestLog = preload("res://app/playtest_log.gd")
 
 var _rules: Dictionary
@@ -58,7 +59,10 @@ func _init(rules: Dictionary, seed_value: int = -1) -> void:
 		else:
 			push_error(str(generated.get("reason", "地图生成失败")))
 		Blueprints.init_decks(_state, _rules)
-		Blueprints.open_year_offer(_state, _rules)
+		if _rules.has("relics") and not Gifts.all_gift_ids(_rules).is_empty():
+			Gifts.init_offers(_state, _rules)
+		else:
+			Blueprints.open_year_offer(_state, _rules)
 	else:
 		_state.merge(Layout.generate(_rules, _state.seed, _state.dug, _state.buildings[0]))
 	Campaign.lock_hero_lineup(_state, _rules)
@@ -183,7 +187,7 @@ func _completion_times(first: Dictionary) -> Dictionary:
 				can_change_later = true
 			else:
 				for u in sim.units:
-					if u.has("recover_until"):
+					if u.has("recover_until") or u.has("labor_from"):
 						can_change_later = true
 						break
 		if report.spent == 0 and (sim.recruits.is_empty() or report.recruit == 0) and not can_change_later:
@@ -242,6 +246,10 @@ func preview(cmd: Dictionary) -> Dictionary:
 		if cmd.get("op") == "next_year" and _state.ending == "continue":
 			return _result()
 		return _result("本局已结束")
+	if _state.phase == "pick_gift":
+		if cmd.get("op") == "pick_gift":
+			return _result(Gifts.validate_pick(_state, _rules, cmd.get("id")))
+		return _result("请先选择本局魔王开局赠礼")
 	if _state.phase == "pick_blueprints":
 		if cmd.get("op") == "pick_blueprints":
 			return _result(Blueprints.validate_pick(_state, _rules, cmd.get("ids")))
@@ -251,6 +259,8 @@ func preview(cmd: Dictionary) -> Dictionary:
 	var id: int = cmd.id if cmd.get("id") is int else -1
 	var extra_cap := Army.deploy_cap_bonus(_state.get("relics", []), _rules)
 	match cmd.get("op"):
+		"pick_gift":
+			return _result(Gifts.validate_pick(_state, _rules, cmd.get("id")))
 		"pick_blueprints":
 			return _result(Blueprints.validate_pick(_state, _rules, cmd.get("ids")))
 		"dig":
@@ -362,6 +372,13 @@ func _preview_debug(cmd: Dictionary) -> Dictionary:
 		"debug_blueprint":
 			if not _rules.has("blueprints") or not cmd.get("blueprint_id") is String or not _rules.blueprints.has(cmd.blueprint_id):
 				return _result("蓝图类型无效")
+		"debug_relic":
+			if not _rules.has("relics") or not cmd.get("relic_id") is String or not _rules.relics.has(cmd.relic_id):
+				return _result("遗物编号无效")
+			if _state.get("relics", []).has(cmd.relic_id):
+				return _result("已持有该遗物")
+		"debug_reveal_all", "debug_clear_recovery":
+			pass
 		"debug_build":
 			if _state.phase != "manage":
 				return _result("只能在经营时放置建筑")
@@ -385,6 +402,22 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 				Army.add_unit(_state, cmd.type)
 		"debug_blueprint":
 			Blueprints.grant_blueprint(_state, _rules, str(cmd.blueprint_id))
+		"debug_relic":
+			var rid := str(cmd.relic_id)
+			Events.grant_relic(_state, _rules, rid)
+			if str(_rules.relics[rid].get("pool", "")) == "GIFT":
+				var eff := Gifts.apply_immediate_effect(_state, _rules, rid)
+				if int(eff.gold_delta) != 0:
+					_record("debug_gold", int(eff.gold_delta))
+		"debug_reveal_all":
+			for site in _state.get("sites", []):
+				if not bool(site.get("resolved", false)):
+					site.scouted = true
+		"debug_clear_recovery":
+			for unit in _state.units:
+				unit.erase("recover_until")
+				unit.erase("last_fought")
+				unit.erase("labor_from")
 		"debug_build":
 			var bp_item := Blueprints.find_owned(_state, int(cmd.blueprint_uid)) if cmd.type == "BLUEPRINT" else {}
 			var shape_name := str(bp_item.shape) if cmd.type == "BLUEPRINT" else str(cmd.shape)
@@ -411,6 +444,12 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 			_state.result = {}
 			_state.ending = ""
 			_state.last = {}
+		"pick_gift":
+			var gift_effect := Gifts.commit_pick(_state, _rules, str(cmd.id))
+			if int(gift_effect.gold_delta) != 0:
+				_record("gift_loan", int(gift_effect.gold_delta))
+			_state.last_gift_effect = gift_effect
+			_log.sync_meta(_state)
 		"pick_blueprints":
 			Blueprints.commit_pick(_state, _rules, cmd.ids)
 		"dig":
@@ -423,10 +462,27 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 			if _is_v003() and cmd.type == "MINE":
 				order.labor_target = 0
 				order.deposit_id = str(result.get("deposit_id", ""))
-			if cmd.type == "BLUEPRINT":
-				Blueprints.set_status(_state, int(bp_item.uid), "queued")
-			_state.orders.append(order)
-			_record("build", -order.cost, order.id)
+			_state.last_voucher_used = false
+			if cmd.type == "BLUEPRINT" and _is_v003() and Gifts.can_use_voucher(_state, _rules, bp_item):
+				_record("build", -order.cost, order.id)
+				order.progress = order.work
+				order.voucher_instant = true
+				Blueprints.set_status(_state, int(bp_item.uid), "built")
+				order.unit_ids = Blueprints.grant_units(_state, _rules, str(bp_item.bp_id))
+				var next_month := Army.add_months(_state.year, _state.month, 1)
+				for unit in _state.units:
+					if int(unit.id) in order.unit_ids:
+						unit.labor_from = next_month
+				_state.buildings.append(order)
+				if not _state.has("relic_flags"):
+					_state.relic_flags = {}
+				_state.relic_flags.voucher_used = true
+				_state.last_voucher_used = true
+			else:
+				if cmd.type == "BLUEPRINT":
+					Blueprints.set_status(_state, int(bp_item.uid), "queued")
+				_state.orders.append(order)
+				_record("build", -order.cost, order.id)
 		"set_labor":
 			var mine_b: Dictionary = _state.buildings[_index(_state.buildings, cmd.id)]
 			mine_b.labor_target = int(cmd.labor)
@@ -486,6 +542,7 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 			var shop_check := Events.validate_shop_buy(_state, _rules, _roads(), cmd)
 			Events.commit_shop_buy(_state, _rules, shop_check)
 			_record("shop_buy", -int(shop_check.cost))
+			_log.sync_meta(_state)
 		"ruin_start":
 			var ruin_check := Events.validate_ruin_start(_state, _rules, _roads(), cmd)
 			var ruin_order := {
@@ -520,10 +577,13 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 			_state.camp_result = camp_outcome
 			var camp_commit := Events.commit_camp_victory(_state, _rules, camp_check)
 			_state.last_recovery = camp_commit.recovery
+			_log.camp_battle(_state, camp_check.site_id, camp_check.camp_id, camp_commit.relic_id, camp_outcome)
 		"end":
 			_end_month()
-	if cmd.op in ["build", "debug_build", "cancel", "demolish", "move", "shop_buy", "camp_fight"]:
+	if cmd.op in ["build", "debug_build", "cancel", "demolish", "move", "shop_buy", "camp_fight", "pick_gift", "debug_relic", "debug_reveal_all"]:
 		_refresh_sites()
+	if cmd.op in ["debug_relic", "end"]:
+		_log.sync_meta(_state)
 	if cmd.op not in ["end", "fight", "next_year", "debug_date"]:
 		_log.operation(cmd, phase, first_id, _next_id, result.cells)
 	if cmd.op.begins_with("debug_"):

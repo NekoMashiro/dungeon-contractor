@@ -35,6 +35,13 @@ func _check(ok: bool, label: String) -> void:
 func _fresh(seed_val: int = SEED, auto_pick := true) -> void:
 	game = Session.new(rules, seed_val)
 	if auto_pick:
+		var offers: Array = game.view().gift_offers
+		var chosen := str(offers[0])
+		for g in ["GIFT_SANATORIUM", "GIFT_COMPASS", "GIFT_EXTRA_BP", "GIFT_VOUCHER"]:
+			if offers.has(g):
+				chosen = g
+				break
+		_submit({"op": "pick_gift", "id": chosen})
 		_submit({"op": "pick_blueprints", "ids": ["BP_WORKSHOP", "BP_IRON_POST"]})
 
 
@@ -85,15 +92,16 @@ func _find_bp(uid: int) -> Dictionary:
 func _suite_snapshot_and_revision_locks() -> void:
 	_fresh(SEED, false)
 	var snap := game.view()
-	_check(snap.phase == "pick_blueprints" and snap.gold == 50 and snap.labor == 4, "v0.0.3 opening snapshot")
+	_check(snap.phase == "pick_gift" and snap.gold == 50 and snap.labor == 4, "v0.0.3 opening snapshot")
 	snap.orders.append({"fake": true})
 	snap.ore.clear()
 	_check(game.view().orders.is_empty() and game.view().ore.size() == 19, "view snapshot is deeply isolated")
 
 	# Stale revision rejected.
-	var stale := game.dispatch({"op": "pick_blueprints", "ids": ["BP_WORKSHOP", "BP_IRON_POST"], "revision": 999})
+	var stale := game.dispatch({"op": "pick_gift", "id": str(snap.gift_offers[0]), "revision": 999})
 	_check(not stale.ok, "stale revision rejected")
 
+	_submit({"op": "pick_gift", "id": str(snap.gift_offers[0])})
 	_submit({"op": "pick_blueprints", "ids": ["BP_WORKSHOP", "BP_IRON_POST"]})
 	_submit({"op": "recruit", "type": "GOBLIN", "count": 1}, false)
 	_submit({"op": "move", "id": 1, "type": "CORE", "shape": "SQUARE", "anchor": Vector2i(20, 20), "rotation": 0, "mirror": false}, false)

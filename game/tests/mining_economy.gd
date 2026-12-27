@@ -268,8 +268,16 @@ func _test_v003_month_no_core_no_lord_no_upkeep_and_hooks() -> void:
 func _test_session_v003_end_to_end() -> void:
 	var session := GameSession.new(rules, 11)
 	var v := session.view()
-	_check(v.phase == "pick_blueprints" and v.gold == 50 and v.mine_shapes.size() == 3 and v.deposits.size() == 4 and v.sites.size() == 11,
-		"GameSession v0.0.3 init: pick_blueprints, 50 gold, 3 mine shapes, 4 deposits, 11 sites")
+	_check(v.phase == "pick_gift" and v.gold == 50 and v.mine_shapes.size() == 3 and v.deposits.size() == 4 and v.sites.size() == 11,
+		"GameSession v0.0.3 init: pick_gift, 50 gold, 3 mine shapes, 4 deposits, 11 sites")
+	var pick_g := str(v.gift_offers[0])
+	for g in ["GIFT_SANATORIUM", "GIFT_COMPASS", "GIFT_VOUCHER", "GIFT_EXTRA_BP"]:
+		if v.gift_offers.has(g):
+			pick_g = g
+			break
+	_check(session.dispatch({"op": "pick_gift", "id": pick_g, "revision": v.revision}).ok,
+		"GameSession v0.0.3 pick opening gift")
+	v = session.view()
 	_check(session.dispatch({"op": "pick_blueprints", "ids": ["BP_WORKSHOP", "BP_BONE_PILE"], "revision": v.revision}).ok,
 		"GameSession v0.0.3 pick initial Y1 blueprints")
 	v = session.view()

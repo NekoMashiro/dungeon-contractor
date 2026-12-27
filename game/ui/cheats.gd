@@ -76,6 +76,23 @@ func setup(state: Dictionary, rules: Dictionary) -> void:
 		add_bp.disabled = state.phase == "report"
 	_label("免费放金矿自动挖开占地；获得蓝图可直接放入建造栏（含小型蓝图）。")
 
+	if rules.has("relics"):
+		var relic_row := _row("遗物 / 赠礼")
+		var r_keys: Array = rules.relics.keys()
+		r_keys.sort_custom(func(a: String, b: String) -> bool:
+			return int(rules.relics[a].get("order", 999)) < int(rules.relics[b].get("order", 999))
+		)
+		var relic_opts := _options(relic_row, rules.relics, r_keys)
+		var add_relic := _button(relic_row, "AddRelic", "获得遗物", func():
+			command.emit({"op": "debug_relic", "relic_id": relic_opts.get_selected_metadata()}))
+		add_relic.disabled = state.phase == "report"
+		var reveal_btn := _button(relic_row, "RevealAll", "侦察全图事件", func():
+			command.emit({"op": "debug_reveal_all"}))
+		reveal_btn.disabled = state.phase == "report"
+		var clear_rec := _button(relic_row, "ClearRecovery", "解除全员疗养", func():
+			command.emit({"op": "debug_clear_recovery"}))
+		clear_rec.disabled = state.phase == "report"
+
 	var date_row := _row("经营日历")
 	var months := int(rules.globals.MONTHS_YEAR)
 	var years := int(rules.globals.WIN_YEARS)

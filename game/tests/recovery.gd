@@ -164,8 +164,21 @@ func _find_winning_camp_squad(s: Session, site_id: String) -> Dictionary:
 	return {"squad": [], "oracle": {}}
 
 
+func _pick_neutral_gift(s: Session) -> void:
+	var v := s.view()
+	if v.phase != "pick_gift":
+		return
+	var pick := str(v.gift_offers[0])
+	for g in ["GIFT_PICKAXE", "GIFT_VOUCHER", "GIFT_COMPASS", "GIFT_EXTRA_BP"]:
+		if v.gift_offers.has(g):
+			pick = g
+			break
+	s.dispatch({"op": "pick_gift", "id": pick, "revision": v.revision})
+
+
 func _test_m9_and_m10_camp_recovery_and_mine_labor_preservation() -> void:
 	var s := Session.new(rules, 17)
+	_pick_neutral_gift(s)
 	var v := s.view()
 	s.dispatch({"op": "pick_blueprints", "ids": [v.annual_offers[0], v.annual_offers[1]], "revision": v.revision})
 	# Build a starter mine & set labor_target = 3.
@@ -281,6 +294,7 @@ func _test_m9_and_m10_camp_recovery_and_mine_labor_preservation() -> void:
 
 func _test_year_end_defense_recovery_to_y2_m3() -> void:
 	var s := Session.new(rules, 23)
+	_pick_neutral_gift(s)
 	var v := s.view()
 	s.dispatch({"op": "pick_blueprints", "ids": [v.annual_offers[0], v.annual_offers[1]], "revision": v.revision})
 	var mine_id := _build_starter_mine(s)
@@ -340,6 +354,7 @@ func _test_year_end_defense_recovery_to_y2_m3() -> void:
 
 func _test_sanatorium_camp_waiver_and_same_month_lock() -> void:
 	var s := Session.new(rules, 19)
+	_pick_neutral_gift(s)
 	var v := s.view()
 	s.dispatch({"op": "pick_blueprints", "ids": [v.annual_offers[0], v.annual_offers[1]], "revision": v.revision})
 	for pair in [["TROLL", 3], ["SKELETON_GIANT", 2], ["BAT_SWARM", 8], ["SLIME", 2], ["SKELETON", 4]]:
@@ -406,6 +421,7 @@ func _test_sanatorium_camp_waiver_and_same_month_lock() -> void:
 
 func _test_sanatorium_year_end_defense_waiver() -> void:
 	var s := Session.new(rules, 29)
+	_pick_neutral_gift(s)
 	var v := s.view()
 	s.dispatch({"op": "pick_blueprints", "ids": [v.annual_offers[0], v.annual_offers[1]], "revision": v.revision})
 	v = s.view()

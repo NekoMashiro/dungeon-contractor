@@ -3,6 +3,7 @@ extends RefCounted
 
 const Combat = preload("res://domain/combat/battle.gd")
 const Blueprints = preload("res://domain/world/blueprints.gd")
+const Gifts = preload("res://domain/campaign/gifts.gd")
 
 
 static func lock_hero_lineup(state: Dictionary, rules: Dictionary) -> void:
@@ -46,6 +47,8 @@ static func begin_next_year(state: Dictionary, rules: Dictionary) -> void:
 	state.result = {}
 	state.ending = ""
 	state.last = {}
+	if rules.has("relics"):
+		Gifts.apply_loan_repayment(state, rules)
 	if rules.has("blueprints"):
 		Blueprints.open_year_offer(state, rules)
 

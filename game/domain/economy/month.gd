@@ -17,6 +17,16 @@ static func is_unit_available(unit: Dictionary, year: int, month: int) -> bool:
 	return true
 
 
+static func is_unit_working(unit: Dictionary, year: int, month: int) -> bool:
+	if not is_unit_available(unit, year, month):
+		return false
+	if unit.has("labor_from"):
+		var lf: Variant = unit.labor_from
+		if lf is Vector2i:
+			return year > lf.x or (year == lf.x and month >= lf.y)
+	return true
+
+
 static func apply_extractions(state: Dictionary, report: Dictionary) -> void:
 	var ore: Dictionary = state.get("ore", {})
 	var mine_reports: Dictionary = report.get("mine_reports", {})
@@ -47,7 +57,7 @@ static func _resolve_v003(state: Dictionary, rules: Dictionary) -> Dictionary:
 		for unit in units:
 			var def: Dictionary = rules.monsters[unit.type]
 			population += int(def.population)
-			if is_unit_available(unit, year, month):
+			if is_unit_working(unit, year, month):
 				labor += int(def.labor)
 	else:
 		for type in state.get("roster", {}):

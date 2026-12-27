@@ -34,6 +34,7 @@ func _draw() -> void:
 	Draw.box(self, 92, 200, 470, 512, Draw.PANEL, Draw.EDGE)
 	Draw.label(self, 124, 251, "年度收支", 24, Draw.GOLD)
 	var event_spend: int = int(totals.get("shop_buy", 0)) + int(totals.get("ruin_start", 0))
+	var loan_net: int = int(totals.get("gift_loan", 0)) + int(totals.get("loan_repay", 0))
 	var rows := [
 		["生产收入", totals.get("income", 0)],
 		["建造支出", totals.get("build", 0)],
@@ -44,6 +45,8 @@ func _draw() -> void:
 	]
 	if event_spend != 0:
 		rows.insert(2, ["事件消费", event_spend])
+	if loan_net != 0:
+		rows.insert(1, ["贷款借入/偿还", loan_net])
 	if int(totals.get("upkeep", 0)) != 0:
 		rows.insert(1, ["怪物维护", totals.upkeep])
 	if totals.has("debug_gold"):
@@ -74,8 +77,9 @@ func _draw() -> void:
 	if encounters.size() > (host.report_page + 1) * 6:
 		Draw.hud_button(self, host.areas, host.over, "later", 1180, 644, 126, 42, "下一页")
 	var advancing: bool = str(host.state.ending) == "continue"
+	var san_waived := bool(host.state.get("last_recovery", {}).get("waived", false))
 	var notes := {
-		"continue": "参战怪物次年 1～2 月疗养、3 月初归队（保留金币、建筑、遗物与在途订单）。",
+		"continue": "王城疗养院已生效：参战怪物免除疗养，次年 1 月即可开工（保留金币、建筑、遗物与在途订单）。" if san_waived else "参战怪物次年 1～2 月疗养、3 月初归队（保留金币、建筑、遗物与在途订单）。",
 		"victory": "连续三年击退全部勇者，地下城已完成防御任务。",
 		"defeat": "第 %d 年防御失败，本局结束。可回看战斗或重新开局。" % host.state.year,
 	}

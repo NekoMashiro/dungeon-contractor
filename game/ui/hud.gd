@@ -6,6 +6,7 @@ const Draw = preload("res://ui/draw.gd")
 const Resources = preload("res://ui/resources.gd")
 const Mining = preload("res://domain/world/mining.gd")
 const Events = preload("res://domain/world/events.gd")
+const Gifts = preload("res://domain/campaign/gifts.gd")
 const PAGE := 4
 const BP_PER_PAGE := 4
 const BUILD_KEYS := ["MINE"]
@@ -243,7 +244,7 @@ func _header() -> void:
         _box(290,10,330,42,CARD,EDGE)
     Resources.draw(self,"gold",298,19)
     var gold := "金币  %d" % host.state.gold
-    _label(330,39,gold,21,GOLD)
+    _label(330,39,gold,21,RED if host.state.gold < 0 else GOLD)
     var forecast_x := 344 + ceili(FACE.get_string_size(gold,HORIZONTAL_ALIGNMENT_LEFT,-1,21).x)
     var forecast := "预计 %+d" % f.net
     _label(forecast_x,39,forecast,17,RED if f.balance < 0 or f.net < 0 else MINT)
@@ -253,8 +254,10 @@ func _header() -> void:
         var ru: Variant = u.get("recover_until", null)
         if ru is Vector2i and (int(host.state.year) < ru.x or (int(host.state.year) == ru.x and int(host.state.month) < ru.y)):
             rec_cnt += 1
-    var pop_text := "怪物 %d 只 · 劳力 %d" % [host.state.units.size(), host.state.labor] if rec_cnt == 0 else "怪物 %d(%d疗) · 劳力 %d" % [host.state.units.size(), rec_cnt, host.state.labor]
-    _label(684,39,pop_text,18 if rec_cnt > 0 else 19,MINT)
+    var temp_l := int(f.get("temp_labor", 0))
+    var labor_suffix := "%d(含%d)" % [host.state.labor, temp_l] if temp_l > 0 else "%d" % host.state.labor
+    var pop_text := "怪物 %d · 劳力 %s" % [host.state.units.size(), labor_suffix] if rec_cnt == 0 else "怪 %d(%d疗) · 劳 %s" % [host.state.units.size(), rec_cnt, labor_suffix]
+    _label(684,39,pop_text,16 if (rec_cnt > 0 and temp_l > 0) else (17 if (rec_cnt > 0 or temp_l > 0) else 19),MINT, 240)
     Resources.draw(self,"labor",934,19)
     _label(966,39,"施工可用  %d" % f.available,19)
     _label(1148,39,"第 %d 年 %02d 月" % [host.state.year,host.state.month],20)
@@ -501,6 +504,9 @@ func _feedback() -> void:
 func _dialog() -> void:
     host.areas.clear()
     _box(0,0,1440,900,Color("#070a13d9"))
+    if host.modal == "pick_gift":
+        _pick_gift_dialog()
+        return
     if host.modal == "pick_blueprints":
         _pick_blueprints_dialog()
         return
@@ -542,9 +548,56 @@ func _dialog() -> void:
     _button("yes" if reset else "confirm",734,483,186,52,"确认",false,true)
 
 
+func _pick_gift_dialog() -> void:
+    _box(124, 118, 1192, 664, PANEL, EDGE)
+    _label(160, 176, "第 1 年 · 选择魔王开局赠礼（3 选 1）", 30, GOLD)
+    _label(160, 210, "每局从 7 种赠礼随机抽 3 种，选定 1 种后立即生效，随后进入第 1 年怪物蓝图 4 选 2。", 17, SUB)
+    var offers: Array = host.state.get("gift_offers", [])
+    var card_w := 356
+    var card_h := 412
+    var card_y := 240
+    for i in offers.size():
+        var gid := str(offers[i])
+        var gdef: Dictionary = host.rules.relics.get(gid, {})
+        var selected: bool = host.gift_pick == gid
+        var x := 160 + i * 382
+        var key := "gift_select:" + gid
+        host.areas[key] = Rect2(x, card_y, card_w, card_h)
+        var hover: bool = host.over == key
+        var fill: Color = Color("#243347") if selected else (CARD.lightened(0.08) if hover else CARD)
+        var edge: Color = GOLD if selected else (PAPER if hover else EDGE)
+        _box(x, card_y, card_w, card_h, fill, edge)
+        _box(x + 18, card_y + 18, 118, 28, Color("#453928"), GOLD)
+        _label(x + 18, card_y + 38, "开局赠礼 #%02d" % int(gdef.get("order", 0)), 14, GOLD, 118, HORIZONTAL_ALIGNMENT_CENTER)
+        if selected:
+            _box(x + card_w - 76, card_y + 18, 58, 28, GOLD)
+            _label(x + card_w - 76, card_y + 38, "已选", 15, INK, 58, HORIZONTAL_ALIGNMENT_CENTER)
+        _label(x + 18, card_y + 90, str(gdef.get("name", gid)), 26, GOLD if selected else PAPER, card_w - 36)
+        _box(x + 18, card_y + 114, card_w - 36, 1, EDGE)
+        _wrapped(x + 18, card_y + 150, str(gdef.get("desc", "")), card_w - 36, 18, PAPER)
+        var tip := ""
+        match gid:
+            "GIFT_LOAN": tip = "注：第 2、3 年 1 月初自动各扣 50 金，余额不足会扣为负数。"
+            "GIFT_TEMP_LABOR": tip = "注：第 1 年 1~12 月可用，第 2 年 1 月起到期。"
+            "GIFT_EXTRA_BP": tip = "注：小型蓝图占地 1×2、4 工，仍需支付建造费并施工。"
+            "GIFT_COMPASS": tip = "注：仅提前显示最近 3 处问号的情报，不挖通道路，仍需挖通后交互。"
+            "GIFT_PICKAXE": tip = "注：第 1 年生效，1/2/3 劳力月产变为 4/8/12 金，第 2 年到期。"
+            "GIFT_VOUCHER": tip = "注：仅限第 1 年首座年度怪物建筑，付费后秒完工（怪物次月供劳力）。"
+            "GIFT_SANATORIUM": tip = "注：对本局首场营地战或年末防御自动消耗，免疗养但仍不可同月重战。"
+        if not tip.is_empty():
+            _wrapped(x + 18, card_y + card_h - 92, tip, card_w - 36, 14, SUB)
+    var ready: bool = not host.gift_pick.is_empty() and offers.has(host.gift_pick)
+    var picked_name := str(host.rules.relics.get(host.gift_pick, {}).get("name", "")) if ready else ""
+    _label(160, 728, ("已选择：%s" % picked_name) if ready else "请点击上方 1 张赠礼卡片", 20, GOLD if ready else SUB)
+    _button("gift_confirm", 1004, 692, 276, 62, "确认赠礼" if ready else "请先选择赠礼", ready, ready, 20)
+
+
 func _pick_blueprints_dialog() -> void:
     _box(84, 78, 1272, 744, PANEL, EDGE)
     _label(120, 134, "第 %d 年 · 选择本年怪物蓝图（4 选 2）" % int(host.state.year), 30, GOLD)
+    var loan_paid := int(host.state.get("last_loan_repaid", 0))
+    if loan_paid > 0 and int(host.state.year) >= 2:
+        _right(1316, 134, "贷款自动扣款 -%d 金（余额 %d 金）" % [loan_paid, int(host.state.gold)], 17, RED if int(host.state.gold) < 0 else GOLD)
     _label(120, 168, "选中的蓝图会加入建造栏；建造完工后立即获得对应怪物，拆除兵营将失去对应怪物。", 17, SUB)
     var offers: Array = host.state.get("annual_offers", [])
     for i in offers.size():
@@ -621,7 +674,9 @@ func _income_sources() -> Array:
             if int(def.get("income", 0)) > 0:
                 rows.append([def.name, int(def.income)])
     if mine_total > 0:
-        rows.append(["金矿采金（%d 座运作中）" % active_mines, mine_total])
+        var pb := int(host.state.forecast.get("pickaxe_bonus", 0))
+        var mine_label := "金矿采金（%d 座运作中 · 采矿工具 +%d 金/点）" % [active_mines, pb] if pb > 0 else "金矿采金（%d 座运作中）" % active_mines
+        rows.append([mine_label, mine_total])
     return rows
 
 
@@ -665,7 +720,7 @@ func _shop_dialog() -> void:
     _label(160, 152, "地城商店  ·  %s" % band_cn, 30, GOLD)
     _button("close", 1184, 120, 96, 42, "关闭")
     _label(160, 186, "每家商店限购 1 件商品，也可暂不购买；交易完成后商店消失并释放 2×2 空地。", 16, SUB)
-    _right(1162, 152, "当前金币  %d 金" % gold, 21, GOLD)
+    _right(1162, 152, "当前金币  %d 金" % gold, 21, RED if gold < 0 else GOLD)
 
     if not connected:
         _box(160, 204, 1120, 36, Color("#3a2024"), RED)
@@ -784,7 +839,7 @@ func _ruin_dialog() -> void:
     _box(164, 92, 1112, 716, PANEL, EDGE)
     _label(200, 148, "遗迹 · %s  (%s)" % [str(site.get("name", "古代遗迹")), band_cn], 30, GOLD)
     _button("close", 1144, 116, 96, 42, "关闭")
-    _right(1122, 148, "当前金币  %d 金" % gold, 21, GOLD)
+    _right(1122, 148, "当前金币  %d 金" % gold, 21, RED if gold < 0 else GOLD)
     _label(200, 182, "同一遗迹只能选择一个处理方式，进入工程队列且每月最多投入 %d 点；完工后遗迹消失。" % ruin_cap, 15, SUB)
 
     if not connected:
@@ -894,25 +949,37 @@ func _ruin_dialog() -> void:
 
 func _relics_dialog() -> void:
     var owned: Array = host.state.get("relics", [])
-    _box(220, 108, 1000, 684, PANEL, EDGE)
-    _label(256, 162, "已获得遗物（%d 件）" % owned.size(), 28, GOLD)
-    _button("close", 1088, 130, 96, 42, "关闭")
-    _label(256, 194, "全部遗物自动生效，不设装备槽；同节点按固定编号从小到大结算。", 15, SUB)
-    _box(256, 212, 928, 1, EDGE)
+    _box(180, 78, 1080, 744, PANEL, EDGE)
+    _label(216, 132, "已获得遗物与赠礼（%d 件）" % owned.size(), 28, GOLD)
+    _button("close", 1128, 100, 96, 42, "关闭")
+    _label(216, 164, "全部遗物自动生效，不设装备槽；同节点按固定编号 #01~#30 从小到大结算。", 15, SUB)
+    _box(216, 182, 1008, 1, EDGE)
     if owned.is_empty():
-        _label(220, 450, "尚未获得任何遗物", 22, SUB, 1000, HORIZONTAL_ALIGNMENT_CENTER)
-        _label(220, 490, "挖通地图中的商店、遗迹或远古营地即可获取遗物。", 16, SUB, 1000, HORIZONTAL_ALIGNMENT_CENTER)
+        _label(180, 450, "尚未获得任何遗物", 22, SUB, 1080, HORIZONTAL_ALIGNMENT_CENTER)
+        _label(180, 490, "挖通地图中的商店、遗迹或远古营地即可获取遗物。", 16, SUB, 1080, HORIZONTAL_ALIGNMENT_CENTER)
         return
     var cols := 2
-    var cw := 452
-    var ch := 82
+    var cw := 492
+    var ch := 92
+    var pool_cn := {
+        "GIFT": "开局赠礼", "SHOP": "商店遗物", "RUIN": "遗迹遗物",
+        "CAMP": "营地遗物", "CAMP_1": "初级营地", "CAMP_2": "中级营地", "CAMP_3": "高级营地",
+    }
     for i in mini(12, owned.size()):
         var rid := str(owned[i])
         var rdef: Dictionary = host.rules.relics.get(rid, {})
         var col := i % cols
         var row := i / cols
-        var x := 256 + col * 476
-        var y := 224 + row * 90
-        _box(x, y, cw, ch, CARD, EDGE)
-        _label(x + 14, y + 26, "#%02d  %s" % [int(rdef.get("order", 0)), str(rdef.get("name", rid))], 17, GOLD, cw - 28)
-        _wrapped(x + 14, y + 48, str(rdef.get("desc", "")), cw - 28, 13, PAPER, 2)
+        var x := 216 + col * 516
+        var y := 196 + row * 100
+        var pool := str(rdef.get("pool", ""))
+        var status := Gifts.relic_status_text(host.state, host.rules, rid)
+        var faded := status.contains("已过期") or status == "已消耗"
+        _box(x, y, cw, ch, Color("#1a202d") if faded else CARD, EDGE)
+        _label(x + 14, y + 25, "#%02d  %s" % [int(rdef.get("order", 0)), str(rdef.get("name", rid))], 17, SUB if faded else GOLD, cw - 120)
+        _right(x + cw - 14, y + 24, str(pool_cn.get(pool, pool)), 13, SUB)
+        _wrapped(x + 14, y + 46, str(rdef.get("desc", "")), cw - 28, 13, SUB if faded else PAPER, 2)
+        if pool == "GIFT":
+            _label(x + 14, y + ch - 8, status, 12, SUB if faded else MINT, cw - 28)
+    if owned.size() > 12:
+        _label(216, 804, "共 %d 件遗物（已显示前 12 件，其余同样自动生效）。" % owned.size(), 14, SUB)

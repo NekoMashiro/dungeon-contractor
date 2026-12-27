@@ -39,6 +39,13 @@ func _submit(cmd: Dictionary, valid := true) -> Dictionary:
 
 func _prepare_year1() -> void:
 	game = Session.new(rules, SEED)
+	var g0 := game.view()
+	var pick_g := str(g0.gift_offers[0])
+	for g in ["GIFT_SANATORIUM", "GIFT_PICKAXE", "GIFT_COMPASS", "GIFT_TEMP_LABOR"]:
+		if g0.gift_offers.has(g):
+			pick_g = g
+			break
+	_submit({"op": "pick_gift", "id": pick_g})
 	_submit({"op": "pick_blueprints", "ids": ["BP_WORKSHOP", "BP_IRON_POST"]})
 	var v := game.view()
 	var bounds := Rect2i(0, 0, int(rules.globals.MAP_W), int(rules.globals.MAP_H))
@@ -115,6 +122,8 @@ func _session_flow() -> void:
 	stalled.heroes.GUARD.attack = 1
 	stalled.heroes.SCOUT.attack = 1
 	var broken := Session.new(stalled, SEED)
+	var bv := broken.view()
+	broken.dispatch({"op": "pick_gift", "id": str(bv.gift_offers[0]), "revision": bv.revision})
 	broken.dispatch({"op": "pick_blueprints", "ids": ["BP_WORKSHOP", "BP_IRON_POST"], "revision": broken.view().revision})
 	for month in 12:
 		broken.dispatch({"op": "end", "revision": broken.view().revision})
