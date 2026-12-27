@@ -1,0 +1,211 @@
+extends RefCounted
+## v0.0.3 dungeon event sites (shops, ruins, ancient camps): deterministic assignment,
+## core-road 4-neighbor reveal, live connectivity, and interaction access gating.
+
+const DIRS := [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
+
+
+static func assign_sites(state: Dictionary, rules: Dictionary) -> void:
+	var sites: Array = state.get("sites", [])
+	if sites.is_empty():
+		return
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = ("events:%s:%d" % [str(rules.get("version", "")), int(state.get("seed", 0))]).hash()
+
+	# 1. Gather and deterministically sort pools before shuffling (independent of JSON key order).
+	var shop_relics: Array = []
+	for rid in rules.get("relics", {}):
+		if str(rules.relics[rid].get("pool", "")) == "SHOP":
+			shop_relics.append(str(rid))
+	shop_relics.sort()
+	_shuffle(rng, shop_relics)
+
+	var small_bps: Array = []
+	for bpid in rules.get("blueprints", {}):
+		if str(rules.blueprints[bpid].get("pool", "")) == "SMALL":
+			small_bps.append(str(bpid))
+	small_bps.sort()
+
+	var ruin_ids: Array = []
+	for rid in rules.get("ruins", {}):
+		ruin_ids.append(str(rid))
+	ruin_ids.sort()
+	_shuffle(rng, ruin_ids)
+
+	var camps_by_tier := {1: [], 2: [], 3: []}
+	for cid in rules.get("camps", {}):
+		var tier := int(rules.camps[cid].get("tier", 1))
+		if camps_by_tier.has(tier):
+			camps_by_tier[tier].append(str(cid))
+	for tier in [1, 2, 3]:
+		camps_by_tier[tier].sort()
+		_shuffle(rng, camps_by_tier[tier])
+
+	# 2. Build event specs per band matching baseline §3:
+	#    near (3): 1 ruin + 2 tier-1 camps
+	#    mid  (4): 1 shop + 1 ruin + 2 tier-2 camps
+	#    far  (4): 1 shop + 1 ruin + 2 tier-3 camps
+	var band_specs := {
+		"near": [
+			_make_ruin_spec(ruin_ids[0], rules, _pick_small_bp(rng, small_bps)),
+			_make_camp_spec(camps_by_tier[1][0], rules),
+			_make_camp_spec(camps_by_tier[1][1], rules),
+		],
+		"mid": [
+			_make_shop_spec([shop_relics[0], shop_relics[1]], _pick_small_bp(rng, small_bps)),
+			_make_ruin_spec(ruin_ids[1], rules, _pick_small_bp(rng, small_bps)),
+			_make_camp_spec(camps_by_tier[2][0], rules),
+			_make_camp_spec(camps_by_tier[2][1], rules),
+		],
+		"far": [
+			_make_shop_spec([shop_relics[2], shop_relics[3]], _pick_small_bp(rng, small_bps)),
+			_make_ruin_spec(ruin_ids[2], rules, _pick_small_bp(rng, small_bps)),
+			_make_camp_spec(camps_by_tier[3][0], rules),
+			_make_camp_spec(camps_by_tier[3][1], rules),
+		],
+	}
+
+	var indices_by_band := {"near": [], "mid": [], "far": []}
+	for i in sites.size():
+		var band := str(sites[i].get("band", ""))
+		if indices_by_band.has(band):
+			indices_by_band[band].append(i)
+
+	for band in ["near", "mid", "far"]:
+		var idxs: Array = indices_by_band[band]
+		_shuffle(rng, idxs)
+		var specs: Array = band_specs[band]
+		for k in mini(idxs.size(), specs.size()):
+			var site: Dictionary = sites[idxs[k]]
+			var spec: Dictionary = specs[k]
+			site.kind = str(spec.kind)
+			site.name = str(spec.name)
+			site.mark = str(spec.mark)
+			site.payload = spec.payload.duplicate(true)
+			site.revealed = false
+			site.scouted = false
+			site.connected = false
+			site.resolved = false
+
+
+static func is_intel_visible(site: Dictionary) -> bool:
+	return bool(site.get("revealed", false)) or bool(site.get("scouted", false))
+
+
+static func is_site_connected(site: Dictionary, roads: Dictionary) -> bool:
+	if site.is_empty() or bool(site.get("resolved", false)):
+		return false
+	for cell in site.get("cells", []):
+		for dir: Vector2i in DIRS:
+			if roads.has(cell + dir):
+				return true
+	return false
+
+
+static func refresh_connectivity_and_reveals(state: Dictionary, roads: Dictionary) -> Array:
+	var newly_revealed: Array = []
+	for site in state.get("sites", []):
+		if bool(site.get("resolved", false)):
+			site.connected = false
+			continue
+		var conn := is_site_connected(site, roads)
+		site.connected = conn
+		if conn and not bool(site.get("revealed", false)):
+			site.revealed = true
+			newly_revealed.append(str(site.id))
+	return newly_revealed
+
+
+static func find_site(state: Dictionary, site_id: String) -> Dictionary:
+	for site in state.get("sites", []):
+		if str(site.get("id", "")) == site_id:
+			return site
+	return {}
+
+
+static func site_at(state: Dictionary, cell: Vector2i, include_resolved := false) -> Dictionary:
+	for site in state.get("sites", []):
+		if not include_resolved and bool(site.get("resolved", false)):
+			continue
+		if cell in site.get("cells", []):
+			return site
+	return {}
+
+
+static func validate_interaction_access(state: Dictionary, site_id: String, roads: Dictionary) -> Dictionary:
+	var site := find_site(state, site_id)
+	if site.is_empty():
+		return {"ok": false, "reason": "事件站点不存在"}
+	if bool(site.get("resolved", false)):
+		return {"ok": false, "reason": "该事件已完成"}
+	if not is_site_connected(site, roads):
+		return {"ok": false, "reason": "尚未挖通并与核心连通，无法交互"}
+	return {"ok": true, "site": site, "reason": ""}
+
+
+static func resolve_site(state: Dictionary, site_id: String) -> bool:
+	var site := find_site(state, site_id)
+	if site.is_empty() or bool(site.get("resolved", false)):
+		return false
+	site.resolved = true
+	site.connected = false
+	for cell in site.get("cells", []):
+		state.dug[cell] = true
+		state.terrain[cell] = 1
+	return true
+
+
+static func _make_shop_spec(relics: Array, small_bp: String) -> Dictionary:
+	return {
+		"kind": "SHOP",
+		"name": "地城商店",
+		"mark": "商",
+		"payload": {
+			"relics": relics.duplicate(),
+			"blueprint_id": small_bp,
+		},
+	}
+
+
+static func _make_ruin_spec(ruin_id: String, rules: Dictionary, small_bp: String) -> Dictionary:
+	var rdef: Dictionary = rules.ruins[ruin_id]
+	return {
+		"kind": "RUIN",
+		"name": str(rdef.name),
+		"mark": "遗",
+		"payload": {
+			"ruin_id": ruin_id,
+			"relic_id": str(rdef.relic),
+			"blueprint_id": small_bp,
+		},
+	}
+
+
+static func _make_camp_spec(camp_id: String, rules: Dictionary) -> Dictionary:
+	var cdef: Dictionary = rules.camps[camp_id]
+	return {
+		"kind": "CAMP",
+		"name": str(cdef.name),
+		"mark": "营",
+		"payload": {
+			"camp_id": camp_id,
+			"tier": int(cdef.tier),
+			"relic_id": str(cdef.relic),
+			"garrison": cdef.garrison.duplicate(),
+		},
+	}
+
+
+static func _pick_small_bp(rng: RandomNumberGenerator, small_bps: Array) -> String:
+	if small_bps.is_empty():
+		return ""
+	return str(small_bps[rng.randi_range(0, small_bps.size() - 1)])
+
+
+static func _shuffle(rng: RandomNumberGenerator, arr: Array) -> void:
+	for i in range(arr.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp: Variant = arr[i]
+		arr[i] = arr[j]
+		arr[j] = tmp

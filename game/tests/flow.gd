@@ -118,6 +118,13 @@ func run() -> void:
 	expect(not sources.is_empty() and int(sources[0][1]) > 0, "active mine reports non-zero income in gold details")
 	var mine_tip: Array = ui._building_detail(ui.chosen)
 	expect(not ("产 0 {coin}" in str(mine_tip[1])), "active mine hover detail displays real expected gold (>0)")
+	var hidden_site_info: Dictionary = ui._site_detail(ui.state.sites[0])
+	expect(str(hidden_site_info.title).contains("未知"), "unrevealed site tooltip hides event identity")
+	var revealed_mock: Dictionary = ui.state.sites[0].duplicate(true)
+	revealed_mock.revealed = true
+	revealed_mock.connected = true
+	var shown_site_info: Dictionary = ui._site_detail(revealed_mock)
+	expect(str(shown_site_info.title) == str(revealed_mock.name), "revealed site tooltip exposes event name and details")
 
 	# 3. Build an owned blueprint, verify BLUEPRINT icon & queue render without error, then cancel & rebuild
 	var bp_cmd := _find_bp_placement(ui, bp0_uid)

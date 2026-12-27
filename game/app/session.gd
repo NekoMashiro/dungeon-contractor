@@ -3,6 +3,7 @@ extends RefCounted
 const Grid = preload("res://domain/world/grid.gd")
 const Layout = preload("res://domain/world/layout.gd")
 const MapGen = preload("res://domain/world/map_gen.gd")
+const Events = preload("res://domain/world/events.gd")
 const Blueprints = preload("res://domain/world/blueprints.gd")
 const Placement = preload("res://domain/world/placement.gd")
 const Month = preload("res://domain/economy/month.gd")
@@ -50,6 +51,8 @@ func _init(rules: Dictionary, seed_value: int = -1) -> void:
 			for k in ["mine_shapes", "shapes", "terrain", "dug", "ore", "deposits", "caves", "sites", "opening_witness"]:
 				_state[k] = generated[k]
 			_state.map_metrics = generated.metrics
+			Events.assign_sites(_state, _rules)
+			_refresh_sites()
 		else:
 			push_error(str(generated.get("reason", "地图生成失败")))
 		Blueprints.init_decks(_state, _rules)
@@ -103,6 +106,20 @@ func _new_game_id() -> String:
 
 func _is_v003() -> bool:
 	return Month.is_v003(_state, _rules)
+
+
+func can_interact_site(site_id: String) -> Dictionary:
+	if not _is_v003():
+		return _result("当前版本不支持地城事件")
+	var roads := Layout.roads(_state.dug, _state.buildings, _state.orders)
+	return Events.validate_interaction_access(_state, site_id, roads)
+
+
+func _refresh_sites() -> Array:
+	if not _is_v003():
+		return []
+	var roads := Layout.roads(_state.dug, _state.buildings, _state.orders)
+	return Events.refresh_connectivity_and_reveals(_state, roads)
 
 
 func predict() -> Dictionary:
@@ -424,6 +441,8 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 			Campaign.begin_next_year(_state, _rules)
 		"end":
 			_end_month()
+	if cmd.op in ["build", "debug_build", "cancel", "demolish", "move"]:
+		_refresh_sites()
 	if cmd.op not in ["end", "fight", "next_year", "debug_date"]:
 		_log.operation(cmd, phase, first_id, _next_id, result.cells)
 	if cmd.op.begins_with("debug_"):
@@ -448,6 +467,7 @@ func _end_month() -> void:
 	_record("upkeep", -report.upkeep)
 	_log.settle(_state, _rules, report)
 	_advance_orders(_state, report, _rules)
+	_refresh_sites()
 	Army.advance(_state, report, _rules)
 	if not report.lord_hint.is_empty():
 		_state.lord_used = true

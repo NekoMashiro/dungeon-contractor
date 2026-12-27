@@ -4,6 +4,7 @@ extends Control
 const Session = preload("res://app/session.gd")
 const LogUpload = preload("res://app/log_upload.gd")
 const Mining = preload("res://domain/world/mining.gd")
+const Events = preload("res://domain/world/events.gd")
 const Board = preload("res://ui/board.gd")
 const Army = preload("res://ui/army.gd")
 const Replay = preload("res://ui/battle.gd")
@@ -258,8 +259,8 @@ func _update_detail(dt: float) -> void:
 				return
 		for site in state.get("sites", []):
 			if not site.get("resolved", false) and cursor in site.get("cells", []):
-				detail.offer("site:%s" % str(site.get("id", cursor)), pointer, "未知遗迹站点",
-					["2×2 站点，未处理前不可直接覆盖或拆毁。", "挖通边缘后可触发探索（后续版本开放）。"], dt)
+				var info := _site_detail(site)
+				detail.offer("site:%s" % str(site.get("id", cursor)), pointer, str(info.title), info.lines, dt)
 				return
 		if state.get("ore", {}).has(cursor):
 			var rem := int(state.ore[cursor])
@@ -275,6 +276,42 @@ func _update_detail(dt: float) -> void:
 			detail.offer("rock:%s" % cursor, pointer, ["黑曜石", "松土", "硬岩"][cost], [description], dt)
 			return
 	detail.clear()
+
+
+func _site_detail(site: Dictionary) -> Dictionary:
+	if not Events.is_intel_visible(site):
+		return {
+			"title": "未知事件点（2×2）",
+			"lines": [
+				"未处理前不可直接覆盖或拆毁。",
+				"挖通四邻接任一边并连回核心后揭示。",
+			],
+		}
+	var band_cn: String = str({"near": "近档", "mid": "中档", "far": "远档"}.get(str(site.get("band", "")), ""))
+	var conn_text := "已接通核心" if bool(site.get("connected", false)) else "未接通核心（需挖通后交互）"
+	var lines: Array = ["%s · %s" % [band_cn, conn_text]]
+	var payload: Dictionary = site.get("payload", {})
+	match str(site.get("kind", "")):
+		"SHOP":
+			var rnames: Array = []
+			for rid in payload.get("relics", []):
+				rnames.append(str(rules.relics.get(str(rid), {}).get("name", str(rid))))
+			var bp_name := str(rules.blueprints.get(str(payload.get("blueprint_id", "")), {}).get("name", ""))
+			lines.append("遗物（80金）：" + "、".join(rnames))
+			lines.append("小型蓝图（40金）：" + bp_name)
+			lines.append("限购其中 1 件，交易完成后商店消失。")
+		"RUIN":
+			var relic_name := str(rules.relics.get(str(payload.get("relic_id", "")), {}).get("name", ""))
+			var bp_name := str(rules.blueprints.get(str(payload.get("blueprint_id", "")), {}).get("name", ""))
+			lines.append("探险（40金 · 10工）：获得遗物【%s】" % relic_name)
+			lines.append("拆除（0金 · 10工）：获得蓝图【%s】" % bp_name)
+		"CAMP":
+			var tier := int(payload.get("tier", 1))
+			var tier_cn: String = str(["", "初级", "中级", "高级"][clampi(tier, 1, 3)])
+			var relic_name := str(rules.relics.get(str(payload.get("relic_id", "")), {}).get("name", ""))
+			lines.append("%s远古营地 · 守军 %d 名" % [tier_cn, payload.get("garrison", []).size()])
+			lines.append("胜出奖励遗物：【%s】" % relic_name)
+	return {"title": str(site.get("name", "地城事件")), "lines": lines}
 
 
 func _building_detail(building: Dictionary) -> Array:
@@ -837,7 +874,12 @@ func _press(cell: Vector2i) -> void:
 			var hit_site := false
 			for site in state.get("sites", []):
 				if not site.get("resolved", false) and cell in site.get("cells", []):
-					_notice("未知遗迹站点（2×2），挖通边缘接通核心后可探索。")
+					if not Events.is_intel_visible(site):
+						_notice("未知事件点（2×2），挖通四邻接任一边并连回核心后揭示。")
+					elif not bool(site.get("connected", false)):
+						_notice("【%s】仅已侦察，尚未与核心道路连通，挖通后才可交互。" % str(site.get("name", "事件")))
+					else:
+						_notice("【%s】已接通核心（交互窗口将在后续子阶段开放）。" % str(site.get("name", "事件")))
 					hit_site = true
 					break
 			if not hit_site:

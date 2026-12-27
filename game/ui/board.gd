@@ -288,12 +288,36 @@ func _draw_ore_and_sites() -> void:
             continue
         var anchor: Vector2i = site.anchor
         var rect := Rect2(Vector2(anchor * TILE) + Vector2(2, 2), Vector2(TILE * 2 - 4, TILE * 2 - 4))
-        var revealed: bool = site.get("revealed", false) or site.get("scouted", false)
-        var fill := Color("#554178") if not revealed else Color("#6b4f9c")
+        var revealed: bool = bool(site.get("revealed", false))
+        var scouted: bool = bool(site.get("scouted", false))
+        var connected: bool = bool(site.get("connected", false))
+        var fill := Color("#554178")
+        var edge := Color("#ceabff")
+        var mark := "?"
+        if revealed or scouted:
+            mark = str(site.get("mark", "!"))
+            match str(site.get("kind", "")):
+                "SHOP":
+                    fill = Color("#6e4d1c")
+                    edge = Color("#ffd068")
+                "RUIN":
+                    fill = Color("#1f5961")
+                    edge = Color("#76ebc1")
+                "CAMP":
+                    fill = Color("#692433")
+                    edge = Color("#ff7d7d")
+                _:
+                    fill = Color("#6b4f9c")
+                    edge = Color("#ceabff")
+            if not connected:
+                fill = fill.darkened(0.28)
+                edge = edge.darkened(0.25)
         draw_rect(rect, fill)
-        draw_rect(rect, Color("#ceabff"), false, 2)
-        var mark := "?" if not revealed else str(site.get("mark", "!"))
+        draw_rect(rect, edge, false, 2 if not connected else 3)
         draw_string(font, rect.position + Vector2(0, 42), mark, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 30, Color("#fff5e6"))
+        if (revealed or scouted) and not connected:
+            draw_rect(Rect2(rect.position + Vector2(2, 2), Vector2(28, 13)), Color("#10131dd8"))
+            draw_string(font, rect.position + Vector2(2, 12), "未通", HORIZONTAL_ALIGNMENT_CENTER, 28, 10, Color("#acbbd0"))
 
 
 func _tile(cell: Vector2i, c: Color) -> void:
