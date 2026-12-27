@@ -2,6 +2,7 @@ extends RefCounted
 ## Deterministic, headless combat simulation for both annual invasions and ancient camps.
 ## Negative IDs identify opposing units (heroes or camp garrisons), including repeated types.
 const EVENT_LIMIT := 100000
+const INF_TIME := 9223372036854775807
 
 
 static func simulate(state: Dictionary, rules: Dictionary) -> Dictionary:
@@ -52,11 +53,12 @@ static func simulate_battle(state: Dictionary, rules: Dictionary, options: Dicti
 			enemy.armor = enemy.base_armor
 		var encounter := {
 			"index": index, "duration": 0, "damage": 0, "remaining": result.remaining,
-			"heroes": enemies, "monsters": monsters, "events": [], "opening_events": [], "won": false,
+			"heroes": enemies, "monsters": monsters, "events": [],
+			"opening_events": [], "periodic_events": [], "won": false,
 		}
 		result.encounters.append(encounter)
 		var error := _fight(encounter, budget, rules, setup.player_relics, setup.enemy_relics)
-		budget -= encounter.events.size()
+		budget -= encounter.events.size() + encounter.periodic_events.size()
 		result.duration += encounter.duration
 		result.remaining = encounter.remaining
 		if not error.is_empty():
@@ -226,6 +228,25 @@ static func _rear_indices(team: Array, count: int) -> Array[int]:
 	return indices
 
 
+static func _init_ctx() -> Dictionary:
+	return {
+		"war_cry_until": [0, 0],
+		"war_cry_bonus": [0, 0],
+		"ambush": [0, 0],
+		"deep_slash": [0, 0],
+		"deep_slash_pct": [200, 200],
+		"ethereal": [0, 0],
+		"shell_chime_step": [0, 0],
+		"shell_chime_min": [100, 100],
+		"flesh_period": [0, 0],
+		"flesh_pct": [0, 0],
+		"flesh_next": [INF_TIME, INF_TIME],
+		"miasma_period": [0, 0],
+		"miasma_delta": [0, 0],
+		"miasma_next": [INF_TIME, INF_TIME],
+	}
+
+
 static func _apply_opening_static(teams: Array, ordered_relics: Array, rules: Dictionary, ctx: Dictionary, log: Array) -> void:
 	for entry in ordered_relics:
 		var id: String = entry.id
@@ -327,7 +348,7 @@ static func _apply_opening_static(teams: Array, ordered_relics: Array, rules: Di
 					log.append({"relic": id, "side": side, "targets": targets, "armor_delta": -amount})
 
 
-static func _apply_opening_timing(teams: Array, ordered_relics: Array, rules: Dictionary, next: Dictionary, log: Array) -> void:
+static func _apply_opening_timing_and_runtime(teams: Array, ordered_relics: Array, rules: Dictionary, next: Dictionary, ctx: Dictionary, log: Array) -> void:
 	for entry in ordered_relics:
 		var id: String = entry.id
 		var side: int = entry.side
@@ -349,6 +370,26 @@ static func _apply_opening_timing(teams: Array, ordered_relics: Array, rules: Di
 					next[foes[idx].id] += delay
 				if not targets.is_empty():
 					log.append({"relic": id, "side": side, "targets": targets, "delay_ms": delay})
+			"CAMP_AMBUSH":
+				ctx.ambush[side] += _relic_param(rules, id, 0, 6)
+			"CAMP_DEEP_SLASH":
+				ctx.deep_slash[side] += _relic_param(rules, id, 0, 4)
+				ctx.deep_slash_pct[side] = _relic_param(rules, id, 1, 200)
+			"CAMP_ETHEREAL":
+				ctx.ethereal[side] += _relic_param(rules, id, 0, 4)
+			"CAMP_SHELL_CHIME":
+				ctx.shell_chime_step[side] += _relic_param(rules, id, 0, 20)
+				ctx.shell_chime_min[side] = _relic_param(rules, id, 1, 100)
+			"CAMP_FLESH_SURGE":
+				var period := _relic_param(rules, id, 0, 1000)
+				ctx.flesh_period[side] = period
+				ctx.flesh_pct[side] = _relic_param(rules, id, 1, 1)
+				ctx.flesh_next[side] = period
+			"CAMP_MIASMA":
+				var period := _relic_param(rules, id, 0, 2500)
+				ctx.miasma_period[side] = period
+				ctx.miasma_delta[side] = _relic_param(rules, id, 1, 1)
+				ctx.miasma_next[side] = period
 
 
 static func _effective_attack(unit: Dictionary, side: int, time: int, ctx: Dictionary) -> int:
@@ -401,20 +442,182 @@ static func _targets(source: Dictionary, enemies: Array, front: int) -> Array[in
 
 
 static func _can_progress(team: Array, side: int, enemies: Array, front: int, next: Dictionary, ctx: Dictionary) -> bool:
+	var has_ambush: bool = int(ctx.ambush[side]) > 0
+	var has_crit: bool = int(ctx.deep_slash[side]) > 0
+	var crit_pct: int = int(ctx.deep_slash_pct[side])
 	for unit in team:
 		if unit.hp <= 0:
 			continue
 		var atk := _effective_attack(unit, side, int(next[unit.id]), ctx)
+		var eff_atk := int(floor(atk * crit_pct / 100.0)) if (has_crit and unit.ability != "corrode") else atk
 		for target in _targets(unit, enemies, front):
 			if unit.ability == "corrode":
 				if unit.effect > 0:
 					return true
 			elif unit.ability == "front_armor_break":
-				if atk > enemies[target].armor or (unit.effect > 0 and enemies[target].armor > 0):
+				if (has_ambush and eff_atk > 0) or eff_atk > enemies[target].armor or (unit.effect > 0 and enemies[target].armor > 0):
 					return true
-			elif atk > enemies[target].armor:
-				return true
+			else:
+				if (has_ambush and eff_atk > 0) or eff_atk > enemies[target].armor:
+					return true
 	return false
+
+
+static func _next_periodic_time(ctx: Dictionary) -> int:
+	var earliest := INF_TIME
+	for s in 2:
+		earliest = mini(earliest, int(ctx.flesh_next[s]))
+		earliest = mini(earliest, int(ctx.miasma_next[s]))
+	return earliest
+
+
+static func _process_periodic_at(time: int, teams: Array, encounter: Dictionary, ctx: Dictionary, budget: int) -> Dictionary:
+	# Fixed global relic order: #23 Flesh Surge before #24 Miasma; ties favor side 0 over side 1.
+	var recheck := false
+	for s in 2:
+		if int(ctx.flesh_next[s]) == time:
+			ctx.flesh_next[s] = time + int(ctx.flesh_period[s])
+			var pct: int = int(ctx.flesh_pct[s])
+			var heals: Array = []
+			var total_healed := 0
+			for i in teams[s].size():
+				var unit: Dictionary = teams[s][i]
+				if unit.hp <= 0:
+					continue
+				var missing: int = unit.max_hp - unit.hp
+				if missing <= 0:
+					continue
+				var raw_heal: int = (int(unit.max_hp) * pct + 99) / 100
+				var actual := mini(missing, raw_heal)
+				if actual > 0:
+					unit.hp += actual
+					total_healed += actual
+					heals.append({"index": i, "amount": actual, "hp": unit.hp})
+			if s == 1 and total_healed > 0:
+				encounter.remaining += total_healed
+			if encounter.events.size() + encounter.periodic_events.size() >= budget:
+				return {"error": "战斗事件数量异常", "recheck": false}
+			encounter.periodic_events.append({
+				"time": time, "relic": "CAMP_FLESH_SURGE", "side": s, "heals": heals,
+			})
+			if total_healed > 0:
+				recheck = true
+	for s in 2:
+		if int(ctx.miasma_next[s]) == time:
+			ctx.miasma_next[s] = time + int(ctx.miasma_period[s])
+			var delta: int = int(ctx.miasma_delta[s])
+			var enemy_side := 1 - s
+			var affected: Array = []
+			for i in teams[enemy_side].size():
+				var foe: Dictionary = teams[enemy_side][i]
+				if foe.hp <= 0:
+					continue
+				var before: int = foe.attack
+				foe.attack = maxi(0, before - delta)
+				affected.append({"index": i, "attack": foe.attack})
+			if encounter.events.size() + encounter.periodic_events.size() >= budget:
+				return {"error": "战斗事件数量异常", "recheck": false}
+			encounter.periodic_events.append({
+				"time": time, "relic": "CAMP_MIASMA", "side": s, "affected": affected,
+			})
+			recheck = true
+	return {"error": "", "recheck": recheck}
+
+
+static func _resolve_attack(
+	time: int,
+	side: int,
+	actor: int,
+	teams: Array,
+	front: Array,
+	next: Dictionary,
+	ctx: Dictionary,
+	encounter: Dictionary,
+	budget: int,
+	uses_lowest_hp: bool,
+	damage_pct: int = 100
+) -> Dictionary:
+	var source: Dictionary = teams[side][actor]
+	var enemy_side := 1 - side
+	var enemies: Array = teams[enemy_side]
+	var targets := _targets(source, enemies, front[enemy_side])
+	if encounter.events.size() + encounter.periodic_events.size() + targets.size() > budget:
+		return {"error": "战斗事件数量异常", "killed": false, "recheck": false}
+
+	var is_damage_action: bool = source.ability != "corrode" and not targets.is_empty()
+	var used_ambush := false
+	var used_crit := false
+	var used_ethereal := false
+	var recheck := false
+
+	if is_damage_action:
+		if int(ctx.ambush[side]) > 0:
+			ctx.ambush[side] = int(ctx.ambush[side]) - 1
+			used_ambush = true
+			if int(ctx.ambush[side]) == 0:
+				recheck = true
+		if int(ctx.deep_slash[side]) > 0:
+			ctx.deep_slash[side] = int(ctx.deep_slash[side]) - 1
+			used_crit = true
+			if int(ctx.deep_slash[side]) == 0:
+				recheck = true
+
+	if not targets.is_empty() and int(ctx.ethereal[enemy_side]) > 0:
+		ctx.ethereal[enemy_side] = int(ctx.ethereal[enemy_side]) - 1
+		used_ethereal = true
+		if int(ctx.ethereal[enemy_side]) == 0:
+			recheck = true
+
+	var eff_attack := _effective_attack(source, side, time, ctx)
+	if used_crit:
+		eff_attack = int(floor(eff_attack * int(ctx.deep_slash_pct[side]) / 100.0))
+
+	var killed := false
+	for target in targets:
+		var victim: Dictionary = enemies[target]
+		var damage := 0
+		if source.ability != "corrode" and not used_ethereal:
+			var raw_dmg := eff_attack if used_ambush else maxi(0, eff_attack - victim.armor)
+			if damage_pct != 100:
+				raw_dmg = int(floor(raw_dmg * damage_pct / 100.0))
+			damage = clampi(raw_dmg, 0, victim.hp)
+		victim.hp -= damage
+		encounter.duration = maxi(encounter.duration, time)
+		if side == 0:
+			encounter.damage += damage
+			encounter.remaining -= damage
+		var event := {
+			"time": time, "side": side, "actor": actor, "target": target,
+			"damage": damage, "hp": victim.hp, "killed": victim.hp == 0,
+		}
+		if used_ambush:
+			event.ambush = true
+		if used_crit:
+			event.crit = true
+		if used_ethereal:
+			event.ethereal_blocked = true
+		if source.ability == "corrode" and source.effect > 0:
+			var erosion := mini(victim.armor, source.effect)
+			victim.armor -= erosion
+			event.armor_lost = erosion
+		elif source.ability == "front_armor_break" and source.effect > 0 and victim.hp > 0:
+			var break_amt := mini(victim.armor, source.effect)
+			if break_amt > 0:
+				victim.armor -= break_amt
+				event.armor_lost = break_amt
+		elif source.ability == "stun" and source.effect > 0 and victim.hp > 0:
+			next[victim.id] += source.effect
+			event.delay_ms = source.effect
+		killed = killed or victim.hp == 0
+		# HP changes can switch a lowest-HP attack even without a kill.
+		recheck = recheck or victim.hp == 0 or (uses_lowest_hp and damage > 0) or event.has("armor_lost")
+		encounter.events.append(event)
+
+	# #22 Shell Chime: shorten this actor's interval after the action resolves (applies to next attack).
+	if int(ctx.shell_chime_step[side]) > 0:
+		source.interval = maxi(int(ctx.shell_chime_min[side]), source.interval - int(ctx.shell_chime_step[side]))
+
+	return {"error": "", "killed": killed, "recheck": recheck}
 
 
 static func _fight(encounter: Dictionary, budget: int, rules: Dictionary, player_relics: Array, enemy_relics: Array) -> String:
@@ -428,29 +631,26 @@ static func _fight(encounter: Dictionary, budget: int, rules: Dictionary, player
 			next[unit.id] = unit.interval
 			uses_lowest_hp = uses_lowest_hp or unit.ability == "lowest_hp"
 
-	var ctx := {
-		"war_cry_until": [0, 0],
-		"war_cry_bonus": [0, 0],
-	}
+	var ctx := _init_ctx()
 	var ordered_relics := _merged_relics(player_relics, enemy_relics, rules)
 	_apply_opening_static(teams, ordered_relics, rules, ctx, encounter.opening_events)
-	_apply_opening_timing(teams, ordered_relics, rules, next, encounter.opening_events)
+	_apply_opening_timing_and_runtime(teams, ordered_relics, rules, next, ctx, encounter.opening_events)
 
 	var front := [_first_alive(teams[0]), _first_alive(teams[1])]
 	var check_progress := true
 	while front[0] != -1 and front[1] != -1:
 		if check_progress:
-			if not _can_progress(teams[0], 0, teams[1], front[1], next, ctx) \
-					and not _can_progress(teams[1], 1, teams[0], front[0], next, ctx):
+			var progress := _can_progress(teams[0], 0, teams[1], front[1], next, ctx) \
+				or _can_progress(teams[1], 1, teams[0], front[0], next, ctx)
+			if not progress:
 				return "双方均无法造成伤害或改变护甲"
 			check_progress = false
-		if encounter.events.size() >= budget:
+		if encounter.events.size() + encounter.periodic_events.size() >= budget:
 			return "战斗事件数量异常"
-		# Strict less-than preserves monster priority and formation order on ties.
-		# Selecting anew after every attack drops killed actors and retargets instantly.
+		# Find earliest scheduled unit action.
 		var side := -1
 		var actor := -1
-		var time := 9223372036854775807
+		var time := INF_TIME
 		for s in 2:
 			for i in teams[s].size():
 				var candidate: Dictionary = teams[s][i]
@@ -458,48 +658,26 @@ static func _fight(encounter: Dictionary, budget: int, rules: Dictionary, player
 					time = next[candidate.id]
 					side = s
 					actor = i
+		# Periodic ticks at time <= earliest unit action resolve strictly BEFORE any attack at that timestamp.
+		var periodic_time := _next_periodic_time(ctx)
+		if periodic_time <= time:
+			var p_res := _process_periodic_at(periodic_time, teams, encounter, ctx, budget)
+			if not p_res.error.is_empty():
+				return p_res.error
+			check_progress = check_progress or p_res.recheck
+			continue
+
 		var source: Dictionary = teams[side][actor]
 		var prev_time := time
+		var atk_res := _resolve_attack(time, side, actor, teams, front, next, ctx, encounter, budget, uses_lowest_hp)
+		if not atk_res.error.is_empty():
+			return atk_res.error
+		# Schedule next action AFTER Shell Chime may have reduced source.interval.
 		next[source.id] = time + source.interval
-		var enemy_side := 1 - side
-		var enemies: Array = teams[enemy_side]
-		var eff_attack := _effective_attack(source, side, time, ctx)
-		# Snapshot all targets before applying damage; never spill onto a fourth target.
-		var targets := _targets(source, enemies, front[enemy_side])
-		if encounter.events.size() + targets.size() > budget:
-			return "战斗事件数量异常"
-		var killed := false
-		for target in targets:
-			var victim: Dictionary = enemies[target]
-			var damage := 0 if source.ability == "corrode" else clampi(eff_attack - victim.armor, 0, victim.hp)
-			victim.hp -= damage
-			encounter.duration = time
-			if side == 0:
-				encounter.damage += damage
-				encounter.remaining -= damage
-			var event := {
-				"time": time, "side": side, "actor": actor, "target": target,
-				"damage": damage, "hp": victim.hp, "killed": victim.hp == 0,
-			}
-			if source.ability == "corrode" and source.effect > 0:
-				var erosion := mini(victim.armor, source.effect)
-				victim.armor -= erosion
-				event.armor_lost = erosion
-			elif source.ability == "front_armor_break" and source.effect > 0 and victim.hp > 0:
-				var break_amt := mini(victim.armor, source.effect)
-				if break_amt > 0:
-					victim.armor -= break_amt
-					event.armor_lost = break_amt
-			elif source.ability == "stun" and source.effect > 0 and victim.hp > 0:
-				next[victim.id] += source.effect
-				event.delay_ms = source.effect
-			killed = killed or victim.hp == 0
-			# HP changes can switch a lowest-HP attack even without a kill.
-			check_progress = check_progress or victim.hp == 0 or (uses_lowest_hp and damage > 0) or event.has("armor_lost")
-			encounter.events.append(event)
+		check_progress = check_progress or atk_res.recheck
 		if ctx.war_cry_bonus[side] > 0 and prev_time <= ctx.war_cry_until[side] and next[source.id] > ctx.war_cry_until[side]:
 			check_progress = true
-		if killed:
-			front[enemy_side] = _first_alive(enemies)
+		if atk_res.killed:
+			front[1 - side] = _first_alive(teams[1 - side])
 	encounter.won = front[1] == -1
 	return ""
