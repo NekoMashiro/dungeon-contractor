@@ -224,5 +224,87 @@ class RulesTests(unittest.TestCase):
             self.assertEqual(output.read_bytes(), before)
 
 
+class V003RulesTests(unittest.TestCase):
+    def setUp(self):
+        self.tables = rules.read_tables(rules.SOURCE_V003)
+        self.v002 = rules.convert(rules.read_tables(rules.SOURCE))
+
+    def test_v003_runtime_file_matches_workbook(self):
+        result = rules.convert(self.tables)
+        self.assertEqual(json.loads(rules.OUTPUT_V003.read_text("utf-8")), result)
+        self.assertEqual(result["version"], "0.0.3")
+        self.assertEqual(result["globals"]["MAP_W"], 48)
+        self.assertEqual(result["globals"]["MAP_H"], 48)
+        self.assertEqual(result["globals"]["START_GOLD"], 50)
+        self.assertEqual(result["globals"]["MAINT_RATE"], 0)
+        self.assertEqual(result["globals"]["REFUND_PCT"], 0)
+        self.assertEqual(result["globals"]["DEPLOY_POP_CAP"], 12)
+        self.assertEqual(set(result["buildings"]), {"CORE", "MINE"})
+        self.assertEqual(result["buildings"]["CORE"]["income"], 0)
+        self.assertEqual(result["buildings"]["MINE"]["cost"], 0)
+        self.assertEqual(result["buildings"]["MINE"]["work"], 4)
+        self.assertEqual(result["buildings"]["MINE"]["labor"], 3)
+        self.assertEqual(result["buildings"]["MINE"]["yield_per_work"], 3)
+        self.assertEqual(result["deploy"], {
+            "1": {"squads": 1, "population": 12},
+            "2": {"squads": 1, "population": 12},
+            "3": {"squads": 1, "population": 12},
+        })
+
+    def test_v003_tenfold_combat_scale_and_y1_rush(self):
+        result = rules.convert(self.tables)
+        for group in ("monsters", "heroes"):
+            self.assertEqual(set(result[group]), set(self.v002[group]))
+            for key, old in self.v002[group].items():
+                new = result[group][key]
+                self.assertEqual(new["hp"], old["hp"] * 10, f"{group}.{key}.hp")
+                self.assertEqual(new["attack"], old["attack"] * 10, f"{group}.{key}.attack")
+                self.assertEqual(new["armor"], old["armor"] * 10, f"{group}.{key}.armor")
+                self.assertEqual(new["interval_ms"], old["interval_ms"], f"{group}.{key}.interval_ms")
+                self.assertEqual(new.get("ability"), old.get("ability"), f"{group}.{key}.ability")
+                self.assertEqual(new.get("target_count"), old.get("target_count"), f"{group}.{key}.target_count")
+                if old.get("ability") == "corrode":
+                    self.assertEqual(new["effect"], old["effect"] * 10)
+                else:
+                    self.assertEqual(new.get("effect"), old.get("effect"))
+        y1_rush = next(w for w in result["wave_pools"]["1"] if w["id"] == "Y1_RUSH")
+        self.assertEqual(y1_rush["heroes"], ["KNIGHT", "SCOUT", "SCOUT", "SCOUT"])
+
+    def test_v003_blueprints_relics_and_events(self):
+        result = rules.convert(self.tables)
+        bps = result["blueprints"]
+        self.assertEqual(len(bps), 17)
+        self.assertEqual(sum(1 for b in bps.values() if b["pool"] == "Y1"), 4)
+        self.assertEqual(sum(1 for b in bps.values() if b["pool"] == "Y2_3"), 8)
+        self.assertEqual(sum(1 for b in bps.values() if b["pool"] == "SMALL"), 5)
+        self.assertEqual(bps["BP_WORKSHOP"]["shape"], "RECT_2X3")
+        self.assertEqual(bps["BP_WORKSHOP"]["grants"], [{"type": "GOBLIN", "count": 4}])
+        self.assertEqual(len(result["relics"]), 30)
+        self.assertEqual(len(result["relic_order"]), 30)
+        self.assertEqual(result["relic_order"][0], "GIFT_LOAN")
+        self.assertEqual(result["relic_order"][7], "SHOP_TACTICS")
+        self.assertEqual(result["relic_order"][24], "RUIN_TWIN_MIRROR")
+        self.assertEqual(result["relic_order"][29], "RUIN_DEATH_DRUM")
+        self.assertEqual(len(result["camp_monsters"]), 14)
+        self.assertEqual(result["camp_monsters"]["MURLOC_HOOK"]["ability"], "rightmost")
+        self.assertEqual(result["camp_monsters"]["BLAST_MINER"]["ability"], "front_armor_break")
+        self.assertEqual(result["camp_monsters"]["BLAST_MINER"]["target_count"], 3)
+        self.assertEqual(result["camp_monsters"]["BLAST_MINER"]["effect"], 10)
+        self.assertEqual(len(result["ruins"]), 6)
+        self.assertEqual(len(result["camps"]), 9)
+        self.assertEqual(result["camps"]["CAMP_BEETLES"]["garrison"], ["SHELL_BEETLE"] * 16)
+
+    def test_v003_validation_errors(self):
+        with patch.dict(self.tables["遗物"][6], {"B": "99"}):
+            with self.assertRaisesRegex(ValueError, "编号必须连续覆盖 1 至 30"):
+                rules.convert(self.tables)
+        with patch.dict(self.tables["怪物蓝图"][6], {"H": "UNKNOWN:2"}):
+            with self.assertRaisesRegex(ValueError, "怪物蓝图!H6"):
+                rules.convert(self.tables)
+        with patch.dict(self.tables["地城事件"][12], {"F": "RUIN_ECHO_BELL"}):
+            with self.assertRaisesRegex(ValueError, "地城事件!F12"):
+                rules.convert(self.tables)
+
+
 if __name__ == "__main__":
     unittest.main()

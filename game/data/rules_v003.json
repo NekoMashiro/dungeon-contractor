@@ -1,0 +1,1341 @@
+{
+  "version": "0.0.3",
+  "globals": {
+    "MAP_W": 48,
+    "MAP_H": 48,
+    "START_DUG_X": 20,
+    "START_DUG_Y": 20,
+    "START_DUG_W": 8,
+    "START_DUG_H": 8,
+    "CORE_X": 23,
+    "CORE_Y": 23,
+    "START_GOLD": 50,
+    "MONTHS_YEAR": 12,
+    "WARNING_MONTH": 10,
+    "WIN_YEARS": 3,
+    "DIG_GOLD": 0,
+    "DIG_WORK": 1,
+    "BUILD_WORK": 1,
+    "REFUND_PCT": 0,
+    "ATTACK_MIN": 0,
+    "MAINT_RATE": 0,
+    "WORK_PER_MONSTER": 1,
+    "DEPLOY_POP_CAP": 12,
+    "RECOVERY_MONTHS": 2,
+    "CAMP_MAX_MONTH": 10,
+    "START_ORE_PER_CELL": 33,
+    "OUTER_ORE6_PER_CELL": 50,
+    "OUTER_ORE7_PER_CELL": 43,
+    "SHOP_RELIC_COST": 80,
+    "SHOP_BLUEPRINT_COST": 40,
+    "RUIN_EXPLORE_COST": 40,
+    "RUIN_WORK": 10,
+    "RUIN_WORK_PER_MONTH": 3
+  },
+  "buildings": {
+    "CORE": {
+      "name": "地下城核心",
+      "area": 4,
+      "cost": 0,
+      "work": 0,
+      "income": 0,
+      "labor": 0,
+      "yield_per_work": 0,
+      "shapes": [
+        "SQUARE"
+      ]
+    },
+    "MINE": {
+      "name": "金矿",
+      "area": 4,
+      "cost": 0,
+      "work": 4,
+      "income": 0,
+      "labor": 3,
+      "yield_per_work": 3,
+      "shapes": [
+        "SQUARE",
+        "I",
+        "T",
+        "L",
+        "S"
+      ]
+    }
+  },
+  "shapes": {
+    "SQUARE": [
+      [
+        0,
+        0
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        1
+      ]
+    ],
+    "I": [
+      [
+        0,
+        0
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        2,
+        0
+      ],
+      [
+        3,
+        0
+      ]
+    ],
+    "T": [
+      [
+        0,
+        0
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        2,
+        0
+      ],
+      [
+        1,
+        1
+      ]
+    ],
+    "L": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        1
+      ],
+      [
+        2,
+        1
+      ]
+    ],
+    "S": [
+      [
+        1,
+        0
+      ],
+      [
+        2,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        1
+      ]
+    ],
+    "RECT_1X2": [
+      [
+        0,
+        0
+      ],
+      [
+        1,
+        0
+      ]
+    ],
+    "RECT_2X3": [
+      [
+        0,
+        0
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        2,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        1
+      ],
+      [
+        2,
+        1
+      ]
+    ]
+  },
+  "monsters": {
+    "GOBLIN": {
+      "name": "哥布林",
+      "hp": 220,
+      "attack": 50,
+      "armor": 0,
+      "interval_ms": 1000,
+      "population": 1,
+      "labor": 1,
+      "maintenance": 0
+    },
+    "SKELETON": {
+      "name": "骷髅战士",
+      "hp": 380,
+      "attack": 50,
+      "armor": 30,
+      "interval_ms": 2000,
+      "population": 1,
+      "labor": 1,
+      "maintenance": 0
+    },
+    "ORC": {
+      "name": "兽人",
+      "hp": 550,
+      "attack": 120,
+      "armor": 20,
+      "interval_ms": 2000,
+      "population": 2,
+      "labor": 1,
+      "maintenance": 0
+    },
+    "TROLL": {
+      "name": "巨魔",
+      "hp": 1250,
+      "attack": 200,
+      "armor": 40,
+      "interval_ms": 3000,
+      "population": 4,
+      "labor": 1,
+      "maintenance": 0
+    },
+    "SLIME": {
+      "name": "史莱姆",
+      "hp": 280,
+      "attack": 0,
+      "armor": 0,
+      "interval_ms": 1500,
+      "ability": "corrode",
+      "effect": 10,
+      "population": 1,
+      "labor": 1,
+      "maintenance": 0
+    },
+    "BAT_SWARM": {
+      "name": "蝙蝠群",
+      "hp": 190,
+      "attack": 40,
+      "armor": 0,
+      "interval_ms": 1300,
+      "ability": "lowest_armor",
+      "target_count": 3,
+      "population": 1,
+      "labor": 1,
+      "maintenance": 0
+    },
+    "SKELETON_GIANT": {
+      "name": "骷髅巨人",
+      "hp": 880,
+      "attack": 100,
+      "armor": 50,
+      "interval_ms": 3200,
+      "ability": "stun",
+      "effect": 500,
+      "population": 3,
+      "labor": 1,
+      "maintenance": 0
+    }
+  },
+  "heroes": {
+    "GUARD": {
+      "name": "盾卫",
+      "hp": 420,
+      "attack": 80,
+      "armor": 30,
+      "interval_ms": 2000
+    },
+    "KNIGHT": {
+      "name": "骑士",
+      "hp": 700,
+      "attack": 120,
+      "armor": 40,
+      "interval_ms": 2500
+    },
+    "SCOUT": {
+      "name": "斥候",
+      "hp": 270,
+      "attack": 70,
+      "armor": 10,
+      "interval_ms": 1000
+    },
+    "ROGUE": {
+      "name": "盗贼",
+      "hp": 330,
+      "attack": 80,
+      "armor": 10,
+      "interval_ms": 1400,
+      "ability": "lowest_hp"
+    },
+    "ARCHER": {
+      "name": "弓箭手",
+      "hp": 280,
+      "attack": 40,
+      "armor": 0,
+      "interval_ms": 1100,
+      "ability": "front",
+      "target_count": 3
+    },
+    "EXECUTIONER": {
+      "name": "处刑人",
+      "hp": 750,
+      "attack": 99990,
+      "armor": 10,
+      "interval_ms": 5500
+    }
+  },
+  "waves": {
+    "1": [
+      "KNIGHT",
+      "GUARD",
+      "GUARD",
+      "SCOUT"
+    ],
+    "2": [
+      "KNIGHT",
+      "GUARD",
+      "GUARD",
+      "GUARD",
+      "SCOUT",
+      "ARCHER",
+      "ROGUE",
+      "SCOUT"
+    ],
+    "3": [
+      "KNIGHT",
+      "KNIGHT",
+      "GUARD",
+      "GUARD",
+      "GUARD",
+      "SCOUT",
+      "EXECUTIONER",
+      "ARCHER",
+      "ROGUE",
+      "SCOUT"
+    ]
+  },
+  "initial": {
+    "GOBLIN": 4,
+    "CORE": 1
+  },
+  "wave_pools": {
+    "1": [
+      {
+        "id": "Y1",
+        "name": "均衡",
+        "heroes": [
+          "KNIGHT",
+          "GUARD",
+          "GUARD",
+          "SCOUT"
+        ]
+      },
+      {
+        "id": "Y1_RUSH",
+        "name": "快攻",
+        "heroes": [
+          "KNIGHT",
+          "SCOUT",
+          "SCOUT",
+          "SCOUT"
+        ]
+      }
+    ],
+    "2": [
+      {
+        "id": "Y2",
+        "name": "均衡",
+        "heroes": [
+          "KNIGHT",
+          "GUARD",
+          "GUARD",
+          "GUARD",
+          "SCOUT",
+          "ARCHER",
+          "ROGUE",
+          "SCOUT"
+        ]
+      },
+      {
+        "id": "Y2_ARMORED",
+        "name": "重甲",
+        "heroes": [
+          "KNIGHT",
+          "GUARD",
+          "GUARD",
+          "GUARD",
+          "GUARD",
+          "ARCHER",
+          "ROGUE",
+          "SCOUT"
+        ]
+      },
+      {
+        "id": "Y2_ROGUES",
+        "name": "双盗贼",
+        "heroes": [
+          "KNIGHT",
+          "GUARD",
+          "GUARD",
+          "SCOUT",
+          "SCOUT",
+          "ARCHER",
+          "ROGUE",
+          "ROGUE"
+        ]
+      }
+    ],
+    "3": [
+      {
+        "id": "Y3",
+        "name": "均衡",
+        "heroes": [
+          "KNIGHT",
+          "KNIGHT",
+          "GUARD",
+          "GUARD",
+          "GUARD",
+          "SCOUT",
+          "EXECUTIONER",
+          "ARCHER",
+          "ROGUE",
+          "SCOUT"
+        ]
+      },
+      {
+        "id": "Y3_ROGUES",
+        "name": "双盗贼",
+        "heroes": [
+          "KNIGHT",
+          "KNIGHT",
+          "GUARD",
+          "GUARD",
+          "SCOUT",
+          "SCOUT",
+          "ARCHER",
+          "ROGUE",
+          "ROGUE",
+          "SCOUT"
+        ]
+      },
+      {
+        "id": "Y3_VOLLEY",
+        "name": "重甲与齐射",
+        "heroes": [
+          "KNIGHT",
+          "GUARD",
+          "GUARD",
+          "GUARD",
+          "GUARD",
+          "EXECUTIONER",
+          "ARCHER",
+          "ARCHER",
+          "ARCHER",
+          "ARCHER"
+        ]
+      }
+    ]
+  },
+  "deploy": {
+    "1": {
+      "squads": 1,
+      "population": 12
+    },
+    "2": {
+      "squads": 1,
+      "population": 12
+    },
+    "3": {
+      "squads": 1,
+      "population": 12
+    }
+  },
+  "blueprints": {
+    "BP_WORKSHOP": {
+      "name": "苦工棚",
+      "pool": "Y1",
+      "cost": 40,
+      "shape": "RECT_2X3",
+      "area": 6,
+      "work": 6,
+      "grants": [
+        {
+          "type": "GOBLIN",
+          "count": 4
+        }
+      ]
+    },
+    "BP_BONE_PILE": {
+      "name": "骨头堆",
+      "pool": "Y1",
+      "cost": 39,
+      "shape": "SQUARE",
+      "area": 4,
+      "work": 4,
+      "grants": [
+        {
+          "type": "SKELETON",
+          "count": 3
+        }
+      ]
+    },
+    "BP_IRON_POST": {
+      "name": "铁骨岗哨",
+      "pool": "Y1",
+      "cost": 36,
+      "shape": "SQUARE",
+      "area": 4,
+      "work": 4,
+      "grants": [
+        {
+          "type": "ORC",
+          "count": 1
+        },
+        {
+          "type": "SKELETON",
+          "count": 1
+        }
+      ]
+    },
+    "BP_OOZE_BONES": {
+      "name": "粘液骨堆",
+      "pool": "Y1",
+      "cost": 37,
+      "shape": "SQUARE",
+      "area": 4,
+      "work": 5,
+      "grants": [
+        {
+          "type": "SKELETON",
+          "count": 2
+        },
+        {
+          "type": "SLIME",
+          "count": 1
+        }
+      ]
+    },
+    "BP_ORC_DEN": {
+      "name": "恶臭兽人房",
+      "pool": "Y2_3",
+      "cost": 46,
+      "shape": "SQUARE",
+      "area": 4,
+      "work": 5,
+      "grants": [
+        {
+          "type": "ORC",
+          "count": 2
+        }
+      ]
+    },
+    "BP_SLIME_PIT": {
+      "name": "史莱姆坑",
+      "pool": "Y2_3",
+      "cost": 34,
+      "shape": "SQUARE",
+      "area": 4,
+      "work": 4,
+      "grants": [
+        {
+          "type": "SLIME",
+          "count": 3
+        }
+      ]
+    },
+    "BP_BAT_CAVE": {
+      "name": "蝙蝠洞穴",
+      "pool": "Y2_3",
+      "cost": 32,
+      "shape": "SQUARE",
+      "area": 4,
+      "work": 4,
+      "grants": [
+        {
+          "type": "BAT_SWARM",
+          "count": 2
+        }
+      ]
+    },
+    "BP_CAULDRON": {
+      "name": "沸腾大锅",
+      "pool": "Y2_3",
+      "cost": 56,
+      "shape": "RECT_2X3",
+      "area": 6,
+      "work": 6,
+      "grants": [
+        {
+          "type": "TROLL",
+          "count": 1
+        }
+      ]
+    },
+    "BP_GIANT_BONES": {
+      "name": "巨骨堆",
+      "pool": "Y2_3",
+      "cost": 40,
+      "shape": "RECT_2X3",
+      "area": 6,
+      "work": 6,
+      "grants": [
+        {
+          "type": "SKELETON_GIANT",
+          "count": 1
+        }
+      ]
+    },
+    "BP_GREENSKIN": {
+      "name": "绿皮窝点",
+      "pool": "Y2_3",
+      "cost": 31,
+      "shape": "SQUARE",
+      "area": 4,
+      "work": 4,
+      "grants": [
+        {
+          "type": "ORC",
+          "count": 1
+        },
+        {
+          "type": "GOBLIN",
+          "count": 1
+        }
+      ]
+    },
+    "BP_DRIP_CAVE": {
+      "name": "滴水洞穴",
+      "pool": "Y2_3",
+      "cost": 28,
+      "shape": "SQUARE",
+      "area": 4,
+      "work": 4,
+      "grants": [
+        {
+          "type": "SLIME",
+          "count": 1
+        },
+        {
+          "type": "BAT_SWARM",
+          "count": 1
+        }
+      ]
+    },
+    "BP_BAT_SHACK": {
+      "name": "蝠栖破屋",
+      "pool": "Y2_3",
+      "cost": 26,
+      "shape": "SQUARE",
+      "area": 4,
+      "work": 4,
+      "grants": [
+        {
+          "type": "GOBLIN",
+          "count": 1
+        },
+        {
+          "type": "BAT_SWARM",
+          "count": 1
+        }
+      ]
+    },
+    "SM_GOBLIN": {
+      "name": "哥布林小窝",
+      "pool": "SMALL",
+      "cost": 20,
+      "shape": "RECT_1X2",
+      "area": 2,
+      "work": 4,
+      "grants": [
+        {
+          "type": "GOBLIN",
+          "count": 2
+        }
+      ]
+    },
+    "SM_SKELETON": {
+      "name": "碎骨小堆",
+      "pool": "SMALL",
+      "cost": 28,
+      "shape": "RECT_1X2",
+      "area": 2,
+      "work": 4,
+      "grants": [
+        {
+          "type": "SKELETON",
+          "count": 2
+        }
+      ]
+    },
+    "SM_ORC": {
+      "name": "兽人哨棚",
+      "pool": "SMALL",
+      "cost": 28,
+      "shape": "RECT_1X2",
+      "area": 2,
+      "work": 4,
+      "grants": [
+        {
+          "type": "ORC",
+          "count": 1
+        }
+      ]
+    },
+    "SM_BAT_SWARM": {
+      "name": "蝙蝠栖架",
+      "pool": "SMALL",
+      "cost": 12,
+      "shape": "RECT_1X2",
+      "area": 2,
+      "work": 4,
+      "grants": [
+        {
+          "type": "BAT_SWARM",
+          "count": 1
+        }
+      ]
+    },
+    "SM_SLIME": {
+      "name": "粘液浅洼",
+      "pool": "SMALL",
+      "cost": 12,
+      "shape": "RECT_1X2",
+      "area": 2,
+      "work": 4,
+      "grants": [
+        {
+          "type": "SLIME",
+          "count": 1
+        }
+      ]
+    }
+  },
+  "camp_monsters": {
+    "WOLF": {
+      "name": "狼",
+      "hp": 220,
+      "attack": 70,
+      "armor": 0,
+      "interval_ms": 900
+    },
+    "DIRE_WOLF": {
+      "name": "恐狼",
+      "hp": 480,
+      "attack": 120,
+      "armor": 10,
+      "interval_ms": 1300
+    },
+    "GOLEM_S": {
+      "name": "小石头人",
+      "hp": 320,
+      "attack": 70,
+      "armor": 20,
+      "interval_ms": 2000
+    },
+    "GOLEM_M": {
+      "name": "中石头人",
+      "hp": 580,
+      "attack": 90,
+      "armor": 40,
+      "interval_ms": 2600
+    },
+    "GOLEM_L": {
+      "name": "大石头人",
+      "hp": 980,
+      "attack": 120,
+      "armor": 50,
+      "interval_ms": 3200
+    },
+    "BANDIT": {
+      "name": "强盗",
+      "hp": 260,
+      "attack": 80,
+      "armor": 10,
+      "interval_ms": 1100
+    },
+    "DWARF": {
+      "name": "矮人",
+      "hp": 380,
+      "attack": 70,
+      "armor": 20,
+      "interval_ms": 1600
+    },
+    "BLAST_MINER": {
+      "name": "雷管矿工",
+      "hp": 300,
+      "attack": 55,
+      "armor": 10,
+      "interval_ms": 1800,
+      "ability": "front_armor_break",
+      "target_count": 3,
+      "effect": 10
+    },
+    "MURLOC_SWORD": {
+      "name": "持剑鱼人",
+      "hp": 290,
+      "attack": 90,
+      "armor": 10,
+      "interval_ms": 1200
+    },
+    "MURLOC_HOOK": {
+      "name": "鱼人钩手",
+      "hp": 250,
+      "attack": 90,
+      "armor": 0,
+      "interval_ms": 1300,
+      "ability": "rightmost"
+    },
+    "GHOST": {
+      "name": "幽灵",
+      "hp": 280,
+      "attack": 75,
+      "armor": 0,
+      "interval_ms": 1100
+    },
+    "SHELL_BEETLE": {
+      "name": "硬壳甲虫",
+      "hp": 400,
+      "attack": 50,
+      "armor": 70,
+      "interval_ms": 1600
+    },
+    "PULSING_FLESH": {
+      "name": "搏动血肉",
+      "hp": 7200,
+      "attack": 90,
+      "armor": 0,
+      "interval_ms": 1800,
+      "ability": "front",
+      "target_count": 3
+    },
+    "PLAGUE_VINE": {
+      "name": "疫藤",
+      "hp": 420,
+      "attack": 75,
+      "armor": 20,
+      "interval_ms": 1400
+    }
+  },
+  "relics": {
+    "GIFT_LOAN": {
+      "order": 1,
+      "name": "地城发展贷款",
+      "pool": "GIFT",
+      "params": [
+        100,
+        50,
+        2
+      ],
+      "desc": "开局+100金；第2、3年1月初各自动扣50金（可扣负）"
+    },
+    "GIFT_TEMP_LABOR": {
+      "order": 2,
+      "name": "临时劳工",
+      "pool": "GIFT",
+      "params": [
+        2,
+        1
+      ],
+      "desc": "第1年1~12月每月额外+2通用劳力"
+    },
+    "GIFT_EXTRA_BP": {
+      "order": 3,
+      "name": "额外蓝图",
+      "pool": "GIFT",
+      "params": [
+        1
+      ],
+      "desc": "开局获得1张随机小型蓝图"
+    },
+    "GIFT_COMPASS": {
+      "order": 4,
+      "name": "斥候罗盘",
+      "pool": "GIFT",
+      "params": [
+        3
+      ],
+      "desc": "开局揭示最近3处问号（按最少挖掘工作量排序），不挖通"
+    },
+    "GIFT_PICKAXE": {
+      "order": 5,
+      "name": "采矿工具",
+      "pool": "GIFT",
+      "params": [
+        1,
+        1
+      ],
+      "desc": "第1年内金矿每点实际采矿劳力额外+1金，照常扣储量"
+    },
+    "GIFT_VOUCHER": {
+      "order": 6,
+      "name": "工匠奖券",
+      "pool": "GIFT",
+      "params": [
+        1,
+        1
+      ],
+      "desc": "第1年首座年度怪物建筑付费合法落位后立即完工（限1次）"
+    },
+    "GIFT_SANATORIUM": {
+      "order": 7,
+      "name": "王城疗养院",
+      "pool": "GIFT",
+      "params": [
+        1
+      ],
+      "desc": "本局首场实际战斗后自动消耗，我方参战者免疗养（仍受同月不重战限制）"
+    },
+    "SHOP_TACTICS": {
+      "order": 8,
+      "name": "怪物兵法",
+      "pool": "SHOP",
+      "params": [
+        1
+      ],
+      "desc": "单队出战人口容量上限+1（12→13），年防与营地均生效"
+    },
+    "SHOP_STEEL_SHIELD": {
+      "order": 9,
+      "name": "巨大钢盾",
+      "pool": "SHOP",
+      "params": [
+        1,
+        10
+      ],
+      "desc": "开场时我方最前1名怪物本场+10护甲"
+    },
+    "SHOP_WHETSTONE": {
+      "order": 10,
+      "name": "磨刃石",
+      "pool": "SHOP",
+      "params": [
+        2,
+        12
+      ],
+      "desc": "开场时我方最后2名怪物本场各+12攻击"
+    },
+    "SHOP_ARMOR_WEDGE": {
+      "order": 11,
+      "name": "破甲楔",
+      "pool": "SHOP",
+      "params": [
+        1,
+        10
+      ],
+      "desc": "开场时最前1名敌方单位本场-10护甲，最低为0"
+    },
+    "SHOP_DULL_CURSE": {
+      "order": 12,
+      "name": "钝刃咒",
+      "pool": "SHOP",
+      "params": [
+        2,
+        8
+      ],
+      "desc": "开场时最后2名敌方单位本场各-8攻击，最低为0"
+    },
+    "RUIN_ECHO_BELL": {
+      "order": 13,
+      "name": "回声钟",
+      "pool": "RUIN",
+      "params": [
+        6
+      ],
+      "desc": "开场时上阵每种怪物中站位最靠左的1只本场+6攻击"
+    },
+    "RUIN_TERRACOTTA": {
+      "order": 14,
+      "name": "陶俑军令",
+      "pool": "RUIN",
+      "params": [
+        30
+      ],
+      "desc": "开场时上阵只数最多的兵种每名成员生命+30%（向下取整，同数取最左种）"
+    },
+    "CAMP_WAR_CRY": {
+      "order": 15,
+      "name": "战争怒吼",
+      "pool": "CAMP_1",
+      "params": [
+        2000,
+        20
+      ],
+      "desc": "开战起2000ms内（含2000ms）本队所有单位+20攻击"
+    },
+    "CAMP_SHATTER_CANNON": {
+      "order": 16,
+      "name": "碎甲炮",
+      "pool": "CAMP_2",
+      "params": [
+        2,
+        10
+      ],
+      "desc": "开场时摧毁敌方最前2名单位10点护甲，最低为0"
+    },
+    "SHOP_DUST_TRAP": {
+      "order": 17,
+      "name": "沙尘陷阱",
+      "pool": "SHOP",
+      "params": [
+        500
+      ],
+      "desc": "所有敌方单位首次行动延后500ms"
+    },
+    "CAMP_BOULDER_TOSS": {
+      "order": 18,
+      "name": "巨石投掷",
+      "pool": "CAMP_1",
+      "params": [
+        3,
+        3000
+      ],
+      "desc": "开场时眩晕敌方最前3名单位3000ms"
+    },
+    "CAMP_AMBUSH": {
+      "order": 19,
+      "name": "暗处偷袭",
+      "pool": "CAMP_1",
+      "params": [
+        6
+      ],
+      "desc": "本队前6次造成生命伤害的攻击无视目标护甲（腐蚀不计）"
+    },
+    "CAMP_DEEP_SLASH": {
+      "order": 20,
+      "name": "深海斩击",
+      "pool": "CAMP_2",
+      "params": [
+        4,
+        200
+      ],
+      "desc": "本队前4次造成生命伤害的攻击暴击（攻击提升至200%再减甲，腐蚀不计）"
+    },
+    "CAMP_ETHEREAL": {
+      "order": 21,
+      "name": "飘渺形态",
+      "pool": "CAMP_2",
+      "params": [
+        4
+      ],
+      "desc": "本队前4次受到的攻击不造成生命伤害（开场直伤不计）"
+    },
+    "CAMP_SHELL_CHIME": {
+      "order": 22,
+      "name": "叠壳催鸣",
+      "pool": "CAMP_3",
+      "params": [
+        20,
+        100
+      ],
+      "desc": "本队每名单位每次出手后自身间隔-20ms，最低100ms"
+    },
+    "CAMP_FLESH_SURGE": {
+      "order": 23,
+      "name": "腐肉回涌",
+      "pool": "CAMP_3",
+      "params": [
+        1000,
+        1
+      ],
+      "desc": "每1000ms本队存活单位回复最大生命的1%（向上取整）"
+    },
+    "CAMP_MIASMA": {
+      "order": 24,
+      "name": "蚀力瘴毒",
+      "pool": "CAMP_3",
+      "params": [
+        2500,
+        1
+      ],
+      "desc": "每2500ms所有存活敌方单位攻击-1，最低0"
+    },
+    "RUIN_TWIN_MIRROR": {
+      "order": 25,
+      "name": "双生镜",
+      "pool": "RUIN",
+      "params": [
+        2000,
+        25
+      ],
+      "desc": "开场在首位身前召出镜像存在2000ms，25%攻/最大生命（向下取整），完整继承甲/间隔/技能"
+    },
+    "SHOP_FIREBALL_TRAP": {
+      "order": 26,
+      "name": "火球陷阱",
+      "pool": "SHOP",
+      "params": [
+        50,
+        10,
+        200
+      ],
+      "desc": "开场对最前敌方造成当前生命50%伤害（向下取10倍数、上限200，无视护甲），早于放逐"
+    },
+    "RUIN_BANISH_SEAL": {
+      "order": 27,
+      "name": "放逐门印",
+      "pool": "RUIN",
+      "params": [
+        6000
+      ],
+      "desc": "开场火球后炮阵前将最前敌方移出战场6000ms，暂停计时不可选中"
+    },
+    "RUIN_ASH_BATTERY": {
+      "order": 28,
+      "name": "灰烬炮阵",
+      "pool": "RUIN",
+      "params": [
+        60
+      ],
+      "desc": "开场对所有在场敌方造成60点伤害（独立减甲，最低0）"
+    },
+    "SHOP_HASTE_CHARM": {
+      "order": 29,
+      "name": "加速护符",
+      "pool": "SHOP",
+      "params": [
+        2
+      ],
+      "desc": "开场初始化后选我方最后2名在场单位0ms立即出手1次（无视眩晕）"
+    },
+    "RUIN_DEATH_DRUM": {
+      "order": 30,
+      "name": "绝响战鼓",
+      "pool": "RUIN",
+      "params": [
+        80
+      ],
+      "desc": "我方怪物阵亡时立即按有效攻击出手1次，最终生命伤害×80%向下取整（镜像不触发）"
+    }
+  },
+  "relic_order": [
+    "GIFT_LOAN",
+    "GIFT_TEMP_LABOR",
+    "GIFT_EXTRA_BP",
+    "GIFT_COMPASS",
+    "GIFT_PICKAXE",
+    "GIFT_VOUCHER",
+    "GIFT_SANATORIUM",
+    "SHOP_TACTICS",
+    "SHOP_STEEL_SHIELD",
+    "SHOP_WHETSTONE",
+    "SHOP_ARMOR_WEDGE",
+    "SHOP_DULL_CURSE",
+    "RUIN_ECHO_BELL",
+    "RUIN_TERRACOTTA",
+    "CAMP_WAR_CRY",
+    "CAMP_SHATTER_CANNON",
+    "SHOP_DUST_TRAP",
+    "CAMP_BOULDER_TOSS",
+    "CAMP_AMBUSH",
+    "CAMP_DEEP_SLASH",
+    "CAMP_ETHEREAL",
+    "CAMP_SHELL_CHIME",
+    "CAMP_FLESH_SURGE",
+    "CAMP_MIASMA",
+    "RUIN_TWIN_MIRROR",
+    "SHOP_FIREBALL_TRAP",
+    "RUIN_BANISH_SEAL",
+    "RUIN_ASH_BATTERY",
+    "SHOP_HASTE_CHARM",
+    "RUIN_DEATH_DRUM"
+  ],
+  "ruins": {
+    "RUIN_ECHO": {
+      "name": "和鸣大殿",
+      "relic": "RUIN_ECHO_BELL"
+    },
+    "RUIN_TERRACOTTA": {
+      "name": "列阵俑室",
+      "relic": "RUIN_TERRACOTTA"
+    },
+    "RUIN_MIRROR": {
+      "name": "照影武场",
+      "relic": "RUIN_TWIN_MIRROR"
+    },
+    "RUIN_ALTAR": {
+      "name": "殉战祭台",
+      "relic": "RUIN_DEATH_DRUM"
+    },
+    "RUIN_BATTERY": {
+      "name": "残火炮垒",
+      "relic": "RUIN_ASH_BATTERY"
+    },
+    "RUIN_SEAL": {
+      "name": "封门石室",
+      "relic": "RUIN_BANISH_SEAL"
+    }
+  },
+  "camps": {
+    "CAMP_WOLVES": {
+      "name": "狼穴",
+      "tier": 1,
+      "relic": "CAMP_WAR_CRY",
+      "garrison": [
+        "DIRE_WOLF",
+        "DIRE_WOLF",
+        "DIRE_WOLF",
+        "WOLF",
+        "WOLF",
+        "WOLF",
+        "WOLF"
+      ]
+    },
+    "CAMP_ROCKS": {
+      "name": "岩石堆",
+      "tier": 1,
+      "relic": "CAMP_BOULDER_TOSS",
+      "garrison": [
+        "GOLEM_L",
+        "GOLEM_M",
+        "GOLEM_M",
+        "GOLEM_S",
+        "GOLEM_S",
+        "GOLEM_S"
+      ]
+    },
+    "CAMP_BANDITS": {
+      "name": "强盗营地",
+      "tier": 1,
+      "relic": "CAMP_AMBUSH",
+      "garrison": [
+        "BANDIT",
+        "BANDIT",
+        "BANDIT",
+        "BANDIT",
+        "BANDIT",
+        "BANDIT",
+        "BANDIT",
+        "BANDIT",
+        "BANDIT"
+      ]
+    },
+    "CAMP_DWARVES": {
+      "name": "矮人雷管队",
+      "tier": 2,
+      "relic": "CAMP_SHATTER_CANNON",
+      "garrison": [
+        "DWARF",
+        "DWARF",
+        "DWARF",
+        "DWARF",
+        "DWARF",
+        "DWARF",
+        "BLAST_MINER",
+        "BLAST_MINER"
+      ]
+    },
+    "CAMP_MURLOCS": {
+      "name": "鱼人巢穴",
+      "tier": 2,
+      "relic": "CAMP_DEEP_SLASH",
+      "garrison": [
+        "MURLOC_SWORD",
+        "MURLOC_SWORD",
+        "MURLOC_SWORD",
+        "MURLOC_SWORD",
+        "MURLOC_SWORD",
+        "MURLOC_HOOK",
+        "MURLOC_HOOK",
+        "MURLOC_HOOK",
+        "MURLOC_HOOK"
+      ]
+    },
+    "CAMP_GHOSTS": {
+      "name": "幽灵宅邸",
+      "tier": 2,
+      "relic": "CAMP_ETHEREAL",
+      "garrison": [
+        "GHOST",
+        "GHOST",
+        "GHOST",
+        "GHOST",
+        "GHOST",
+        "GHOST",
+        "GHOST",
+        "GHOST",
+        "GHOST",
+        "GHOST"
+      ]
+    },
+    "CAMP_BEETLES": {
+      "name": "硬壳虫窟",
+      "tier": 3,
+      "relic": "CAMP_SHELL_CHIME",
+      "garrison": [
+        "SHELL_BEETLE",
+        "SHELL_BEETLE",
+        "SHELL_BEETLE",
+        "SHELL_BEETLE",
+        "SHELL_BEETLE",
+        "SHELL_BEETLE",
+        "SHELL_BEETLE",
+        "SHELL_BEETLE",
+        "SHELL_BEETLE",
+        "SHELL_BEETLE",
+        "SHELL_BEETLE",
+        "SHELL_BEETLE",
+        "SHELL_BEETLE",
+        "SHELL_BEETLE",
+        "SHELL_BEETLE",
+        "SHELL_BEETLE"
+      ]
+    },
+    "CAMP_FLESH": {
+      "name": "搏动肉窖",
+      "tier": 3,
+      "relic": "CAMP_FLESH_SURGE",
+      "garrison": [
+        "PULSING_FLESH"
+      ]
+    },
+    "CAMP_VINES": {
+      "name": "瘴藤囚笼",
+      "tier": 3,
+      "relic": "CAMP_MIASMA",
+      "garrison": [
+        "PLAGUE_VINE",
+        "PLAGUE_VINE",
+        "PLAGUE_VINE",
+        "PLAGUE_VINE",
+        "PLAGUE_VINE",
+        "PLAGUE_VINE",
+        "PLAGUE_VINE",
+        "PLAGUE_VINE",
+        "PLAGUE_VINE",
+        "PLAGUE_VINE"
+      ]
+    }
+  },
+  "digest": "b3e71dfbb31769f2bc62dd8a2c9b37476693521cfecb340c0573aaabf17c4f39"
+}

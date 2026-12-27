@@ -7,11 +7,24 @@ static func add_unit(state: Dictionary, type: String) -> void:
 	state.roster[type] = state.roster.get(type, 0) + 1
 
 
-static func deploy_limit(rules: Dictionary, year: int) -> Dictionary:
+static func deploy_cap_bonus(relics: Array, rules: Dictionary) -> int:
+	if not relics.has("SHOP_TACTICS"):
+		return 0
+	var def: Dictionary = rules.get("relics", {}).get("SHOP_TACTICS", {})
+	var params: Array = def.get("params", [1])
+	return int(params[0]) if not params.is_empty() else 1
+
+
+static func deploy_limit(rules: Dictionary, year: int, extra_cap: int = 0) -> Dictionary:
 	if rules.has("deploy") and rules.deploy.has(str(year)):
 		var row: Dictionary = rules.deploy[str(year)]
-		return {"squads": int(row.squads), "command": int(row.command)}
-	return {"squads": 1_000_000, "command": int(rules.globals.SQUAD_CAP)}
+		if row.has("population"):
+			var cap := int(row.population) + extra_cap
+			return {"squads": int(row.squads), "population": cap, "command": cap, "metric": "population"}
+		var cmd := int(row.command) + extra_cap
+		return {"squads": int(row.squads), "command": cmd, "metric": "command"}
+	var legacy := int(rules.globals.SQUAD_CAP) + extra_cap
+	return {"squads": 1_000_000, "command": legacy, "metric": "command"}
 
 
 static func nonempty_count(squads: Array) -> int:
@@ -22,12 +35,13 @@ static func nonempty_count(squads: Array) -> int:
 	return count
 
 
-static func validate_formation(squads: Variant, units: Array, rules: Dictionary, year: int = 1) -> String:
+static func validate_formation(squads: Variant, units: Array, rules: Dictionary, year: int = 1, extra_cap: int = 0) -> String:
 	if not squads is Array:
 		return "编队格式无效"
 	var used := {}
-	var limits := deploy_limit(rules, year)
-	var cap: int = limits.command
+	var limits := deploy_limit(rules, year, extra_cap)
+	var metric: String = limits.metric
+	var cap: int = limits.population if metric == "population" else limits.command
 	var deployed := 0
 	for squad in squads:
 		if not squad is Array:
@@ -39,8 +53,11 @@ static func validate_formation(squads: Variant, units: Array, rules: Dictionary,
 			if used.has(id):
 				return "同一单位不能重复出战"
 			used[id] = true
-			points += int(rules.monsters[units[id - 1].type].command)
+			var stats: Dictionary = rules.monsters[units[id - 1].type]
+			points += int(stats.population if metric == "population" else stats.command)
 			if points > cap:
+				if metric == "population":
+					return "单队人口容量不能超过 %d" % cap
 				return "单队指挥点不能超过 %d" % cap
 		if not squad.is_empty():
 			deployed += 1
