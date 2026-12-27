@@ -337,6 +337,73 @@ func run() -> void:
 		expect(ui.modal == "" and str(preload("res://domain/world/events.gd").find_ruin_order(ui.state, ruin_id).mode) == "dismantle",
 			"can switch directly to dismantle after cancelling explore")
 
+	# 6d. Dig to a near CAMP (ensure month <= 10), click on board -> Camp Expedition screen -> fight -> replay -> recovering units!
+	var near_camp := {}
+	for sa in ui.state.sites:
+		if str(sa.kind) == "CAMP" and str(sa.band) == "near":
+			near_camp = sa
+			break
+	if not near_camp.is_empty():
+		var camp_id := str(near_camp.id)
+		if not bool(near_camp.get("connected", false)):
+			var cpath := _shortest_dig_path(ui.state, near_camp)
+			for c: Vector2i in cpath:
+				ui._submit({"op": "dig", "a": c, "b": c})
+			for _m in 4:
+				if bool(preload("res://domain/world/events.gd").find_site(ui.state, camp_id).get("connected", false)):
+					break
+				ui._action("continue_month")
+				await process_frame
+				if ui.modal == "intel":
+					ui._action("close")
+					await process_frame
+		var live_camp := preload("res://domain/world/events.gd").find_site(ui.state, camp_id)
+		if bool(live_camp.get("connected", false)) and int(ui.state.month) <= 10:
+			# Ensure winning squad (add giants + bats + skeletons + slimes)
+			ui._action("cheats")
+			await process_frame
+			ui._debug_command({"op": "debug_units", "type": "SKELETON_GIANT", "count": 2})
+			ui._debug_command({"op": "debug_units", "type": "BAT_SWARM", "count": 8})
+			ui._debug_command({"op": "debug_units", "type": "SKELETON", "count": 4})
+			ui._debug_command({"op": "debug_units", "type": "SLIME", "count": 2})
+			ui._close_cheats()
+			await process_frame
+			ui._press(live_camp.cells[0])
+			await process_frame
+			expect(ui.modal == "camp" and ui.overlay != null and ui.overlay.is_camp_mode(),
+				"clicking connected camp opens Camp Expedition overlay")
+			var pred := {}
+			for recipe in [[["TROLL", 3]], [["SKELETON_GIANT", 2], ["BAT_SWARM", 6]], [["SKELETON", 4], ["BAT_SWARM", 8]], [["TROLL", 1], ["SKELETON", 3], ["SLIME", 2], ["BAT_SWARM", 3]]]:
+				var camp_sq: Array = []
+				for item in recipe:
+					var got := 0
+					for u in ui.state.units:
+						if str(u.type) == str(item[0]) and got < int(item[1]):
+							camp_sq.append(int(u.id))
+							got += 1
+				ui._camp_command({"op": "formation", "squads": [camp_sq]})
+				await process_frame
+				pred = ui.session.predict_camp(camp_id)
+				if bool(pred.get("won", false)):
+					break
+			expect(bool(pred.get("won", false)) and ui.overlay.areas.has("camp_fight"),
+				"winning camp squad enables camp_fight button in expedition screen")
+			ui._camp_fight(camp_id, str(pred.key))
+			await process_frame
+			expect(ui.overlay != null and bool(preload("res://domain/world/events.gd").find_site(ui.state, camp_id).get("resolved", false)),
+				"camp_fight resolves camp and launches camp battle replay")
+			ui._return_to_game()
+			await process_frame
+			expect(ui.modal == "" and ui.state.relics.has(str(live_camp.payload.relic_id)),
+				"returning from camp replay returns to manage with camp relic owned")
+			# Open Army overlay to verify greyed-out recovering units draw cleanly!
+			ui._action("army")
+			await process_frame
+			expect(ui.overlay != null and not ui.overlay.recovering_ids.is_empty(),
+				"army overlay displays greyed-out recovering units cleanly")
+			ui._return_to_game()
+			await process_frame
+
 	# 7. Advance to Month 10 (intel briefing) -> Month 12 (prepare) -> fight -> replay -> report -> next_year -> Y2 pick_blueprints
 	while ui.state.phase == "manage":
 		ui._action("continue_month")

@@ -76,7 +76,88 @@ static func nonempty_count(squads: Array) -> int:
 	return count
 
 
-static func validate_formation(squads: Variant, units: Array, rules: Dictionary, year: int = 1, extra_cap: int = 0) -> String:
+static func add_months(year: int, month: int, delta: int) -> Vector2i:
+	var total := (year - 1) * 12 + (month - 1) + delta
+	return Vector2i(total / 12 + 1, (total % 12) + 1)
+
+
+static func is_unit_available(unit: Dictionary, year: int, month: int) -> bool:
+	if not unit.has("recover_until"):
+		return true
+	var r: Variant = unit.recover_until
+	if r is Vector2i:
+		return year > r.x or (year == r.x and month >= r.y)
+	return true
+
+
+static func fought_this_month(unit: Dictionary, year: int, month: int) -> bool:
+	var lf: Variant = unit.get("last_fought", Vector2i(-1, -1))
+	return lf is Vector2i and lf.x == year and lf.y == month
+
+
+static func can_unit_fight(unit: Dictionary, year: int, month: int) -> bool:
+	return is_unit_available(unit, year, month) and not fought_this_month(unit, year, month)
+
+
+static func deployed_unit_ids(squads: Array) -> Array:
+	var ids: Array = []
+	for squad in squads:
+		if squad is Array:
+			for id in squad:
+				ids.append(int(id))
+	return ids
+
+
+static func apply_post_battle_recovery(state: Dictionary, rules: Dictionary,
+		unit_ids: Array, is_year_end: bool) -> Dictionary:
+	var year := int(state.get("year", 1))
+	var month := int(state.get("month", 1))
+	var out := {"waived": false, "recover_until": Vector2i.ZERO, "affected_ids": unit_ids.duplicate()}
+	if unit_ids.is_empty():
+		return out
+	var target_set := {}
+	for raw_id in unit_ids:
+		target_set[int(raw_id)] = true
+
+	var flags: Dictionary = state.get("relic_flags", {})
+	var has_sanatorium: bool = state.get("relics", []).has("GIFT_SANATORIUM") and not bool(flags.get("sanatorium_used", false))
+	var recovery_months := int(rules.get("globals", {}).get("RECOVERY_MONTHS", 2))
+
+	if has_sanatorium:
+		if not state.has("relic_flags"):
+			state.relic_flags = {}
+		state.relic_flags.sanatorium_used = true
+		out.waived = true
+		for u in state.get("units", []):
+			if target_set.has(int(u.id)):
+				u.last_fought = Vector2i(year, month)
+		return out
+
+	var until := Vector2i(year + 1, 1 + recovery_months) if is_year_end else add_months(year, month, recovery_months)
+	out.recover_until = until
+	for u in state.get("units", []):
+		if target_set.has(int(u.id)):
+			u.recover_until = until
+			u.last_fought = Vector2i(year, month)
+
+	# Strip recovering units from formation drafts so they appear greyed-out in the pool.
+	if state.has("squads"):
+		var cleaned: Array = []
+		for squad in state.squads:
+			if not squad is Array:
+				continue
+			var kept: Array = []
+			for id in squad:
+				if not target_set.has(int(id)):
+					kept.append(id)
+			if not kept.is_empty():
+				cleaned.append(kept)
+		state.squads = cleaned
+	return out
+
+
+static func validate_formation(squads: Variant, units: Array, rules: Dictionary,
+		year: int = 1, extra_cap: int = 0, month: int = 0, check_same_month: bool = false) -> String:
 	if not squads is Array:
 		return "编队格式无效"
 	var by_id := {}
@@ -96,8 +177,15 @@ static func validate_formation(squads: Variant, units: Array, rules: Dictionary,
 				return "单位不存在"
 			if used.has(id):
 				return "同一单位不能重复出战"
+			var u: Dictionary = by_id[id]
+			if month > 0:
+				if not is_unit_available(u, year, month):
+					var until: Vector2i = u.recover_until
+					return "单位 #%d 正在疗养（第 %d 年 %02d 月初归队），不可编入出战" % [id, until.x, until.y]
+				if check_same_month and fought_this_month(u, year, month):
+					return "单位 #%d 本月已参战，同月不可重复出征" % id
 			used[id] = true
-			var stats: Dictionary = rules.monsters[by_id[id].type]
+			var stats: Dictionary = rules.monsters[u.type]
 			points += int(stats.population if metric == "population" else stats.command)
 			if points > cap:
 				if metric == "population":

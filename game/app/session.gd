@@ -46,6 +46,8 @@ func _init(rules: Dictionary, seed_value: int = -1) -> void:
 	_state.seed = seed_value if seed_value >= 0 else randi()
 	if _is_v003():
 		_state.relics = []
+		_state.relic_flags = {}
+		_state.camp_result = {}
 		var generated := MapGen.generate(_rules, _state.seed)
 		if generated.ok:
 			for k in ["mine_shapes", "shapes", "terrain", "dug", "ore", "deposits", "caves", "sites", "opening_witness"]:
@@ -126,6 +128,15 @@ func predict() -> Dictionary:
 	return Oracle.predict(_state, _rules)
 
 
+func predict_camp(site_id: String) -> Dictionary:
+	if not _is_v003():
+		return {"status": "error", "won": false, "title": "无法预测", "reason": "当前版本不支持远古营地", "key": ""}
+	var site := Events.find_site(_state, site_id)
+	if site.is_empty() or str(site.get("kind", "")) != "CAMP" or bool(site.get("resolved", false)):
+		return {"status": "error", "won": false, "title": "无法预测", "reason": "远古营地不存在或已清理", "key": ""}
+	return Oracle.predict_battle(_state, _rules, {"mode": "camp", "camp_id": str(site.payload.camp_id)})
+
+
 func _roads() -> Dictionary:
 	return Layout.roads(_state.dug, _state.buildings, _state.orders)
 
@@ -155,6 +166,7 @@ func _completion_times(first: Dictionary) -> Dictionary:
 		"recruits": _state.recruits.duplicate(true)}
 	if _is_v003():
 		sim.ore = _state.ore.duplicate()
+		sim.terrain = _state.terrain.duplicate()
 		sim.relics = _state.get("relics", []).duplicate()
 		sim.deposits = _state.get("deposits", [])
 		sim.sites = _state.get("sites", []).duplicate(true)
@@ -262,11 +274,11 @@ func preview(cmd: Dictionary) -> Dictionary:
 				return _result("本版已取消招募站，请通过怪物蓝图建造获取怪物")
 			return _result(Army.validate_recruit(_state, _rules, cmd, Month.resolve(_state, _rules)))
 		"formation":
-			return _result(Army.validate_formation(cmd.get("squads"), _state.units, _rules, _state.year, extra_cap))
+			return _result(Army.validate_formation(cmd.get("squads"), _state.units, _rules, _state.year, extra_cap, _state.month, false))
 		"fight":
 			if _state.phase != "prepare":
 				return _result("尚未进入战前确认")
-			var illegal := Army.validate_formation(_state.squads, _state.units, _rules, _state.year, extra_cap)
+			var illegal := Army.validate_formation(_state.squads, _state.units, _rules, _state.year, extra_cap, _state.month, false)
 			if not illegal.is_empty():
 				return _result(illegal)
 		"cancel", "reorder", "prioritize", "cancel_recruit", "reorder_recruit":
@@ -313,6 +325,13 @@ func preview(cmd: Dictionary) -> Dictionary:
 			if not pause_check.ok:
 				return _result(str(pause_check.reason))
 			return _result("", pause_check.order.cells)
+		"camp_fight":
+			if not _is_v003():
+				return _result("当前版本不支持远古营地出征")
+			var camp_check := Events.validate_camp_fight(_state, _rules, _roads(), cmd)
+			if not camp_check.ok:
+				return _result(str(camp_check.reason))
+			return _result("", camp_check.site.cells)
 		"end":
 			pass
 		_:
@@ -457,6 +476,9 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 			_state.result = outcome
 			Campaign.archive_year(_state, _rules, outcome)
 			_log.defend(_state, _rules, outcome)
+			if _is_v003():
+				var deployed := Army.deployed_unit_ids(_state.squads)
+				_state.last_recovery = Army.apply_post_battle_recovery(_state, _rules, deployed, true)
 			_state.phase = "report"
 		"next_year":
 			Campaign.begin_next_year(_state, _rules)
@@ -489,9 +511,18 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 		"ruin_pause":
 			var pause_check := Events.validate_ruin_pause(_state, cmd)
 			pause_check.order.paused = bool(pause_check.paused)
+		"camp_fight":
+			var camp_check := Events.validate_camp_fight(_state, _rules, _roads(), cmd)
+			var camp_outcome := Combat.simulate_battle(_state, _rules, {"mode": "camp", "camp_id": camp_check.camp_id})
+			if not camp_outcome.ok or not camp_outcome.won:
+				push_error(str(camp_outcome.get("reason", "营地出征结算异常")))
+				return _result(str(camp_outcome.get("reason", "营地战斗未能取胜")))
+			_state.camp_result = camp_outcome
+			var camp_commit := Events.commit_camp_victory(_state, _rules, camp_check)
+			_state.last_recovery = camp_commit.recovery
 		"end":
 			_end_month()
-	if cmd.op in ["build", "debug_build", "cancel", "demolish", "move", "shop_buy"]:
+	if cmd.op in ["build", "debug_build", "cancel", "demolish", "move", "shop_buy", "camp_fight"]:
 		_refresh_sites()
 	if cmd.op not in ["end", "fight", "next_year", "debug_date"]:
 		_log.operation(cmd, phase, first_id, _next_id, result.cells)

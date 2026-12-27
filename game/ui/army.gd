@@ -4,7 +4,9 @@ extends Control
 signal command(cmd: Dictionary)
 signal closed()
 signal fight_requested()
+signal camp_fight_requested(site_id: String, oracle_key: String)
 
+const ArmyRules = preload("res://domain/army/army.gd")
 const Draw = preload("res://ui/draw.gd")
 const HoverDetail = preload("res://ui/hover_detail.gd")
 const Recruit = preload("res://ui/army/recruit.gd")
@@ -24,7 +26,11 @@ const HERO_ROW_H := 50
 var state: Dictionary
 var rules: Dictionary
 var icons: Dictionary
+var camp_site: Dictionary = {}
 var actors := {}
+var unit_by_id := {}
+var recovering_ids := {}
+var fought_this_month_ids := {}
 var pool := []
 var counts := {}
 var areas := {}
@@ -49,7 +55,25 @@ var oracle_pending := false
 var oracle_token := 0
 
 
+func is_camp_mode() -> bool:
+	return not camp_site.is_empty()
+
+
+func is_unit_locked(id: int) -> bool:
+	return recovering_ids.has(id) or (is_camp_mode() and fought_this_month_ids.has(id))
+
+
+func _locked_reason(id: int) -> String:
+	if recovering_ids.has(id):
+		var until: Vector2i = recovering_ids[id]
+		return "单位 #%d 正在疗养（第 %d 年 %02d 月初归队），不可编入出战" % [id, until.x, until.y]
+	if is_camp_mode() and fought_this_month_ids.has(id):
+		return "单位 #%d 本月已参战，同月不可重复出征营地" % id
+	return ""
+
+
 func setup(snapshot: Dictionary, definitions: Dictionary, art: Dictionary) -> void:
+	camp_site = {}
 	size = Vector2(1440, 900)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -67,6 +91,33 @@ func setup(snapshot: Dictionary, definitions: Dictionary, art: Dictionary) -> vo
 	refresh(snapshot, "")
 
 
+func setup_camp(snapshot: Dictionary, definitions: Dictionary, art: Dictionary,
+		site: Dictionary, camp_oracle: Dictionary) -> void:
+	size = Vector2(1440, 900)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	rules = definitions
+	icons = art
+	camp_site = site.duplicate(true)
+	team_page = 0
+	pool_page = 0
+	queue_page = 0
+	recruit_page = 0
+	counts.clear()
+	for kind in rules.monsters:
+		counts[kind] = 1
+	get_window().focus_exited.connect(_clear_right_targets)
+	add_child(detail)
+	refresh_camp(snapshot, "", site, camp_oracle)
+
+
+func refresh_camp(snapshot: Dictionary, message: String, site: Dictionary, camp_oracle: Dictionary) -> void:
+	camp_site = site.duplicate(true)
+	oracle = camp_oracle.duplicate(true)
+	oracle_pending = false
+	refresh(snapshot, message)
+
+
 func refresh(snapshot: Dictionary, message: String) -> void:
 	var previous_key := str(oracle.get("key", ""))
 	state = snapshot
@@ -74,17 +125,37 @@ func refresh(snapshot: Dictionary, message: String) -> void:
 	_clear_pick()
 	_clear_right_targets()
 	actors.clear()
+	unit_by_id.clear()
+	recovering_ids.clear()
+	fought_this_month_ids.clear()
 	pool.clear()
 	var deployed := {}
 	for squad in state.squads:
 		for id in squad:
 			deployed[id] = true
+	var year := int(state.get("year", 1))
+	var month := int(state.get("month", 1))
+	var active_pool: Array = []
+	var locked_pool: Array = []
 	for actor in state.units:
-		actors[actor.id] = actor.type
-		if not deployed.has(actor.id):
-			pool.append(actor.id)
+		var uid := int(actor.id)
+		actors[uid] = actor.type
+		unit_by_id[uid] = actor
+		if not ArmyRules.is_unit_available(actor, year, month):
+			recovering_ids[uid] = actor.recover_until
+		if ArmyRules.fought_this_month(actor, year, month):
+			fought_this_month_ids[uid] = true
+		if not deployed.has(uid):
+			if is_unit_locked(uid):
+				locked_pool.append(uid)
+			else:
+				active_pool.append(uid)
+	pool.append_array(active_pool)
+	pool.append_array(locked_pool)
 	_clamp_pages()
-	if state.phase == "prepare":
+	if is_camp_mode():
+		oracle_pending = false
+	elif state.phase == "prepare":
 		var next: Dictionary = state.get("oracle", {})
 		if next.is_empty() or str(next.get("key", "")) != previous_key or oracle.is_empty():
 			oracle_pending = true
@@ -154,11 +225,11 @@ func _pager(key: String, x: int, y: int, page: int, total: int) -> void:
 	_button(key + ":1", x + 116, y, 34, 32, ">", false, 17, page + 1 < total)
 
 
-func _portrait(kind: String, x: int, y: int, side: int) -> void:
+func _portrait(kind: String, x: int, y: int, side: int, tint := Color.WHITE) -> void:
 	if icons.has(kind):
-		draw_texture_rect(icons[kind], Rect2(x, y, side, side), false)
+		draw_texture_rect(icons[kind], Rect2(x, y, side, side), false, tint)
 	else:
-		var unit: Dictionary = rules.monsters.get(kind, rules.heroes.get(kind, {}))
+		var unit: Dictionary = rules.monsters.get(kind, rules.heroes.get(kind, rules.get("camp_monsters", {}).get(kind, {})))
 		_label(x, y + side * 3 / 4, str(unit.get("name", "?")).left(1),
 			side / 2, Draw.VIOLET, side, HORIZONTAL_ALIGNMENT_CENTER)
 
@@ -171,7 +242,10 @@ func _draw() -> void:
 	_box(0, 0, 1440, 900, Draw.INK)
 	_box(0, 0, 1440, 80, Draw.PANEL)
 	_box(0, 78, 1440, 2, Draw.EDGE)
-	if state.phase == "prepare":
+	if is_camp_mode():
+		Prepare.camp_header(self)
+		Prepare.camp_panel(self)
+	elif state.phase == "prepare":
 		Prepare.header(self)
 		Prepare.invaders(self)
 	else:
@@ -233,7 +307,15 @@ func _footer() -> void:
 			rules.monsters[actors[picked]].name, picked]
 		tint = Draw.MINT
 	_label(46, 861, message, 17, tint)
-	if state.phase == "prepare":
+	if is_camp_mode():
+		var max_month := int(rules.globals.get("CAMP_MAX_MONTH", 10))
+		var can_launch: bool = bool(camp_site.get("connected", false)) \
+			and int(state.month) <= max_month \
+			and not oracle_pending \
+			and str(oracle.get("status", "")) == "ready" \
+			and bool(oracle.get("won", false))
+		_button("camp_fight", 1118, 835, 276, 40, "确认出征清理营地", true, 18, can_launch)
+	elif state.phase == "prepare":
 		_button("fight", 1142, 835, 252, 40, "开始战斗", true, 20)
 	else:
 		_label(1174, 861, "编组更改即时生效", 16, Draw.MINT, 218, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -251,6 +333,8 @@ func _process(dt: float) -> void:
 			if area_key.begins_with("hero:"):
 				var wave: Array = state.hero_lineup.heroes
 				definition = rules.heroes[wave[int(arg)]]
+			elif area_key.begins_with("camp_enemy:"):
+				definition = rules.get("camp_monsters", {}).get(arg, {})
 			else:
 				definition = rules.monsters[arg]
 			var roster_lines := _stats_and_ability(definition)
@@ -270,7 +354,12 @@ func _process(dt: float) -> void:
 	var cost_val := _command_cost(id)
 	var cost_tag := "人口" if Formation.limits(self).get("metric", "command") == "population" else "{command}"
 	lines.append("占 %d 点%s · 提供 %d 点{work}/月" % [cost_val, cost_tag, unit.labor])
-	if team < 0:
+	if recovering_ids.has(id):
+		var until: Vector2i = recovering_ids[id]
+		lines.append("疗养中 · 第 %d 年 %02d 月初归队（期间不可工作或出战）" % [until.x, until.y])
+	elif fought_this_month_ids.has(id):
+		lines.append("本月已参战（同月不可再次出征营地）")
+	elif team < 0:
 		lines.append("未编组，不会出战。拖入小队或右键加入。")
 	else:
 		var slot := int(key.get_slice(":", 2))
@@ -323,8 +412,11 @@ func _gui_input(event: InputEvent) -> void:
 	if event.button_index == MOUSE_BUTTON_RIGHT:
 		if event.pressed:
 			if picked < 0 and id >= 0:
-				right_position = pointer
 				var source := int(key.get_slice(":", 1))
+				if source < 0 and is_unit_locked(id):
+					hint = _locked_reason(id)
+					return
+				right_position = pointer
 				right_source_is_pool = source < 0
 				right_targets[id] = source
 			else:
@@ -355,6 +447,10 @@ func _gui_input(event: InputEvent) -> void:
 		if not slot:
 			_activate(key)
 		elif picked < 0 and id >= 0:
+			var source := int(key.get_slice(":", 1))
+			if source < 0 and is_unit_locked(id):
+				hint = _locked_reason(id)
+				return
 			press_at = pointer
 			pressed_id = id
 			picked = id
@@ -385,6 +481,8 @@ func _mark_right_targets(pos: Vector2) -> void:
 		var source := int(key.get_slice(":", 1))
 		var id := int(key.get_slice(":", 3))
 		if id >= 0 and (source < 0) == right_source_is_pool:
+			if source < 0 and is_unit_locked(id):
+				continue
 			right_targets[id] = source
 	right_position = pos
 
@@ -459,6 +557,7 @@ func _activate(key: String) -> void:
 	match op:
 		"close": closed.emit()
 		"fight": fight_requested.emit()
+		"camp_fight": camp_fight_requested.emit(str(camp_site.get("id", "")), str(oracle.get("key", "")))
 		"pool": pool_page += i
 		"teams": team_page += i
 		"queue": queue_page += i

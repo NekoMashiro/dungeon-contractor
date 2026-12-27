@@ -445,4 +445,4 @@ func _badge(cells: Array, turns: int) -> void:
             draw_rect(Rect2(p+Vector2i(x,7), Vector2(3,3)), palette[0])
         return
     draw_string(preload("res://fonts/DungeonSC.ttf"), Vector2(p)+Vector2(0,13),
-        str(turns), HORIZONTAL_ALIGNMENT_CENTER, 17, 14, palette[turns])
+        str(turns), HORIZONTAL_ALIGNMENT_CENTER, 17, 14, palette[mini(turns, palette.size() - 1)])

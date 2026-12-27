@@ -208,7 +208,7 @@ func _draw() -> void:
     if host.modal in ["intel", "report"]:
         return
     host.areas.clear()
-    if host.modal in ["prepare","army"]:
+    if host.modal in ["prepare","army","camp"]:
         _box(0,0,1440,900,INK)
         return
     _header()
@@ -248,7 +248,13 @@ func _header() -> void:
     var forecast := "预计 %+d" % f.net
     _label(forecast_x,39,forecast,17,RED if f.balance < 0 or f.net < 0 else MINT)
     Resources.draw(self,"population",650,19)
-    _label(684,39,"怪物 %d 只 · 劳力 %d" % [host.state.units.size(), host.state.labor],19,MINT)
+    var rec_cnt := 0
+    for u in host.state.get("units", []):
+        var ru: Variant = u.get("recover_until", null)
+        if ru is Vector2i and (int(host.state.year) < ru.x or (int(host.state.year) == ru.x and int(host.state.month) < ru.y)):
+            rec_cnt += 1
+    var pop_text := "怪物 %d 只 · 劳力 %d" % [host.state.units.size(), host.state.labor] if rec_cnt == 0 else "怪物 %d(%d疗) · 劳力 %d" % [host.state.units.size(), rec_cnt, host.state.labor]
+    _label(684,39,pop_text,18 if rec_cnt > 0 else 19,MINT)
     Resources.draw(self,"labor",934,19)
     _label(966,39,"施工可用  %d" % f.available,19)
     _label(1148,39,"第 %d 年 %02d 月" % [host.state.year,host.state.month],20)
@@ -742,16 +748,17 @@ func _shop_dialog() -> void:
 func _ruin_eta_text(active_order: Dictionary, work: int, cap: int) -> String:
     var y := int(host.state.year)
     var m := int(host.state.month)
+    var rem_work := work
     if not active_order.is_empty():
+        rem_work = maxi(1, int(active_order.work) - int(active_order.progress))
         if bool(active_order.get("paused", false)):
-            var rem_work := maxi(1, int(active_order.work) - int(active_order.progress))
             var min_m := ceili(float(rem_work) / float(maxi(1, cap)))
             return "已暂停（恢复后最快还需 %d 次月结）" % min_m
         var eta: int = host.state.eta.get(active_order.id, 0)
         if eta > 0:
             var fin := Events.add_months(y, m, eta - 1)
             return "预计第 %d 年 %02d 月末完工（%d 次月结）" % [fin.x, fin.y, eta]
-    var fastest := ceili(float(work) / float(maxi(1, cap)))
+    var fastest := ceili(float(rem_work) / float(maxi(1, cap)))
     var fin_fast := Events.add_months(y, m, fastest - 1)
     return "最快 %d 次月结（第 %d 年 %02d 月末）" % [fastest, fin_fast.x, fin_fast.y]
 

@@ -443,14 +443,14 @@ func _modal(value: String) -> void:
 		elif state.phase == "pick_blueprints":
 			value = "pick_blueprints"
 	modal = value
-	if value not in ["shop", "ruin"]:
+	if value not in ["shop", "ruin", "camp"]:
 		active_site_id = ""
 	menu = false
 	_stop_map_gesture()
 	areas.clear()
 	intel.briefing_cards.clear()
 	detail.clear()
-	board.visible = value not in ["prepare", "army", "intel", "report"]
+	board.visible = value not in ["prepare", "army", "camp", "intel", "report"]
 	_redraw()
 
 
@@ -460,7 +460,7 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if overlay != null:
-		if modal == "army" and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		if modal in ["army", "camp"] and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 			_return_to_game()
 			get_viewport().set_input_as_handled()
 		return
@@ -593,7 +593,7 @@ func _action(key: String) -> void:
 				page = 0
 				_tool("select")
 				_modal("pick_blueprints" if state.phase == "pick_blueprints" else "")
-				_notice("第 %d 年开始。全员已免费恢复，请先选定本年 2 张怪物蓝图。" % state.year)
+				_notice("第 %d 年开始。请先选定本年 2 张怪物蓝图（年末参战单位 3 月初归队）。" % state.year)
 		"fight":
 			var outcome: Dictionary = session.dispatch({"op":"fight","revision":state.revision})
 			if not outcome.ok:
@@ -830,6 +830,65 @@ func _return_to_game() -> void:
 	_modal("report" if state.phase == "report" else "")
 
 
+func _open_camp(site: Dictionary) -> void:
+	if overlay != null:
+		return
+	_tool("select")
+	active_site_id = str(site.id)
+	_modal("camp")
+	var army := Army.new()
+	overlay = army
+	army.size = size
+	add_child(army)
+	army.closed.connect(_return_to_game)
+	army.command.connect(_camp_command)
+	army.camp_fight_requested.connect(_camp_fight)
+	army.setup_camp(state, rules, portraits, site, session.predict_camp(active_site_id))
+
+
+func _camp_command(cmd: Dictionary) -> void:
+	cmd.revision = state.revision
+	var response: Dictionary = session.dispatch(cmd)
+	if response.ok:
+		_sync()
+	if overlay != null:
+		overlay.call("refresh_camp", state, response.reason, active_site(), session.predict_camp(active_site_id))
+
+
+func _camp_fight(site_id: String, oracle_key: String) -> void:
+	var site := Events.find_site(state, site_id)
+	var rname := str(rules.relics.get(str(site.get("payload", {}).get("relic_id", "")), {}).get("name", ""))
+	var response: Dictionary = session.dispatch({
+		"op": "camp_fight", "site_id": site_id, "oracle_key": oracle_key, "revision": state.revision,
+	})
+	if not response.ok:
+		if overlay != null:
+			overlay.call("refresh_camp", state, response.reason, active_site(), session.predict_camp(site_id))
+		return
+	if overlay != null:
+		overlay.hide()
+		overlay.queue_free()
+		overlay = null
+	_sync()
+	var rec: Dictionary = state.get("last_recovery", {})
+	var rec_msg := "王城疗养院已免除本次疗养！" if bool(rec.get("waived", false)) else (
+		"参战怪物已进入疗养（第 %d 年 %02d 月初归队），当月可用劳力已刷新。" % [rec.recover_until.x, rec.recover_until.y]
+		if rec.get("recover_until", Vector2i.ZERO) != Vector2i.ZERO else ""
+	)
+	_notice("成功清理【%s】，获得遗物【%s】！%s" % [str(site.get("name", "营地")), rname, rec_msg])
+	_replay_camp()
+
+
+func _replay_camp() -> void:
+	_modal("")
+	var replay := Replay.new()
+	overlay = replay
+	replay.size = size
+	add_child(replay)
+	replay.finished.connect(_return_to_game)
+	replay.setup(state.camp_result.duplicate(true), rules)
+
+
 func _army_command(cmd: Dictionary) -> void:
 	cmd.revision = state.revision
 	var response: Dictionary = session.dispatch(cmd)
@@ -951,6 +1010,8 @@ func _press(cell: Vector2i) -> void:
 					elif str(site.get("kind", "")) == "RUIN":
 						active_site_id = str(site.id)
 						_modal("ruin")
+					elif str(site.get("kind", "")) == "CAMP":
+						_open_camp(site)
 					elif not bool(site.get("connected", false)):
 						_notice("【%s】仅已侦察，尚未与核心道路连通，挖通后才可交互。" % str(site.get("name", "事件")))
 					else:

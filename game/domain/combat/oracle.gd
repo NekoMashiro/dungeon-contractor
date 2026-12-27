@@ -17,7 +17,9 @@ static func predict_battle(state: Dictionary, rules: Dictionary, options: Dictio
 		"key": _snapshot_key_for(state, rules, setup),
 	}
 	var extra_cap := Army.deploy_cap_bonus(setup.player_relics, rules)
-	var illegal := Army.validate_formation(state.squads, state.units, rules, int(state.get("year", 1)), extra_cap)
+	var month := int(state.get("month", 0))
+	var illegal := Army.validate_formation(state.squads, state.units, rules, int(state.get("year", 1)),
+		extra_cap, month, setup.mode == "camp")
 	if not illegal.is_empty():
 		result.status = "illegal"
 		result.reason = illegal
@@ -55,6 +57,7 @@ static func snapshot_key(state: Dictionary, rules: Dictionary, options: Dictiona
 static func _snapshot_key_for(state: Dictionary, rules: Dictionary, setup: Dictionary) -> String:
 	return JSON.stringify({
 		"year": int(state.get("year", 1)),
+		"month": int(state.get("month", 1)),
 		"mode": setup.mode,
 		"camp_id": setup.camp_id,
 		"units": state.units,

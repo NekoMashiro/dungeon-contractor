@@ -97,6 +97,8 @@ static func ability_target(unit: Dictionary) -> String:
 			return "攻击护甲最低的敌人" if targets == 1 else "最多打 %d 名最低护甲敌人" % targets
 		"lowest_hp":
 			return "攻击剩余生命最低的敌人" if targets == 1 else "攻击剩余生命最低的 %d 名敌人" % targets
+		"rightmost":
+			return "优先攻击最右侧存活敌人"
 	if targets > 1:
 		return "最多打前排 %d 名敌人" % targets
 	if is_executioner(unit):
@@ -109,6 +111,8 @@ static func ability_effect(unit: Dictionary) -> String:
 	match unit.get("ability", ""):
 		"corrode":
 			return "每次降低 %d 点护甲，不造成伤害" % effect
+		"front_armor_break":
+			return "命中后各自摧毁 %d 点护甲（最低为 0）" % effect
 		"stun":
 			return "延后下次攻击 %s 秒" % seconds_text(effect)
 	return ""

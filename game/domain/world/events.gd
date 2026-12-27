@@ -3,6 +3,8 @@ extends RefCounted
 ## core-road 4-neighbor reveal, live connectivity, interaction access gating, and shop trading.
 
 const Blueprints = preload("res://domain/world/blueprints.gd")
+const Army = preload("res://domain/army/army.gd")
+const Oracle = preload("res://domain/combat/oracle.gd")
 const DIRS := [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
 
 
@@ -291,7 +293,7 @@ static func validate_ruin_start(state: Dictionary, rules: Dictionary, roads: Dic
 	var cost := ruin_cost(rules, mode)
 	if cost < 0:
 		return {"ok": false, "reason": "遗迹处理方式无效（请选择探险或拆除）"}
-	if int(state.get("gold", 0)) < cost:
+	if cost > 0 and int(state.get("gold", 0)) < cost:
 		return {"ok": false, "reason": "金币不足（探险需要 %d 金）" % cost}
 
 	var g: Dictionary = rules.get("globals", {})
@@ -353,6 +355,68 @@ static func complete_ruin_order(state: Dictionary, rules: Dictionary, order: Dic
 	site.completed_mode = mode
 	resolve_site(state, site_id)
 	return out
+
+
+static func validate_camp_fight(state: Dictionary, rules: Dictionary, roads: Dictionary, cmd: Dictionary) -> Dictionary:
+	if str(state.get("phase", "")) != "manage":
+		return {"ok": false, "reason": "只能在经营阶段发起营地出征"}
+	var max_month := int(rules.get("globals", {}).get("CAMP_MAX_MONTH", 10))
+	var month := int(state.get("month", 1))
+	if month > max_month:
+		return {"ok": false, "reason": "11～12 月临近年末入侵，禁止发起营地出征"}
+	var site_id := str(cmd.get("site_id", ""))
+	if site_id.is_empty():
+		return {"ok": false, "reason": "请指定远古营地"}
+	var access := validate_interaction_access(state, site_id, roads)
+	if not access.ok:
+		return access
+	var site: Dictionary = access.site
+	if str(site.get("kind", "")) != "CAMP":
+		return {"ok": false, "reason": "该事件站点不是远古营地"}
+
+	var camp_id := str(site.get("payload", {}).get("camp_id", ""))
+	if not rules.get("camps", {}).has(camp_id):
+		return {"ok": false, "reason": "未知远古营地配置"}
+
+	var extra_cap := Army.deploy_cap_bonus(state.get("relics", []), rules)
+	var illegal := Army.validate_formation(state.get("squads", []), state.get("units", []), rules,
+		int(state.get("year", 1)), extra_cap, month, true)
+	if not illegal.is_empty():
+		return {"ok": false, "reason": illegal}
+	if Army.nonempty_count(state.get("squads", [])) == 0:
+		return {"ok": false, "reason": "请先编组出战队伍"}
+
+	var oracle := Oracle.predict_battle(state, rules, {"mode": "camp", "camp_id": camp_id})
+	var given_key := str(cmd.get("oracle_key", ""))
+	if given_key.is_empty() or given_key != str(oracle.key):
+		return {"ok": false, "reason": "编队或战场输入已变化，请重新使用水晶球预测"}
+	if str(oracle.status) != "ready" or not bool(oracle.won):
+		return {"ok": false, "reason": "水晶球预测未能取胜，无法确认出征"}
+
+	return {
+		"ok": true,
+		"reason": "",
+		"site": site,
+		"site_id": site_id,
+		"camp_id": camp_id,
+		"relic_id": str(site.get("payload", {}).get("relic_id", "")),
+		"oracle": oracle,
+	}
+
+
+static func commit_camp_victory(state: Dictionary, rules: Dictionary, checked: Dictionary) -> Dictionary:
+	var site_id := str(checked.site_id)
+	var relic_id := str(checked.relic_id)
+	var deployed := Army.deployed_unit_ids(state.get("squads", []))
+	grant_relic(state, rules, relic_id)
+	resolve_site(state, site_id)
+	var recovery := Army.apply_post_battle_recovery(state, rules, deployed, false)
+	return {
+		"site_id": site_id,
+		"camp_id": str(checked.camp_id),
+		"relic_id": relic_id,
+		"recovery": recovery,
+	}
 
 
 static func _make_shop_spec(relics: Array, small_bp: String) -> Dictionary:

@@ -135,8 +135,8 @@ func _update_detail(dt: float) -> void:
                 var current: int = hp[unit.id]
                 var health := "%d / %d" % [current, unit.max_hp]
                 var lines := HoverDetail.combat_stats(health, unit.attack, armor[unit.id], unit.interval)
-                var definitions: Dictionary = rules.monsters if side == 0 else rules.heroes
-                lines.append_array(HoverDetail.ability_lines(definitions.get(unit.type, unit)))
+                var definition: Dictionary = rules.monsters.get(unit.type, unit) if side == 0 else _enemy_def(unit.type)
+                lines.append_array(HoverDetail.ability_lines(definition))
                 if side == 1 and unit.initial < unit.max_hp:
                     lines.append("本场入场{hp} %d" % unit.initial)
                 var base_armor := int(unit.get("base_armor", unit.armor))
@@ -221,14 +221,20 @@ func _draw() -> void:
     unit_areas.clear()
     _box(0, 0, 1440, 900, INK)
     _box(0, 0, 1440, 88, PANEL)
-    _text(32, 53, "第 %d 年    /    勇者入侵" % result.year, 25, GOLD)
-    _button("skip", 1236, 23, 172, "查看年报" if ended else "跳过演出", true)
+    var is_camp := str(result.get("mode", "invasion")) == "camp"
+    if is_camp:
+        var camp_name := str(rules.get("camps", {}).get(str(result.get("camp_id", "")), {}).get("name", "远古营地"))
+        _text(32, 53, "远古营地出征    /    %s" % camp_name, 25, GOLD)
+        _button("skip", 1236, 23, 172, "返回地下城" if ended else "跳过演出", true)
+    else:
+        _text(32, 53, "第 %d 年    /    勇者入侵" % result.year, 25, GOLD)
+        _button("skip", 1236, 23, 172, "查看年报" if ended else "跳过演出", true)
     if encounter.is_empty():
         _text(0, 432, "无可出战小队", 36, RED, 1440)
         _text(0, 480, "未编组的怪物不参与防守。", 20, SUB, 1440)
         return
     if result.encounters.size() == 1:
-        _text(352, 51, "本场防御", 20)
+        _text(352, 51, "营地清理战" if is_camp else "本场防御", 20)
     else:
         _text(352, 51, "第 %d / %d 场    ·    第 %d 小队" % [round_index + 1, result.encounters.size(), encounter.index + 1], 20)
     if not ended:
@@ -257,19 +263,31 @@ func _arena() -> void:
     _box(24, 337, 1392, 4, EDGE)
     _box(24, 337, 1392 * time / maxf(1, encounter.duration), 4, GOLD)
     _box(555, 313, 330, 51, INK)
+    var is_camp := str(result.get("mode", "invasion")) == "camp"
     var status := "暂停" if paused else "交战中"
     if time >= encounter.duration:
-        status = "防守成功" if encounter.won else ("防守失败" if ended or result.encounters.size() == 1 else "小队全灭")
+        if is_camp:
+            status = "清理成功" if encounter.won else "出征失败"
+        else:
+            status = "防守成功" if encounter.won else ("防守失败" if ended or result.encounters.size() == 1 else "小队全灭")
     _text(555, 346, "%s    /    %.2f 秒" % [status, time / 1000.0], 20, GOLD, 330)
-    _text(40, 130, "勇者    /    入侵方", 17, RED)
-    _text(40, 413, "怪物    /    防守方", 17, MINT)
+    _text(40, 130, "营地守军    /    敌方" if is_camp else "勇者    /    入侵方", 17, RED)
+    _text(40, 413, "出征队伍    /    我方" if is_camp else "怪物    /    防守方", 17, MINT)
     _text(1066, 130, "普通攻击优先打前排，技能可改变目标。", 16, SUB)
     _text(1115, 413, "阵型按小队内站位从左到右排列", 16, SUB)
 
 
+func _enemy_def(type: String) -> Dictionary:
+    if rules.heroes.has(type):
+        return rules.heroes[type]
+    return rules.get("camp_monsters", {}).get(type, {"name": type})
+
+
 func _name_of(side: int, i: int) -> String:
+    if side < 0 or side >= teams.size() or i < 0 or i >= teams[side].size():
+        return "效果"
     var type: String = teams[side][i].type
-    return rules.monsters[type].name if side == 0 else rules.heroes[type].name
+    return str(rules.monsters.get(type, {"name": type}).name) if side == 0 else str(_enemy_def(type).get("name", type))
 
 
 func _team(side: int) -> void:
@@ -305,7 +323,13 @@ func _team(side: int) -> void:
         var fade := 0.0 if alive else clampf(elapsed / 340.0, 0.0, 1.0)
         var pos := Vector2(cx - 36 + shake - entry * 28, y + 22 + motion + idle + fade * 6).round()
         var modulate_color := Color(1,1,1,(1.0-entry)*(1.0-fade))
-        draw_texture_rect(icons[unit.type], Rect2(pos, Vector2(72, 72)), false, modulate_color)
+        if icons.has(unit.type):
+            draw_texture_rect(icons[unit.type], Rect2(pos, Vector2(72, 72)), false, modulate_color)
+        else:
+            var badge_fill := Color(0.38, 0.16, 0.22, modulate_color.a) if side == 1 else Color(0.14, 0.34, 0.32, modulate_color.a)
+            _box(pos.x + 8, pos.y + 8, 56, 56, badge_fill)
+            draw_rect(Rect2(pos.x + 8, pos.y + 8, 56, 56), Color(tint.r, tint.g, tint.b, modulate_color.a), false, 2)
+            _text(pos.x + 8, pos.y + 47, _name_of(side, i).left(1), 28, Color(PAPER.r, PAPER.g, PAPER.b, modulate_color.a), 56)
         _box(x + 10, y + 101, w - 20, 6, EDGE)
         _box(x + 10, y + 101, (w - 20) * current / unit.max_hp, 6, tint)
         _text(x, y + 126, "%d / %d" % [current, unit.max_hp] if alive else "阵亡", 14, tint if alive else SUB, w)

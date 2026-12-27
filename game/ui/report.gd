@@ -33,6 +33,7 @@ func _draw() -> void:
 	Draw.right(self, 1344, 146, "勇者剩余生命   %d" % result.remaining, 21)
 	Draw.box(self, 92, 200, 470, 512, Draw.PANEL, Draw.EDGE)
 	Draw.label(self, 124, 251, "年度收支", 24, Draw.GOLD)
+	var event_spend: int = int(totals.get("shop_buy", 0)) + int(totals.get("ruin_start", 0))
 	var rows := [
 		["生产收入", totals.get("income", 0)],
 		["建造支出", totals.get("build", 0)],
@@ -41,6 +42,8 @@ func _draw() -> void:
 		["怪物总数", host.state.units.size()],
 		["月度总劳动力", host.state.labor],
 	]
+	if event_spend != 0:
+		rows.insert(2, ["事件消费", event_spend])
 	if int(totals.get("upkeep", 0)) != 0:
 		rows.insert(1, ["怪物维护", totals.upkeep])
 	if totals.has("debug_gold"):
@@ -72,7 +75,7 @@ func _draw() -> void:
 		Draw.hud_button(self, host.areas, host.over, "later", 1180, 644, 126, 42, "下一页")
 	var advancing: bool = str(host.state.ending) == "continue"
 	var notes := {
-		"continue": "次年全员免费恢复，保留金币、建筑、编队与在途订单。",
+		"continue": "参战怪物次年 1～2 月疗养、3 月初归队（保留金币、建筑、遗物与在途订单）。",
 		"victory": "连续三年击退全部勇者，地下城已完成防御任务。",
 		"defeat": "第 %d 年防御失败，本局结束。可回看战斗或重新开局。" % host.state.year,
 	}

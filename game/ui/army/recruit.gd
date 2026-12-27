@@ -7,10 +7,12 @@ const Draw = preload("res://ui/draw.gd")
 
 static func header(host) -> void:
 	host._label(32, 51, "军团与编队", 28, Draw.GOLD)
+	var rec_n: int = host.recovering_ids.size()
+	var units_str := "%d 只" % host.state.units.size() if rec_n == 0 else "%d 只 (%d疗)" % [host.state.units.size(), rec_n]
 	var summary := [
 		[216, "金币", str(host.state.gold), Draw.GOLD, "gold"],
 		[380, "月度总劳动力", "%d 点 / 月" % host.state.labor, Draw.MINT, "labor"],
-		[606, "怪物总数", "%d 只" % host.state.units.size(), Draw.PAPER, "population"],
+		[606, "怪物总数", units_str, Draw.PAPER, "population"],
 		[796, "已编入出战", "%d / %d" % [host.state.units.size() - host.pool.size(), host.state.units.size()], Draw.MINT, ""],
 		[991, "经营日历", "第 %d 年   %02d 月" % [host.state.year, host.state.month], Draw.PAPER, ""],
 	]

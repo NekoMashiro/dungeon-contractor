@@ -147,17 +147,31 @@ static func slots(host, team: int, y: int, ids: Array, offset: int) -> void:
 
 static func unit_card(host, x: int, y: int, width: int, id: int, span: int, in_formation: bool, active: bool) -> void:
 	var kind: String = host.actors[id]
-	host._box(x, y, width, 70, Draw.CARD, Draw.GOLD if active else Draw.EDGE)
+	var locked: bool = host.is_unit_locked(id)
+	var recovering: bool = host.recovering_ids.has(id)
+	var fill: Color = Color("#181c26") if locked else Draw.CARD
+	var edge: Color = Color("#3a4254") if locked else (Draw.GOLD if active else Draw.EDGE)
+	host._box(x, y, width, 70, fill, edge)
+	var tint := Color(0.55, 0.58, 0.65, 0.68) if locked else Color.WHITE
 	if span > 1:
 		var portrait := 38 if width < 100 else 44
 		var label_x := x + portrait + 6
-		host._portrait(kind, x + 5, y + 9, portrait)
-		host._label(label_x, y + 27, host.rules.monsters[kind].name, 14 if width < 100 else 15)
+		host._portrait(kind, x + 5, y + 9, portrait, tint)
+		host._label(label_x, y + 27, host.rules.monsters[kind].name, 14 if width < 100 else 15, Draw.SUB if locked else Draw.PAPER)
 		host._label(label_x, y + 48, "#%d" % id, 13, Draw.SUB)
 	else:
 		var portrait := mini(44, width)
-		host._portrait(kind, x + (width - portrait) / 2, y + 1, portrait)
-		host._label(x, y + 61, "#%d" % id, 14, Draw.PAPER, width, HORIZONTAL_ALIGNMENT_CENTER)
+		host._portrait(kind, x + (width - portrait) / 2, y + 1, portrait, tint)
+		host._label(x, y + 61, "#%d" % id, 14, Draw.SUB if locked else Draw.PAPER, width, HORIZONTAL_ALIGNMENT_CENTER)
+	if locked:
+		var badge := "疗养" if recovering else "已战"
+		host._box(x + 2, y + 2, width - 4, 17, Color("#10131de0"))
+		host._label(x + 2, y + 15, badge, 11, Draw.RED if recovering else Draw.GOLD, width - 4, HORIZONTAL_ALIGNMENT_CENTER)
+		if recovering:
+			var until: Vector2i = host.recovering_ids[id]
+			host._box(x + 2, y + 51, width - 4, 17, Color("#10131de0"))
+			host._label(x + 2, y + 64, "%d月归" % until.y, 11, Draw.SUB, width - 4, HORIZONTAL_ALIGNMENT_CENTER)
+		return
 	if in_formation:
 		var segment := float(width) / span
 		for i in span:
@@ -173,6 +187,8 @@ static func assign_pool(host) -> void:
 	# Keep existing ranks intact and append each available unit to the first team with space.
 	var teams: Array = host.state.squads.duplicate(true)
 	for id in host.pool:
+		if host.is_unit_locked(id):
+			continue
 		var dest: int = first_joinable(host, teams, command_cost(host, id))
 		if dest < 0:
 			continue

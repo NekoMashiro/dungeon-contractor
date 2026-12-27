@@ -1,8 +1,9 @@
 extends SceneTree
-## Phase 4a + 4b + 4c tests: event site assignment quotas & determinism, diagonal vs 4-neighbor reveal,
+## Phase 4a + 4b + 4c + 4d tests: event site assignment quotas & determinism, diagonal vs 4-neighbor reveal,
 ## core-road connectivity, scouted-vs-connected interaction gating, resolve_site clearance,
 ## shop trading (relics 80g, small blueprints 40g, single purchase, SHOP_TACTICS +1 cap),
-## and ruins (explore 40g / dismantle 0g, 3/month cap with overflow, pause, cancel refund & switch, completion).
+## ruins (explore 40g / dismantle 0g, 3/month cap with overflow, pause, cancel refund & switch, completion),
+## and ancient camps (read-only Crystal Ball, oracle_key gate, M11-12 ban, relic-only reward, no repeat).
 
 const Session = preload("res://app/session.gd")
 const Events = preload("res://domain/world/events.gd")
@@ -26,7 +27,8 @@ func _initialize() -> void:
 	_test_shop_buy_rules_and_session_flow()
 	_test_shop_tactics_raises_deploy_cap()
 	_test_ruins_cap_pause_cancel_switch_and_completion()
-	print("Phase 4a+4b+4c events checks: %d, failures: %d" % [checks, failures])
+	_test_ancient_camps_oracle_gate_and_victory()
+	print("Phase 4a+4b+4c+4d events checks: %d, failures: %d" % [checks, failures])
 	quit(0 if failures == 0 else 1)
 
 
@@ -666,12 +668,31 @@ func _test_ruins_cap_pause_cancel_switch_and_completion() -> void:
 		"cancelled ruin keeps identical relic & blueprint (no re-roll)")
 
 	# Switch to dismantle (0g), verify progress starts at 0, then cancel & re-start explore!
+	# Also verify 0-gold dismantle is STILL allowed even if state.gold < 0 (e.g. after GIFT_LOAN repayment)!
+	var neg_gold_state := s._state.duplicate(true)
+	neg_gold_state.gold = -25
+	var neg_dismantle := Events.validate_ruin_start(neg_gold_state, rules, s._roads(), {"site_id": r0_id, "mode": "dismantle"})
+	var neg_explore := Events.validate_ruin_start(neg_gold_state, rules, s._roads(), {"site_id": r0_id, "mode": "explore"})
+	_check(neg_dismantle.ok and not neg_explore.ok,
+		"0-gold ruin dismantle allowed under negative gold (-25g), while 40g explore is rejected")
+
 	_check(s.dispatch({"op": "ruin_start", "site_id": r0_id, "mode": "dismantle", "revision": v.revision}).ok,
 		"can switch to dismantle after cancelling explore")
+	# Queue a trailing dig behind a ruin so _completion_times() simulates ruin completion + remaining order (P0-1 regression)!
 	v = s.view()
 	var r0_dis := Events.find_ruin_order(v, r0_id)
 	_check(int(r0_dis.progress) == 0 and int(r0_dis.cost) == 0,
 		"switched ruin task starts fresh at progress=0 and cost=0")
+	# Queue a 1-tile dig while paused ruin1 sits behind it to exercise multi-order ETA simulation with ruin completion.
+	s.dispatch({"op": "ruin_start", "site_id": r1_id, "mode": "dismantle", "revision": v.revision})
+	v = s.view()
+	var r1_tmp := Events.find_ruin_order(v, r1_id)
+	s.dispatch({"op": "ruin_pause", "id": int(r1_tmp.id), "paused": true, "revision": v.revision})
+	var v_eta := s.view() # triggers _completion_times() where r0_dis completes while r1_tmp remains!
+	_check(int(v_eta.eta.get(r0_dis.id, 0)) > 0 and not bool(Events.find_site(v_eta, r0_id).resolved),
+		"ETA simulation completing ruin alongside another order does not crash or mutate live state")
+	s.dispatch({"op": "cancel", "id": int(r1_tmp.id), "revision": v_eta.revision})
+	v = s.view()
 	_check(s.dispatch({"op": "cancel", "id": int(r0_dis.id), "revision": v.revision}).ok,
 		"cancel dismantle before switching back to explore")
 
@@ -727,3 +748,134 @@ func _test_ruins_cap_pause_cancel_switch_and_completion() -> void:
 		_check(v.dug.has(c) and int(v.terrain[c]) == 1, "completed ruin0 cell %s becomes buildable dug floor" % str(c))
 	_check(not s.dispatch({"op": "ruin_start", "site_id": r0_id, "mode": "dismantle", "revision": v.revision}).ok,
 		"completed ruin rejects further tasks (cannot claim second reward)")
+
+
+func _test_ancient_camps_oracle_gate_and_victory() -> void:
+	var s := Session.new(rules, 31)
+	var v := s.view()
+	s.dispatch({"op": "pick_blueprints", "ids": [v.annual_offers[0], v.annual_offers[1]], "revision": v.revision})
+	v = s.view()
+	s.dispatch({"op": "debug_units", "type": "TROLL", "count": 4, "revision": v.revision})
+	v = s.view()
+	s.dispatch({"op": "debug_units", "type": "SLIME", "count": 2, "revision": v.revision})
+	v = s.view()
+	s.dispatch({"op": "debug_units", "type": "GOBLIN", "count": 12, "revision": v.revision})
+
+	v = s.view()
+	var near_camps: Array = []
+	var ruin_site := {}
+	for sa in v.sites:
+		if str(sa.kind) == "CAMP" and str(sa.band) == "near":
+			near_camps.append(sa)
+		elif str(sa.kind) == "RUIN" and str(sa.band) == "near":
+			ruin_site = sa
+	_check(near_camps.size() == 2, "camp test: found 2 near camps")
+	var camp0: Dictionary = near_camps[0]
+	var camp1: Dictionary = near_camps[1]
+	var c0_id := str(camp0.id)
+	var c1_id := str(camp1.id)
+	var c0_relic := str(camp0.payload.relic_id)
+
+	# 1. Unconnected camp rejects camp_fight even with winning squad & matching oracle_key!
+	for pair in [["SKELETON_GIANT", 2], ["BAT_SWARM", 8], ["SKELETON", 4]]:
+		v = s.view()
+		s.dispatch({"op": "debug_units", "type": pair[0], "count": pair[1], "revision": v.revision})
+	v = s.view()
+	var win_sq: Array = []
+	for recipe in [[["TROLL", 3]], [["SKELETON_GIANT", 2], ["BAT_SWARM", 6]], [["SKELETON", 4], ["BAT_SWARM", 8]], [["TROLL", 1], ["SKELETON", 3], ["SLIME", 2], ["BAT_SWARM", 3]]]:
+		var try_sq: Array = []
+		for item in recipe:
+			var got := 0
+			for u in v.units:
+				if str(u.type) == str(item[0]) and got < int(item[1]):
+					try_sq.append(int(u.id))
+					got += 1
+		s.dispatch({"op": "formation", "squads": [try_sq], "revision": v.revision})
+		v = s.view()
+		if bool(s.predict_camp(c0_id).get("won", false)):
+			win_sq = try_sq
+			break
+	var o_unconn := s.predict_camp(c0_id)
+	v = s.view()
+	_check(not s.dispatch({"op": "camp_fight", "site_id": c0_id, "oracle_key": o_unconn.key, "revision": v.revision}).ok,
+		"unconnected camp rejects camp_fight")
+
+	# 2. Dig to camp0, camp1, and ruin_site
+	_check(_dig_to_site(s, c0_id), "camp test: dug to camp 0")
+	_check(_dig_to_site(s, c1_id), "camp test: dug to camp 1")
+	if not ruin_site.is_empty():
+		_dig_to_site(s, str(ruin_site.id))
+		v = s.view()
+		_check(not s.dispatch({"op": "camp_fight", "site_id": str(ruin_site.id), "oracle_key": o_unconn.key, "revision": v.revision}).ok,
+			"connected non-camp site rejects camp_fight")
+
+	# 3. Losing squad (1 lone goblin) -> Crystal Ball predicts defeat, camp_fight rejected!
+	v = s.view()
+	var lone_goblin := [int(v.units[0].id)]
+	s.dispatch({"op": "formation", "squads": [lone_goblin], "revision": v.revision})
+	var o_loss := s.predict_camp(c0_id)
+	_check(o_loss.status == "ready" and not bool(o_loss.won), "1 lone goblin predicted to lose camp 0")
+	v = s.view()
+	_check(not s.dispatch({"op": "camp_fight", "site_id": c0_id, "oracle_key": o_loss.key, "revision": v.revision}).ok,
+		"camp_fight rejected when Crystal Ball predicts defeat")
+
+	# 4. Winning squad -> Crystal Ball is strictly read-only; stale/missing oracle_key rejected!
+	s.dispatch({"op": "formation", "squads": [win_sq], "revision": v.revision})
+	var before_oracle := s.view()
+	var o_win1 := s.predict_camp(c0_id)
+	_check(o_win1.status == "ready" and bool(o_win1.won), "winning squad predicted to win camp 0")
+	_check(s.view() == before_oracle, "predict_camp Crystal Ball is strictly read-only")
+	_check(not s.dispatch({"op": "camp_fight", "site_id": c0_id, "oracle_key": "", "revision": before_oracle.revision}).ok,
+		"camp_fight rejected when oracle_key is missing")
+
+	# Swap formation order -> old oracle_key MUST be invalidated!
+	var swapped_sq := win_sq.duplicate()
+	swapped_sq.reverse()
+	s.dispatch({"op": "formation", "squads": [swapped_sq], "revision": before_oracle.revision})
+	v = s.view()
+	_check(not s.dispatch({"op": "camp_fight", "site_id": c0_id, "oracle_key": o_win1.key, "revision": v.revision}).ok,
+		"stale oracle_key rejected after formation order changed")
+
+	# Re-predict on current formation (or revert to win_sq if reversed loses) and launch official fight!
+	var o_win2 := s.predict_camp(c0_id)
+	if not bool(o_win2.won):
+		s.dispatch({"op": "formation", "squads": [win_sq], "revision": v.revision})
+		o_win2 = s.predict_camp(c0_id)
+		v = s.view()
+	var gold_before: int = int(v.gold)
+	var units_before: int = v.units.size()
+	var bps_before: int = v.owned_blueprints.size()
+	var res_fight := s.dispatch({"op": "camp_fight", "site_id": c0_id, "oracle_key": o_win2.key, "revision": v.revision})
+	_check(res_fight.ok, "camp_fight succeeds with fresh winning oracle_key")
+
+	v = s.view()
+	_check(v.relics.has(c0_relic), "camp victory grants bound camp relic %s" % c0_relic)
+	_check(int(v.gold) == gold_before and v.units.size() == units_before and v.owned_blueprints.size() == bps_before,
+		"camp victory grants ONLY relic (0 gold, 0 monsters, 0 blueprints)")
+	_check(bool(v.camp_result.get("won", false)) and int(v.camp_result.get("remaining", -1)) == int(o_win2.remaining),
+		"official camp_fight result matches Crystal Ball prediction")
+	var c0_after := Events.find_site(v, c0_id)
+	_check(bool(c0_after.resolved) and not bool(c0_after.connected), "cleared camp marked resolved")
+	for c: Vector2i in c0_after.cells:
+		_check(v.dug.has(c) and int(v.terrain[c]) == 1, "cleared camp cell %s becomes buildable dug floor" % str(c))
+	_check(not s.dispatch({"op": "camp_fight", "site_id": c0_id, "oracle_key": o_win2.key, "revision": v.revision}).ok,
+		"cleared camp cannot be fought or claimed again")
+
+	# 5. Months 11 and 12 strictly FORBID camp_fight even on connected camp with winning team!
+	s.dispatch({"op": "debug_date", "year": 1, "month": 11, "revision": v.revision})
+	v = s.view()
+	var fresh_trolls: Array = []
+	for u in v.units:
+		if str(u.type) == "TROLL" and Army.can_unit_fight(u, 1, 11):
+			fresh_trolls.append(int(u.id))
+	if fresh_trolls.size() >= 2:
+		s.dispatch({"op": "formation", "squads": [fresh_trolls.slice(0, 2)], "revision": v.revision})
+	var o_m11 := s.predict_camp(c1_id)
+	v = s.view()
+	_check(not s.dispatch({"op": "camp_fight", "site_id": c1_id, "oracle_key": o_m11.key, "revision": v.revision}).ok,
+		"Month 11 forbids camp_fight")
+	s.dispatch({"op": "debug_date", "year": 1, "month": 12, "revision": v.revision})
+	var o_m12 := s.predict_camp(c1_id)
+	v = s.view()
+	_check(not s.dispatch({"op": "camp_fight", "site_id": c1_id, "oracle_key": o_m12.key, "revision": v.revision}).ok,
+		"Month 12 forbids camp_fight")
