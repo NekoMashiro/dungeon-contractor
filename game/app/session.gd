@@ -2,6 +2,7 @@ extends RefCounted
 
 const Grid = preload("res://domain/world/grid.gd")
 const Layout = preload("res://domain/world/layout.gd")
+const MapGen = preload("res://domain/world/map_gen.gd")
 const Placement = preload("res://domain/world/placement.gd")
 const Month = preload("res://domain/economy/month.gd")
 const Army = preload("res://domain/army/army.gd")
@@ -41,7 +42,17 @@ func _init(rules: Dictionary, seed_value: int = -1) -> void:
 	var cells := Grid.footprint(rules.shapes[shape], core, 0, false)
 	_state.buildings.append(_item("CORE", cells, shape, 0, false))
 	_state.seed = seed_value if seed_value >= 0 else randi()
-	_state.merge(Layout.generate(_rules, _state.seed, _state.dug, _state.buildings[0]))
+	if _is_v003():
+		_state.relics = []
+		var generated := MapGen.generate(_rules, _state.seed)
+		if generated.ok:
+			for k in ["mine_shapes", "shapes", "terrain", "dug", "ore", "deposits", "caves", "sites", "opening_witness"]:
+				_state[k] = generated[k]
+			_state.map_metrics = generated.metrics
+		else:
+			push_error(str(generated.get("reason", "地图生成失败")))
+	else:
+		_state.merge(Layout.generate(_rules, _state.seed, _state.dug, _state.buildings[0]))
 	Campaign.lock_hero_lineup(_state, _rules)
 	_game_id = _new_game_id()
 	_log = PlaytestLog.new(_state.seed, str(_rules.get("version", "")), str(_rules.get("digest", "")),
@@ -87,6 +98,10 @@ func _new_game_id() -> String:
 		hex.substr(16, 4), hex.substr(20, 12)]
 
 
+func _is_v003() -> bool:
+	return Month.is_v003(_state, _rules)
+
+
 func predict() -> Dictionary:
 	return Oracle.predict(_state, _rules)
 
@@ -114,10 +129,15 @@ func _completion_times(first: Dictionary) -> Dictionary:
 	if _state.orders.is_empty() or _state.phase != "manage":
 		return eta
 	var sim := {"dug": _state.dug.duplicate(), "lord_used": _state.lord_used,
-		"orders": _state.orders.duplicate(true), "buildings": _state.buildings.duplicate(),
+		"orders": _state.orders.duplicate(true), "buildings": _state.buildings.duplicate(true),
 		"roster": _state.roster.duplicate(), "year": _state.year, "month": _state.month,
-		"gold": _state.gold, "units": _state.units.duplicate(), "reserved": _state.reserved,
+		"gold": _state.gold, "units": _state.units.duplicate(true), "reserved": _state.reserved,
 		"recruits": _state.recruits.duplicate(true)}
+	if _is_v003():
+		sim.ore = _state.ore.duplicate()
+		sim.relics = _state.get("relics", []).duplicate()
+		sim.deposits = _state.get("deposits", [])
+		sim.sites = _state.get("sites", [])
 	var report := first
 	var horizon := mini(3, int(_rules.globals.MONTHS_YEAR) - _state.month + 1)
 	for turns in range(1, horizon + 1):
@@ -129,6 +149,8 @@ func _completion_times(first: Dictionary) -> Dictionary:
 			eta[id] = turns
 		if turns == horizon or report.completed.size() == sim.orders.size():
 			break
+		if _is_v003():
+			Month.apply_extractions(sim, report)
 		_advance_orders(sim, report)
 		Army.advance(sim, report, _rules)
 	return eta
@@ -171,19 +193,34 @@ func preview(cmd: Dictionary) -> Dictionary:
 	if _state.phase == "prepare" and cmd.get("op") not in ["formation", "fight"]:
 		return _result("战前只能调整编队")
 	var id: int = cmd.id if cmd.get("id") is int else -1
+	var extra_cap := Army.deploy_cap_bonus(_state.get("relics", []), _rules)
 	match cmd.get("op"):
 		"dig":
 			return Placement.preview_dig(_state, _bounds, cmd)
 		"build", "move":
 			return Placement.preview_place(_state, _rules, _bounds, cmd, id)
+		"set_labor":
+			if not _is_v003():
+				return _result("当前版本不支持手动分配劳力")
+			var b_idx := _index(_state.buildings, id)
+			if b_idx < 0:
+				return _result("建筑不存在")
+			var b: Dictionary = _state.buildings[b_idx]
+			if b.type != "MINE":
+				return _result("该建筑无需手动分配劳力")
+			var max_labor := int(_rules.buildings[b.type].get("labor", 3))
+			if not cmd.get("labor") is int or cmd.labor < 0 or cmd.labor > max_labor:
+				return _result("劳力须为 0 至 %d 之间的整数" % max_labor)
 		"recruit":
+			if _is_v003():
+				return _result("本版已取消招募站，请通过怪物蓝图建造获取怪物")
 			return _result(Army.validate_recruit(_state, _rules, cmd, Month.resolve(_state, _rules)))
 		"formation":
-			return _result(Army.validate_formation(cmd.get("squads"), _state.units, _rules, _state.year))
+			return _result(Army.validate_formation(cmd.get("squads"), _state.units, _rules, _state.year, extra_cap))
 		"fight":
 			if _state.phase != "prepare":
 				return _result("尚未进入战前确认")
-			var illegal := Army.validate_formation(_state.squads, _state.units, _rules, _state.year)
+			var illegal := Army.validate_formation(_state.squads, _state.units, _rules, _state.year, extra_cap)
 			if not illegal.is_empty():
 				return _result(illegal)
 		"cancel", "reorder", "prioritize", "cancel_recruit", "reorder_recruit":
@@ -205,9 +242,10 @@ func preview(cmd: Dictionary) -> Dictionary:
 			var type: String = _state.buildings[index].type
 			if type == "CORE":
 				return _result("核心不可拆除")
-			var now := Month.resolve(_state, _rules)
-			if now.capacity - int(_rules.buildings[type].capacity) < now.population + _state.reserved:
-				return _result("拆除后人口容量不足")
+			if not _is_v003():
+				var now := Month.resolve(_state, _rules)
+				if now.capacity - int(_rules.buildings[type].capacity) < now.population + _state.reserved:
+					return _result("拆除后人口容量不足")
 		"end":
 			pass
 		_:
@@ -260,6 +298,9 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 			var building := _item(cmd.type, result.cells, cmd.shape, cmd.rotation, cmd.mirror)
 			building.cost = 0
 			building.progress = building.work
+			if _is_v003() and cmd.type == "MINE":
+				building.labor_target = 0
+				building.deposit_id = str(result.get("deposit_id", ""))
 			for cell in building.cells:
 				_state.dug[cell] = true
 			_state.buildings.append(building)
@@ -279,8 +320,14 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 				_state.orders.append(_item("DIG", [cell], "", 0, false))
 		"build":
 			var order := _item(cmd.type, result.cells, cmd.shape, cmd.rotation, cmd.mirror)
+			if _is_v003() and cmd.type == "MINE":
+				order.labor_target = 0
+				order.deposit_id = str(result.get("deposit_id", ""))
 			_state.orders.append(order)
 			_record("build", -order.cost, order.id)
+		"set_labor":
+			var mine_b: Dictionary = _state.buildings[_index(_state.buildings, cmd.id)]
+			mine_b.labor_target = int(cmd.labor)
 		"move":
 			var building: Dictionary = _state.buildings[_index(_state.buildings, cmd.id)]
 			building.cells = result.cells.duplicate()
@@ -346,6 +393,8 @@ func _record(kind: String, amount: int, id := 0) -> void:
 
 func _end_month() -> void:
 	var report := Month.resolve(_state, _rules)
+	if _is_v003():
+		Month.apply_extractions(_state, report)
 	_record("income", report.income)
 	_record("upkeep", -report.upkeep)
 	_log.settle(_state, _rules, report)

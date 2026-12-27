@@ -3,14 +3,32 @@ extends RefCounted
 
 const Grid = preload("res://domain/world/grid.gd")
 const Layout = preload("res://domain/world/layout.gd")
+const Mining = preload("res://domain/world/mining.gd")
 
 
-static func result(reason := "", cells: Array = [], affected: Array = []) -> Dictionary:
-	return {"ok": reason.is_empty(), "reason": reason, "cells": cells, "affected": affected}
+static func is_v003(state: Dictionary, rules: Dictionary) -> bool:
+	return str(rules.get("version", "")).begins_with("0.0.3") or state.has("ore")
+
+
+static func result(reason := "", cells: Array = [], affected: Array = [], extra: Dictionary = {}) -> Dictionary:
+	var out := {"ok": reason.is_empty(), "reason": reason, "cells": cells, "affected": affected}
+	for k in extra:
+		out[k] = extra[k]
+	return out
+
+
+static func site_cells(state: Dictionary) -> Dictionary:
+	var blocked := {}
+	for site in state.get("sites", []):
+		if site.get("resolved", false):
+			continue
+		for cell in site.get("cells", []):
+			blocked[cell] = true
+	return blocked
 
 
 static func occupied(state: Dictionary, except_id := -1) -> Dictionary:
-	var taken := {}
+	var taken := site_cells(state)
 	for item in state.buildings + state.orders:
 		if item.id != except_id:
 			for cell in item.cells:
@@ -30,10 +48,12 @@ static func preview_dig(state: Dictionary, bounds: Rect2i, cmd: Dictionary) -> D
 		return result("缺少挖掘坐标")
 	if not bounds.has_point(cmd.a) or not bounds.has_point(cmd.b):
 		return result("请在地图内挖掘")
+	if cmd.a == cmd.b and site_cells(state).has(cmd.a):
+		return result("探索地点不可直接挖掘，请挖至其边缘以揭示", [cmd.a])
 	var cells := Grid.dig_cells(cmd.a, cmd.b, state.dug, occupied(state))
 	if cells.is_empty():
 		return result("此处已挖掘或已排队")
-	if cmd.a == cmd.b and state.terrain[cmd.a] == 0:
+	if cmd.a == cmd.b and state.terrain.get(cmd.a, 0) == 0:
 		return result("黑曜石不可挖掘", cells)
 	# Only planning can traverse queued digs. Flood from the core again
 	# so a cancelled bridge cannot leave an isolated starting point.
@@ -50,6 +70,9 @@ static func preview_dig(state: Dictionary, bounds: Rect2i, cmd: Dictionary) -> D
 
 
 static func preview_place(state: Dictionary, rules: Dictionary, bounds: Rect2i, cmd: Dictionary, id: int) -> Dictionary:
+	var v3 := is_v003(state, rules)
+	if v3 and cmd.get("op", "") == "move":
+		return result("本版已取消建筑搬迁")
 	if not cmd.get("type") is String or not cmd.get("shape") is String:
 		return result("缺少建筑类型或形状")
 	var type: String = cmd.type
@@ -57,7 +80,10 @@ static func preview_place(state: Dictionary, rules: Dictionary, bounds: Rect2i, 
 		return result("该建筑不可放置")
 	var definition: Dictionary = rules.buildings[type]
 	var shape: String = cmd.shape
-	if not state.shapes[type].has(shape) or not cmd.get("anchor") is Vector2i:
+	var allowed_shapes: Array = state.get("shapes", {}).get(type, [])
+	if type == "MINE" and allowed_shapes.is_empty() and state.has("mine_shapes"):
+		allowed_shapes = state.mine_shapes
+	if not allowed_shapes.has(shape) or not cmd.get("anchor") is Vector2i:
 		return result("建筑形状或位置无效")
 	if not cmd.get("rotation") is int or cmd.rotation < 0 or cmd.rotation > 3 or not cmd.get("mirror") is bool:
 		return result("建筑朝向无效")
@@ -79,6 +105,16 @@ static func preview_place(state: Dictionary, rules: Dictionary, bounds: Rect2i, 
 			return result("黑曜石不可挖掘", cells)
 		if taken.has(cell):
 			return result("地块已占用或预留", cells)
+	var extra := {}
+	if v3 and type == "MINE":
+		var mine_check := Mining.validate_mine_cells(state, cells)
+		if not mine_check.ok:
+			return result(mine_check.reason, cells)
+		extra = {
+			"deposit_id": mine_check.deposit_id,
+			"ore_cells": mine_check.ore_cells,
+			"extractable": mine_check.extractable,
+		}
 	# Evaluate the final footprint, including all reserved buildings.
 	var buildings: Array = state.buildings.duplicate()
 	if cmd.op == "move":
@@ -93,9 +129,9 @@ static func preview_place(state: Dictionary, rules: Dictionary, bounds: Rect2i, 
 		var reason := "新建筑无法到达核心" if cmd.op != "move" else "搬迁后建筑无法到达核心"
 		if affected.size() > cells.size():
 			reason += "，且会切断已有建筑的通路"
-		return result(reason, cells, affected)
+		return result(reason, cells, affected, extra)
 	if not affected.is_empty():
-		return result("会切断已有建筑的通路", cells, affected)
+		return result("会切断已有建筑的通路", cells, affected, extra)
 	if cmd.op == "build" and int(definition.cost) > maxi(0, state.gold):
-		return result("可用金币不足", cells)
-	return result("", cells)
+		return result("可用金币不足", cells, [], extra)
+	return result("", cells, [], extra)

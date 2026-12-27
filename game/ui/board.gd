@@ -84,7 +84,8 @@ func _resize_camera() -> void:
     var available := size - Vector2(48, 202)
     var map_size := Vector2(_grid * TILE)
     _base_zoom = maxf(0.25, minf(available.x / map_size.x, available.y / map_size.y))
-    _zoom = clampf(_zoom, _base_zoom * 0.65, _base_zoom * 3.0)
+    var max_zoom := _base_zoom * (5.0 if _grid.x >= 40 else 3.0)
+    _zoom = clampf(_zoom, _base_zoom * 0.65, max_zoom)
     _limit_camera()
 
 
@@ -176,7 +177,8 @@ func _gui_input(event: InputEvent) -> void:
         if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
             var factor := 1.15 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.15
             var previous := _zoom
-            _zoom = clampf(_zoom * factor, _base_zoom * 0.65, _base_zoom * 3.0)
+            var max_zoom := _base_zoom * (5.0 if _grid.x >= 40 else 3.0)
+            _zoom = clampf(_zoom * factor, _base_zoom * 0.65, max_zoom)
             _origin = event.position - (event.position - _origin) * (_zoom / previous)
             _limit_camera()
             refresh_pointer(false)
@@ -243,6 +245,7 @@ func _draw() -> void:
     draw_rect(Rect2(_origin - Vector2.ONE, Vector2(_grid * TILE) * _zoom + Vector2(2, 2)), Color("#384258"))
     draw_set_transform(_origin, 0, Vector2.ONE * _zoom)
     draw_texture(_terrain, Vector2.ZERO)
+    _draw_ore_and_sites()
     for cell: Vector2i in _state.roads:
         draw_rect(Rect2(cell * TILE + Vector2i(13, 13), Vector2i(6, 6)), Color("#79dfba"))
     for building: Dictionary in _state.buildings:
@@ -263,6 +266,32 @@ func _draw() -> void:
         for cell: Vector2i in _affected:
             _tile(cell, Color("#ff5d6160"))
         _outline(_affected, Color("#ff9089"), 4)
+
+
+func _draw_ore_and_sites() -> void:
+    var font := preload("res://fonts/DungeonSC.ttf")
+    var ore: Dictionary = _state.get("ore", {})
+    for cell_v in ore:
+        var cell: Vector2i = cell_v
+        var rem := int(ore[cell])
+        var p := Vector2(cell * TILE)
+        if rem > 0:
+            draw_rect(Rect2(p + Vector2(2, 2), Vector2(TILE - 4, TILE - 4)), Color("#ef941a88"))
+            draw_rect(Rect2(p + Vector2(2, 2), Vector2(TILE - 4, TILE - 4)), Color("#ffd068"), false, 2)
+            draw_string(font, p + Vector2(0, 22), str(rem), HORIZONTAL_ALIGNMENT_CENTER, TILE, 12, Color("#fff5d6"))
+        else:
+            draw_rect(Rect2(p + Vector2(4, 4), Vector2(TILE - 8, TILE - 8)), Color("#3d3a3680"))
+    for site: Dictionary in _state.get("sites", []):
+        if site.get("resolved", false):
+            continue
+        var anchor: Vector2i = site.anchor
+        var rect := Rect2(Vector2(anchor * TILE) + Vector2(2, 2), Vector2(TILE * 2 - 4, TILE * 2 - 4))
+        var revealed: bool = site.get("revealed", false) or site.get("scouted", false)
+        var fill := Color("#554178") if not revealed else Color("#6b4f9c")
+        draw_rect(rect, fill)
+        draw_rect(rect, Color("#ceabff"), false, 2)
+        var mark := "?" if not revealed else str(site.get("mark", "!"))
+        draw_string(font, rect.position + Vector2(0, 42), mark, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 30, Color("#fff5e6"))
 
 
 func _tile(cell: Vector2i, c: Color) -> void:
@@ -330,6 +359,25 @@ func _room(item: Dictionary, pending: bool) -> void:
         draw_rect(bar, accent)
     if pending:
         _badge(cells, _state.eta.get(item.id, 0))
+    elif item.type == "MINE" and _state.has("ore"):
+        _mine_labor_badge(cells, item)
+
+
+func _mine_labor_badge(cells: Array, building: Dictionary) -> void:
+    var corner: Vector2i = cells[0]
+    for cell: Vector2i in cells:
+        if cell.y < corner.y or (cell.y == corner.y and cell.x < corner.x):
+            corner = cell
+    var rep: Dictionary = _state.get("forecast", {}).get("mine_reports", {}).get(building.id, {})
+    var depleted: bool = rep.get("depleted", false)
+    var target := int(building.get("labor_target", 0))
+    var actual := int(rep.get("actual", 0))
+    var text := "空" if depleted else ("%d" % actual if actual == target else "%d/%d" % [actual, target])
+    var tint := Color("#ff9089") if depleted else (Color("#79efc1") if actual > 0 else Color("#acbbd0"))
+    var p := Vector2(corner * TILE) + Vector2(2, 2)
+    draw_rect(Rect2(p, Vector2(24, 15)), Color("#10131dd8"))
+    draw_string(preload("res://fonts/DungeonSC.ttf"), p + Vector2(0, 12),
+        text, HORIZONTAL_ALIGNMENT_CENTER, 24, 11, tint)
 
 
 func _badge(cells: Array, turns: int) -> void:

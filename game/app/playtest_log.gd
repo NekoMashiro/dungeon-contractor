@@ -82,7 +82,7 @@ func settle(state: Dictionary, rules: Dictionary, report: Dictionary) -> void:
 		progress.shape = order.shape
 		construction.append(progress)
 		if order.type != "DIG" and progress.completed:
-			capacity += int(rules.buildings[order.type].capacity)
+			capacity += int(rules.buildings.get(order.type, {}).get("capacity", 0))
 	var recruitment := []
 	var unit_id: int = state.units.size()
 	for order in state.recruits:
