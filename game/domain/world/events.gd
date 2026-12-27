@@ -1,7 +1,8 @@
 extends RefCounted
 ## v0.0.3 dungeon event sites (shops, ruins, ancient camps): deterministic assignment,
-## core-road 4-neighbor reveal, live connectivity, and interaction access gating.
+## core-road 4-neighbor reveal, live connectivity, interaction access gating, and shop trading.
 
+const Blueprints = preload("res://domain/world/blueprints.gd")
 const DIRS := [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
 
 
@@ -154,6 +155,101 @@ static func resolve_site(state: Dictionary, site_id: String) -> bool:
 		state.dug[cell] = true
 		state.terrain[cell] = 1
 	return true
+
+
+static func grant_relic(state: Dictionary, rules: Dictionary, relic_id: String) -> bool:
+	var defs: Dictionary = rules.get("relics", {})
+	if not defs.has(relic_id):
+		return false
+	if not state.has("relics"):
+		state.relics = []
+	if state.relics.has(relic_id):
+		return false
+	state.relics.append(relic_id)
+	state.relics.sort_custom(func(a: Variant, b: Variant) -> bool:
+		var oa := int(defs.get(str(a), {}).get("order", 999))
+		var ob := int(defs.get(str(b), {}).get("order", 999))
+		return oa < ob if oa != ob else str(a) < str(b)
+	)
+	return true
+
+
+static func shop_cost(rules: Dictionary, item_kind: String) -> int:
+	var g: Dictionary = rules.get("globals", {})
+	if item_kind == "relic":
+		return int(g.get("SHOP_RELIC_COST", 80))
+	if item_kind == "blueprint":
+		return int(g.get("SHOP_BLUEPRINT_COST", 40))
+	return -1
+
+
+static func validate_shop_buy(state: Dictionary, rules: Dictionary, roads: Dictionary, cmd: Dictionary) -> Dictionary:
+	if str(state.get("phase", "")) != "manage":
+		return {"ok": false, "reason": "只能在经营阶段进行商店交易"}
+	var site_id := str(cmd.get("site_id", ""))
+	if site_id.is_empty():
+		return {"ok": false, "reason": "请指定商店站点"}
+	var access := validate_interaction_access(state, site_id, roads)
+	if not access.ok:
+		return access
+	var site: Dictionary = access.site
+	if str(site.get("kind", "")) != "SHOP":
+		return {"ok": false, "reason": "该事件站点不是地城商店"}
+
+	var item_kind := str(cmd.get("item_kind", ""))
+	var item_id := str(cmd.get("item_id", ""))
+	var payload: Dictionary = site.get("payload", {})
+	var cost := shop_cost(rules, item_kind)
+	if cost < 0:
+		return {"ok": false, "reason": "商品类型无效"}
+
+	if item_kind == "relic":
+		var offers: Array = payload.get("relics", [])
+		if item_id.is_empty() or not offers.has(item_id):
+			return {"ok": false, "reason": "该商店未出售此遗物"}
+		if not rules.get("relics", {}).has(item_id):
+			return {"ok": false, "reason": "遗物配置不存在"}
+		if state.get("relics", []).has(item_id):
+			return {"ok": false, "reason": "已持有该遗物"}
+	elif item_kind == "blueprint":
+		var offered_bp := str(payload.get("blueprint_id", ""))
+		if item_id.is_empty() or item_id != offered_bp:
+			return {"ok": false, "reason": "该商店未出售此小型蓝图"}
+		if not rules.get("blueprints", {}).has(item_id):
+			return {"ok": false, "reason": "蓝图配置不存在"}
+
+	if int(state.get("gold", 0)) < cost:
+		return {"ok": false, "reason": "金币不足（需要 %d 金）" % cost}
+
+	return {
+		"ok": true,
+		"reason": "",
+		"site": site,
+		"site_id": site_id,
+		"item_kind": item_kind,
+		"item_id": item_id,
+		"cost": cost,
+	}
+
+
+static func commit_shop_buy(state: Dictionary, rules: Dictionary, checked: Dictionary) -> Dictionary:
+	var site: Dictionary = checked.site
+	var item_kind := str(checked.item_kind)
+	var item_id := str(checked.item_id)
+	var cost := int(checked.cost)
+	var out := {
+		"site_id": str(site.id),
+		"item_kind": item_kind,
+		"item_id": item_id,
+		"cost": cost,
+	}
+	if item_kind == "relic":
+		grant_relic(state, rules, item_id)
+	elif item_kind == "blueprint":
+		out.blueprint = Blueprints.grant_blueprint(state, rules, item_id)
+	site.purchased = {"kind": item_kind, "id": item_id, "cost": cost}
+	resolve_site(state, str(site.id))
+	return out
 
 
 static func _make_shop_spec(relics: Array, small_bp: String) -> Dictionary:

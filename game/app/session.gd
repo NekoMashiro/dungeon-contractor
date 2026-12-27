@@ -292,6 +292,13 @@ func preview(cmd: Dictionary) -> Dictionary:
 				var now := Month.resolve(_state, _rules)
 				if now.capacity - int(_rules.buildings[type].capacity) < now.population + _state.reserved:
 					return _result("拆除后人口容量不足")
+		"shop_buy":
+			if not _is_v003():
+				return _result("当前版本不支持地城商店")
+			var shop_check := Events.validate_shop_buy(_state, _rules, _roads(), cmd)
+			if not shop_check.ok:
+				return _result(str(shop_check.reason))
+			return _result("", shop_check.site.cells)
 		"end":
 			pass
 		_:
@@ -439,9 +446,13 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 			_state.phase = "report"
 		"next_year":
 			Campaign.begin_next_year(_state, _rules)
+		"shop_buy":
+			var shop_check := Events.validate_shop_buy(_state, _rules, _roads(), cmd)
+			Events.commit_shop_buy(_state, _rules, shop_check)
+			_record("shop_buy", -int(shop_check.cost))
 		"end":
 			_end_month()
-	if cmd.op in ["build", "debug_build", "cancel", "demolish", "move"]:
+	if cmd.op in ["build", "debug_build", "cancel", "demolish", "move", "shop_buy"]:
 		_refresh_sites()
 	if cmd.op not in ["end", "fight", "next_year", "debug_date"]:
 		_log.operation(cmd, phase, first_id, _next_id, result.cells)

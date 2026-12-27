@@ -110,11 +110,18 @@ func _box(x:int, y:int, w:int, h:int, fill:Color, edge:=Color.TRANSPARENT) -> vo
 func _label(x:int, y:int, msg:String, fs:=18, tint:=PAPER, width:=-1, align:=HORIZONTAL_ALIGNMENT_LEFT) -> void:
     Draw.label(self, x, y, msg, fs, tint, width, align)
 
+func _wrapped(x:int, y:int, msg:String, width:float, fs:=16, tint:=PAPER, max_lines:=-1) -> void:
+    Draw.wrapped_label(self, x, y, msg, width, fs, tint, max_lines)
+
 func _right(x:int, y:int, msg:String, fs:=18, tint:=PAPER) -> void:
     Draw.right(self, x, y, msg, fs, tint)
 
 func _button(key:String, x:int, y:int, w:int, h:int, msg:String, active:=false, primary:=false, fs:=17) -> void:
     Draw.hud_button(self, host.areas, host.over, key, x, y, w, h, msg, active, primary, fs)
+
+func _disabled_button(x:int, y:int, w:int, h:int, msg:String, fs:=16) -> void:
+    _box(x, y, w, h, Color("#181e2c"), Color("#2c3448"))
+    _label(x, y + (h + fs) / 2 - 2, msg, fs, SUB, w, HORIZONTAL_ALIGNMENT_CENTER)
 
 func _icon(id: String, center: Vector2i, tint: Color, scale_px := 2) -> void:
     var rows: Array = ICONS[id]
@@ -238,7 +245,9 @@ func _header() -> void:
     _label(684,39,"怪物 %d 只 · 劳力 %d" % [host.state.units.size(), host.state.labor],19,MINT)
     Resources.draw(self,"labor",934,19)
     _label(966,39,"施工可用  %d" % f.available,19)
-    _label(1156,39,"第 %d 年   %02d 月" % [host.state.year,host.state.month],22)
+    _label(1148,39,"第 %d 年 %02d 月" % [host.state.year,host.state.month],20)
+    var relic_n: int = host.state.get("relics", []).size()
+    _button("relics", 1316, 12, 108, 38, "遗物 %d" % relic_n, relic_n > 0, false, 16)
 
 
 func _benefit(b: Dictionary) -> String:
@@ -474,6 +483,12 @@ func _dialog() -> void:
     if host.modal == "pick_blueprints":
         _pick_blueprints_dialog()
         return
+    if host.modal == "shop":
+        _shop_dialog()
+        return
+    if host.modal == "relics":
+        _relics_dialog()
+        return
     if host.modal == "reminder":
         _box(382,272,676,320,PANEL,EDGE)
         _label(420,330,"结束本月前",26,GOLD)
@@ -607,3 +622,126 @@ func _gold_details() -> void:
     _box(352, top + height - 65, 736, 1, EDGE)
     _label(352, total_line, "本月净收入合计", 18, PAPER)
     _right(1088, total_line, "%+d 金" % host.state.forecast.net, 24, MINT if host.state.forecast.net >= 0 else RED)
+
+
+func _shop_dialog() -> void:
+    var site: Dictionary = host.active_site()
+    if site.is_empty():
+        return
+    var payload: Dictionary = site.get("payload", {})
+    var relics: Array = payload.get("relics", [])
+    var bp_id := str(payload.get("blueprint_id", ""))
+    var connected := bool(site.get("connected", false))
+    var gold := int(host.state.get("gold", 0))
+    var relic_cost := int(host.rules.globals.get("SHOP_RELIC_COST", 80))
+    var bp_cost := int(host.rules.globals.get("SHOP_BLUEPRINT_COST", 40))
+    var band_cn: String = str({"near": "近档", "mid": "中档", "far": "远档"}.get(str(site.get("band", "")), ""))
+
+    _box(124, 96, 1192, 708, PANEL, EDGE)
+    _label(160, 152, "地城商店  ·  %s" % band_cn, 30, GOLD)
+    _button("close", 1184, 120, 96, 42, "关闭")
+    _label(160, 186, "每家商店限购 1 件商品，也可暂不购买；交易完成后商店消失并释放 2×2 空地。", 16, SUB)
+    _right(1162, 152, "当前金币  %d 金" % gold, 21, GOLD)
+
+    if not connected:
+        _box(160, 204, 1120, 36, Color("#3a2024"), RED)
+        _label(176, 228, "仅已侦察，尚未与核心道路连通：现在只能预览商品，挖通后才可交易。", 16, RED)
+
+    var card_y := 254 if not connected else 214
+    var card_h := 450 if not connected else 490
+    var card_w := 356
+
+    # Cards 0..1: Shop relics (80 gold each)
+    for i in mini(2, relics.size()):
+        var rid := str(relics[i])
+        var rdef: Dictionary = host.rules.relics.get(rid, {})
+        var x := 160 + i * 382
+        _box(x, card_y, card_w, card_h, CARD, EDGE)
+        _box(x + 18, card_y + 18, 92, 26, Color("#453928"), GOLD)
+        _label(x + 18, card_y + 36, "商店遗物", 14, GOLD, 92, HORIZONTAL_ALIGNMENT_CENTER)
+        _right(x + card_w - 18, card_y + 38, "%d 金" % relic_cost, 21, GOLD if gold >= relic_cost else RED)
+        _label(x + 18, card_y + 84, str(rdef.get("name", rid)), 24, GOLD, card_w - 36)
+        _label(x + 18, card_y + 112, "生效序号 #%02d · 自动生效" % int(rdef.get("order", 0)), 14, SUB)
+        _box(x + 18, card_y + 128, card_w - 36, 1, EDGE)
+        _wrapped(x + 18, card_y + 162, str(rdef.get("desc", "")), card_w - 36, 17, PAPER)
+        _wrapped(x + 18, card_y + card_h - 118, "获取后永久保留，对年末防御与远古营地出征自动生效。", card_w - 36, 14, SUB)
+        var owned: bool = host.state.get("relics", []).has(rid)
+        if owned:
+            _disabled_button(x + 18, card_y + card_h - 68, card_w - 36, 48, "已持有该遗物")
+        elif not connected:
+            _disabled_button(x + 18, card_y + card_h - 68, card_w - 36, 48, "需挖通核心道路后购买")
+        elif gold < relic_cost:
+            _disabled_button(x + 18, card_y + card_h - 68, card_w - 36, 48, "金币不足（需 %d 金）" % relic_cost)
+        else:
+            _button("shop_buy:relic:" + rid, x + 18, card_y + card_h - 68, card_w - 36, 48,
+                "购买遗物（%d 金）" % relic_cost, false, true, 18)
+
+    # Card 2: Small blueprint (40 gold)
+    var bx := 160 + 2 * 382
+    var bp_def: Dictionary = host.rules.blueprints.get(bp_id, {})
+    _box(bx, card_y, card_w, card_h, CARD, EDGE)
+    _box(bx + 18, card_y + 18, 92, 26, Color("#1d3a36"), MINT)
+    _label(bx + 18, card_y + 36, "小型蓝图", 14, MINT, 92, HORIZONTAL_ALIGNMENT_CENTER)
+    _right(bx + card_w - 18, card_y + 38, "%d 金" % bp_cost, 21, GOLD if gold >= bp_cost else RED)
+    _label(bx + 18, card_y + 84, str(bp_def.get("name", bp_id)), 24, MINT, card_w - 36)
+    _label(bx + 18, card_y + 112, "占地 %s · 施工 %d 点 · 后续建造价 %d 金" % [
+        shape_dims_text(str(bp_def.get("shape", "RECT_1X2"))),
+        int(bp_def.get("work", 4)),
+        int(bp_def.get("cost", 0)),
+    ], 14, SUB)
+    _box(bx + 18, card_y + 128, card_w - 36, 1, EDGE)
+    _label(bx + 18, card_y + 156, "建造完工获得怪物", 16, MINT)
+    var gy := card_y + 174
+    var total_pop := 0
+    var total_labor := 0
+    for g in bp_def.get("grants", []):
+        var mtype := str(g.type)
+        var cnt := int(g.count)
+        var m: Dictionary = host.rules.monsters.get(mtype, {})
+        total_pop += int(m.get("population", 0)) * cnt
+        total_labor += int(m.get("labor", 0)) * cnt
+        if host.portraits.has(mtype):
+            draw_texture_rect(host.portraits[mtype], Rect2(bx + 18, gy, 44, 44), false)
+        _label(bx + 72, gy + 20, "%s × %d" % [str(m.get("name", mtype)), cnt], 17, PAPER)
+        _label(bx + 72, gy + 42, "生命%d 攻%d 甲%d 人口%d" % [
+            int(m.get("hp", 0)), int(m.get("attack", 0)), int(m.get("armor", 0)), int(m.get("population", 0))
+        ], 13, SUB)
+        gy += 58
+    _wrapped(bx + 18, card_y + card_h - 144,
+        "买图价不含后续建造费；入库后可建 1 次，提供月劳力 +%d，占编队人口 %d。" % [total_labor, total_pop],
+        card_w - 36, 14, SUB)
+    if not connected:
+        _disabled_button(bx + 18, card_y + card_h - 68, card_w - 36, 48, "需挖通核心道路后购买")
+    elif gold < bp_cost:
+        _disabled_button(bx + 18, card_y + card_h - 68, card_w - 36, 48, "金币不足（需 %d 金）" % bp_cost)
+    else:
+        _button("shop_buy:blueprint:" + bp_id, bx + 18, card_y + card_h - 68, card_w - 36, 48,
+            "购买蓝图（%d 金）" % bp_cost, false, true, 18)
+
+    _button("close", 580, 728, 280, 50, "暂不购买（保留商店）  Esc")
+
+
+func _relics_dialog() -> void:
+    var owned: Array = host.state.get("relics", [])
+    _box(220, 108, 1000, 684, PANEL, EDGE)
+    _label(256, 162, "已获得遗物（%d 件）" % owned.size(), 28, GOLD)
+    _button("close", 1088, 130, 96, 42, "关闭")
+    _label(256, 194, "全部遗物自动生效，不设装备槽；同节点按固定编号从小到大结算。", 15, SUB)
+    _box(256, 212, 928, 1, EDGE)
+    if owned.is_empty():
+        _label(220, 450, "尚未获得任何遗物", 22, SUB, 1000, HORIZONTAL_ALIGNMENT_CENTER)
+        _label(220, 490, "挖通地图中的商店、遗迹或远古营地即可获取遗物。", 16, SUB, 1000, HORIZONTAL_ALIGNMENT_CENTER)
+        return
+    var cols := 2
+    var cw := 452
+    var ch := 82
+    for i in mini(12, owned.size()):
+        var rid := str(owned[i])
+        var rdef: Dictionary = host.rules.relics.get(rid, {})
+        var col := i % cols
+        var row := i / cols
+        var x := 256 + col * 476
+        var y := 224 + row * 90
+        _box(x, y, cw, ch, CARD, EDGE)
+        _label(x + 14, y + 26, "#%02d  %s" % [int(rdef.get("order", 0)), str(rdef.get("name", rid))], 17, GOLD, cw - 28)
+        _wrapped(x + 14, y + 48, str(rdef.get("desc", "")), cw - 28, 13, PAPER, 2)

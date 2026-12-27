@@ -43,6 +43,7 @@ var chosen := {}
 var shape := ""
 var tool := "select"
 var active_blueprint_uid := -1
+var active_site_id := ""
 var blueprint_picks: Array = []
 var bp_page := 0
 var notice := ""
@@ -87,6 +88,12 @@ func active_blueprint() -> Dictionary:
 		if int(bp.uid) == active_blueprint_uid and str(bp.status) == "available":
 			return bp
 	return {}
+
+
+func active_site() -> Dictionary:
+	if active_site_id.is_empty() or state.is_empty():
+		return {}
+	return Events.find_site(state, active_site_id)
 
 
 func _redraw() -> void:
@@ -134,6 +141,7 @@ func _reset(seed_value: int = -1) -> void:
 	skip_reminders = false
 	report_page = 0
 	blueprint_picks = []
+	active_site_id = ""
 	bp_page = 0
 	session = Session.new(rules, seed_value)
 	state = {}
@@ -164,6 +172,11 @@ func _sync() -> void:
 	if tool == "BLUEPRINT" and active_blueprint().is_empty():
 		tool = "select"
 		active_blueprint_uid = -1
+	if modal == "shop":
+		var site := active_site()
+		if site.is_empty() or bool(site.get("resolved", false)):
+			modal = ""
+			active_site_id = ""
 	if state.phase == "pick_blueprints" and overlay == null and modal != "pick_blueprints":
 		blueprint_picks = []
 		modal = "pick_blueprints"
@@ -423,6 +436,8 @@ func _modal(value: String) -> void:
 		elif state.phase == "pick_blueprints":
 			value = "pick_blueprints"
 	modal = value
+	if value != "shop":
+		active_site_id = ""
 	menu = false
 	_stop_map_gesture()
 	areas.clear()
@@ -605,6 +620,21 @@ func _action(key: String) -> void:
 		"yes": _reset()
 		"close": _cancel()
 		"gold_details": _modal("gold_details")
+		"relics": _modal("relics")
+		"shop_buy":
+			var item_kind := parts[1] if parts.size() > 1 else ""
+			var item_id := parts[2] if parts.size() > 2 else ""
+			var sid := active_site_id
+			var cost := Events.shop_cost(rules, item_kind)
+			if _submit({"op": "shop_buy", "site_id": sid, "item_kind": item_kind, "item_id": item_id}):
+				_modal("")
+				if item_kind == "relic":
+					var rname := str(rules.relics.get(item_id, {}).get("name", item_id))
+					var extra := " 单队出战人口上限已提升至 13！" if item_id == "SHOP_TACTICS" else ""
+					_notice("已购得遗物【%s】（-%d 金），商店已关闭并释放 2×2 空地。%s" % [rname, cost, extra])
+				else:
+					var bname := str(rules.blueprints.get(item_id, {}).get("name", item_id))
+					_notice("已购得小型蓝图【%s】（-%d 金），已加入建造栏，商店已关闭。" % [bname, cost])
 		"locate":
 			_tool("select")
 			_locate(int(arg))
@@ -876,6 +906,9 @@ func _press(cell: Vector2i) -> void:
 				if not site.get("resolved", false) and cell in site.get("cells", []):
 					if not Events.is_intel_visible(site):
 						_notice("未知事件点（2×2），挖通四邻接任一边并连回核心后揭示。")
+					elif str(site.get("kind", "")) == "SHOP":
+						active_site_id = str(site.id)
+						_modal("shop")
 					elif not bool(site.get("connected", false)):
 						_notice("【%s】仅已侦察，尚未与核心道路连通，挖通后才可交互。" % str(site.get("name", "事件")))
 					else:

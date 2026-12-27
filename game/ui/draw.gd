@@ -27,6 +27,12 @@ static func label(canvas: CanvasItem, x: float, y: float, text: String, fs := 18
 	canvas.draw_string(FACE, Vector2(x, y), text, align, width, fs, tint)
 
 
+static func wrapped_label(canvas: CanvasItem, x: float, y: float, text: String, width: float,
+		fs := 16, tint := PAPER, max_lines := -1, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	var flags := TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_GRAPHEME_BOUND
+	canvas.draw_multiline_string(FACE, Vector2(x, y), text, align, width, fs, max_lines, tint, flags)
+
+
 static func right(canvas: CanvasItem, x: float, y: float, text: String, fs := 18, tint := PAPER) -> void:
 	label(canvas, x - 240, y, text, fs, tint, 240, HORIZONTAL_ALIGNMENT_RIGHT)
 

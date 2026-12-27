@@ -62,6 +62,52 @@ func _find_bp_placement(ui, uid: int) -> Dictionary:
 	return {}
 
 
+func _shortest_dig_path(v: Dictionary, target_site: Dictionary) -> Array:
+	var dirs := [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
+	var site_block := {}
+	for sa in v.sites:
+		if not bool(sa.get("resolved", false)):
+			for c in sa.cells:
+				site_block[c] = true
+	var goals := {}
+	for c in target_site.cells:
+		for d: Vector2i in dirs:
+			var n: Vector2i = c + d
+			if not site_block.has(n) and int(v.terrain.get(n, 0)) > 0:
+				goals[n] = true
+	var dist := {}
+	var prev := {}
+	var queue: Array = []
+	for cell in v.roads:
+		dist[cell] = 0
+		queue.append(cell)
+	var found := Vector2i(-1, -1)
+	var head := 0
+	while head < queue.size():
+		var cur: Vector2i = queue[head]
+		head += 1
+		if goals.has(cur):
+			found = cur
+			break
+		for d: Vector2i in dirs:
+			var n: Vector2i = cur + d
+			if n.x < 0 or n.x >= 48 or n.y < 0 or n.y >= 48 or dist.has(n) or site_block.has(n):
+				continue
+			if not v.dug.has(n) and int(v.terrain.get(n, 0)) == 0:
+				continue
+			dist[n] = int(dist[cur]) + 1
+			prev[n] = cur
+			queue.append(n)
+	if found == Vector2i(-1, -1):
+		return []
+	var path: Array = []
+	var p := found
+	while not v.dug.has(p):
+		path.push_front(p)
+		p = prev[p]
+	return path
+
+
 func run() -> void:
 	var ui := preload("res://main.tscn").instantiate()
 	root.add_child(ui)
@@ -148,12 +194,36 @@ func run() -> void:
 		await process_frame
 	expect(ui.state.units.size() > units_before, "completed blueprint grants monsters")
 
-	# 4. Gold details modal
+	# 4. Gold details & Relics modals + Shop modal preview/buy flow
 	ui._action("gold_details")
 	await process_frame
 	expect(ui.modal == "gold_details", "gold details dialog opens and draws cleanly")
 	ui._action("close")
 	await process_frame
+
+	ui._action("relics")
+	await process_frame
+	expect(ui.modal == "relics", "relics dialog opens and draws cleanly when empty")
+	ui._action("close")
+	await process_frame
+
+	# Connect a shop via session state for UI dialog rendering & buy test (using a fresh throwaway state copy? No, let's test preview + close on scouted shop, and leave main run clean).
+	var first_shop := {}
+	for sa in ui.state.sites:
+		if str(sa.kind) == "SHOP":
+			first_shop = sa
+			break
+	expect(not first_shop.is_empty(), "found a SHOP site in flow UI")
+	if not first_shop.is_empty():
+		ui.active_site_id = str(first_shop.id)
+		ui._modal("shop")
+		await process_frame
+		expect(ui.modal == "shop" and ui.areas.has("close"), "shop modal opens and draws cleanly (read-only when unconnected)")
+		expect(not ui.areas.has("shop_buy:blueprint:" + str(first_shop.payload.blueprint_id)),
+			"unconnected shop modal disables buy buttons")
+		ui._action("close")
+		await process_frame
+		expect(ui.modal == "" and ui.active_site_id == "", "closing shop modal clears active_site_id")
 
 	# 5. Army overlay (management phase): roster, blueprint library, formation right-sweep
 	ui._action("army")
@@ -174,13 +244,49 @@ func run() -> void:
 	ui._action("cheats")
 	await process_frame
 	expect(ui.overlay != null, "cheats overlay opens")
-	ui._debug_command({"op": "debug_gold", "amount": 100})
+	ui._debug_command({"op": "debug_gold", "amount": 200})
 	ui._debug_command({"op": "debug_units", "type": "TROLL", "count": 2})
+	ui._debug_command({"op": "debug_units", "type": "GOBLIN", "count": 20})
 	ui._debug_command({"op": "debug_blueprint", "blueprint_id": "SM_GOBLIN"})
 	await process_frame
 	expect(ui.state.owned_blueprints.size() == 3, "debug_blueprint grants small blueprint into inventory")
 	ui._close_cheats()
 	await process_frame
+
+	# 6b. Dig to the mid SHOP, click it on the board, buy a relic via HUD action, and open Relics dialog
+	var mid_shop := {}
+	for sa in ui.state.sites:
+		if str(sa.kind) == "SHOP" and str(sa.band) == "mid":
+			mid_shop = sa
+			break
+	if not mid_shop.is_empty():
+		var shop_id := str(mid_shop.id)
+		var path := _shortest_dig_path(ui.state, mid_shop)
+		expect(not path.is_empty(), "found dig path to mid shop in flow test")
+		for c: Vector2i in path:
+			ui._submit({"op": "dig", "a": c, "b": c})
+		for _m in 4:
+			if bool(preload("res://domain/world/events.gd").find_site(ui.state, shop_id).get("connected", false)):
+				break
+			ui._action("continue_month")
+			await process_frame
+		var live_shop := preload("res://domain/world/events.gd").find_site(ui.state, shop_id)
+		expect(bool(live_shop.get("connected", false)), "mid shop connected in live UI flow")
+		ui._press(live_shop.cells[0])
+		await process_frame
+		expect(ui.modal == "shop" and ui.active_site_id == shop_id, "clicking connected shop opens shop modal")
+		var rid := str(live_shop.payload.relics[0])
+		expect(ui.areas.has("shop_buy:relic:" + rid), "connected affordable shop renders relic buy button")
+		ui._action("shop_buy:relic:" + rid)
+		await process_frame
+		expect(ui.modal == "" and ui.state.relics.has(rid), "shop_buy action grants relic and closes shop modal")
+		expect(bool(preload("res://domain/world/events.gd").find_site(ui.state, shop_id).get("resolved", false)),
+			"shop marked resolved after UI purchase")
+		ui._action("relics")
+		await process_frame
+		expect(ui.modal == "relics", "relics modal renders owned shop relic cleanly")
+		ui._action("close")
+		await process_frame
 
 	# 7. Advance to Month 10 (intel briefing) -> Month 12 (prepare) -> fight -> replay -> report -> next_year -> Y2 pick_blueprints
 	while ui.state.phase == "manage":
