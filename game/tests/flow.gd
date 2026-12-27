@@ -288,6 +288,55 @@ func run() -> void:
 		ui._action("close")
 		await process_frame
 
+	# 6c. Dig to the near RUIN, click it on board, test ruin modal explore -> pause -> cancel refund -> dismantle
+	var near_ruin := {}
+	for sa in ui.state.sites:
+		if str(sa.kind) == "RUIN" and str(sa.band) == "near":
+			near_ruin = sa
+			break
+	if not near_ruin.is_empty():
+		var ruin_id := str(near_ruin.id)
+		if not bool(near_ruin.get("connected", false)):
+			var rpath := _shortest_dig_path(ui.state, near_ruin)
+			expect(not rpath.is_empty(), "found dig path to near ruin in flow test")
+			for c: Vector2i in rpath:
+				ui._submit({"op": "dig", "a": c, "b": c})
+			for _m in 4:
+				if bool(preload("res://domain/world/events.gd").find_site(ui.state, ruin_id).get("connected", false)):
+					break
+				ui._action("continue_month")
+				await process_frame
+		var live_ruin := preload("res://domain/world/events.gd").find_site(ui.state, ruin_id)
+		expect(bool(live_ruin.get("connected", false)), "near ruin connected in live UI flow")
+		ui._press(live_ruin.cells[0])
+		await process_frame
+		expect(ui.modal == "ruin" and ui.active_site_id == ruin_id, "clicking connected ruin opens ruin modal")
+		expect(ui.areas.has("ruin_start:explore") and ui.areas.has("ruin_start:dismantle"),
+			"ruin modal renders both explore and dismantle buttons")
+		var gold_before_ruin: int = ui.state.gold
+		ui._action("ruin_start:explore")
+		await process_frame
+		expect(ui.modal == "" and ui.state.gold == gold_before_ruin - 40, "ruin_start:explore deducts 40g and closes modal")
+		# Clicking active ruin order re-opens ruin modal with pause & cancel buttons
+		ui._press(live_ruin.cells[0])
+		await process_frame
+		var ruin_ord := preload("res://domain/world/events.gd").find_ruin_order(ui.state, ruin_id)
+		expect(ui.modal == "ruin" and not ruin_ord.is_empty(), "clicking active ruin reopens ruin modal")
+		expect(ui.areas.has("ruin_pause:%d" % ruin_ord.id) and ui.areas.has("ruin_cancel:%d" % ruin_ord.id),
+			"active ruin modal renders pause and cancel buttons")
+		ui._action("ruin_pause:%d" % ruin_ord.id)
+		await process_frame
+		expect(bool(preload("res://domain/world/events.gd").find_ruin_order(ui.state, ruin_id).paused),
+			"ruin_pause toggles ruin order paused state")
+		ui._action("ruin_cancel:%d" % ruin_ord.id)
+		await process_frame
+		expect(ui.state.gold == gold_before_ruin and ui.modal == "ruin",
+			"ruin_cancel refunds 40g and keeps ruin modal open for re-selection")
+		ui._action("ruin_start:dismantle")
+		await process_frame
+		expect(ui.modal == "" and str(preload("res://domain/world/events.gd").find_ruin_order(ui.state, ruin_id).mode) == "dismantle",
+			"can switch directly to dismantle after cancelling explore")
+
 	# 7. Advance to Month 10 (intel briefing) -> Month 12 (prepare) -> fight -> replay -> report -> next_year -> Y2 pick_blueprints
 	while ui.state.phase == "manage":
 		ui._action("continue_month")

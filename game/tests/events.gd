@@ -1,7 +1,8 @@
 extends SceneTree
-## Phase 4a + 4b tests: event site assignment quotas & determinism, diagonal vs 4-neighbor reveal,
+## Phase 4a + 4b + 4c tests: event site assignment quotas & determinism, diagonal vs 4-neighbor reveal,
 ## core-road connectivity, scouted-vs-connected interaction gating, resolve_site clearance,
-## and shop trading (relics 80g, small blueprints 40g, single purchase, SHOP_TACTICS +1 cap).
+## shop trading (relics 80g, small blueprints 40g, single purchase, SHOP_TACTICS +1 cap),
+## and ruins (explore 40g / dismantle 0g, 3/month cap with overflow, pause, cancel refund & switch, completion).
 
 const Session = preload("res://app/session.gd")
 const Events = preload("res://domain/world/events.gd")
@@ -24,7 +25,8 @@ func _initialize() -> void:
 	_test_access_gate_scouted_vs_connected_and_resolve()
 	_test_shop_buy_rules_and_session_flow()
 	_test_shop_tactics_raises_deploy_cap()
-	print("Phase 4a+4b events checks: %d, failures: %d" % [checks, failures])
+	_test_ruins_cap_pause_cancel_switch_and_completion()
+	print("Phase 4a+4b+4c events checks: %d, failures: %d" % [checks, failures])
 	quit(0 if failures == 0 else 1)
 
 
@@ -493,3 +495,235 @@ func _test_shop_tactics_raises_deploy_cap() -> void:
 		"deploy population limit immediately increases 12 -> 13 after buying SHOP_TACTICS")
 	_check(s.dispatch({"op": "formation", "squads": [squad13], "revision": v.revision}).ok,
 		"13-pop squad accepted immediately after buying SHOP_TACTICS")
+
+
+func _test_ruins_cap_pause_cancel_switch_and_completion() -> void:
+	var s := Session.new(rules, 13)
+	var v := s.view()
+	_check(s.dispatch({"op": "pick_blueprints", "ids": [v.annual_offers[0], v.annual_offers[1]], "revision": v.revision}).ok,
+		"ruin test: pick Y1 blueprints")
+	v = s.view()
+	_check(s.dispatch({"op": "debug_units", "type": "GOBLIN", "count": 20, "revision": v.revision}).ok,
+		"ruin test: add diggers 1")
+	v = s.view()
+	_check(s.dispatch({"op": "debug_units", "type": "GOBLIN", "count": 20, "revision": v.revision}).ok,
+		"ruin test: add diggers 2")
+
+	v = s.view()
+	var ruins: Array = []
+	var shop_site := {}
+	for sa in v.sites:
+		if str(sa.kind) == "RUIN":
+			ruins.append(sa)
+		elif str(sa.kind) == "SHOP" and shop_site.is_empty():
+			shop_site = sa
+	ruins.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.work_cost) < int(b.work_cost))
+	_check(ruins.size() == 3, "ruin test: found 3 ruins on map")
+
+	var ruin0: Dictionary = ruins[0]
+	var ruin1: Dictionary = ruins[1]
+	var r0_id := str(ruin0.id)
+	var r1_id := str(ruin1.id)
+	var r0_relic := str(ruin0.payload.relic_id)
+	var r0_bp := str(ruin0.payload.blueprint_id)
+	var r1_bp := str(ruin1.payload.blueprint_id)
+
+	# 1. Unconnected ruin rejects ruin_start
+	_check(not s.dispatch({"op": "ruin_start", "site_id": r0_id, "mode": "explore", "revision": v.revision}).ok,
+		"unconnected ruin rejects ruin_start")
+
+	# 2. Dig to ruin0 & ruin1 (still in early Y1 with plenty of months left)
+	_check(_dig_to_site(s, r0_id), "dug core road to near ruin (%s)" % r0_id)
+	_check(_dig_to_site(s, r1_id), "dug core road to second ruin (%s)" % r1_id)
+
+	# 3. Verify connected non-ruin site rejects ruin_start
+	if not shop_site.is_empty() and _dig_to_site(s, str(shop_site.id)):
+		v = s.view()
+		_check(not s.dispatch({"op": "ruin_start", "site_id": str(shop_site.id), "mode": "dismantle", "revision": v.revision}).ok,
+			"connected SHOP rejects ruin_start")
+
+	# 4. Spend down gold via a blueprint build so gold < 40, verify explore fails while dismantle succeeds!
+	v = s.view()
+	var bp0_uid := int(v.owned_blueprints[0].uid)
+	var bp0_placed := false
+	for y in range(20, 28):
+		for x in range(20, 28):
+			for rot in 4:
+				var try_cmd := {
+					"op": "build", "type": "BLUEPRINT", "blueprint_uid": bp0_uid,
+					"anchor": Vector2i(x, y), "rotation": rot, "mirror": false, "revision": v.revision,
+				}
+				if s.preview(try_cmd).ok:
+					_check(s.dispatch(try_cmd).ok, "placed Y1 blueprint to spend gold below 40")
+					bp0_placed = true
+					break
+			if bp0_placed:
+				break
+		if bp0_placed:
+			break
+	v = s.view()
+	_check(bp0_placed and int(v.gold) < 40, "gold is below 40 (%d) for poor-explore check" % int(v.gold))
+	_check(not s.dispatch({"op": "ruin_start", "site_id": r0_id, "mode": "explore", "revision": v.revision}).ok,
+		"explore rejected when gold < 40")
+	# Cancel blueprint order to refund back to 50g
+	var bp_ord_id := int(v.orders[v.orders.size() - 1].id)
+	_check(s.dispatch({"op": "cancel", "id": bp_ord_id, "revision": v.revision}).ok, "cancel temporary blueprint order")
+
+	# 5. Start EXPLORE on ruin0 (40g deducted: 50 -> 10) AND queue a 4-work MINE behind it to verify 3/month cap + overflow!
+	v = s.view()
+	_check(int(v.gold) == 50, "gold restored to 50")
+	_check(s.dispatch({"op": "ruin_start", "site_id": r0_id, "mode": "explore", "revision": v.revision}).ok,
+		"start explore on ruin0 succeeds")
+	v = s.view()
+	_check(int(v.gold) == 10, "starting ruin explore deducts exact 40 gold (50 -> 10)")
+	var r0_ord := Events.find_ruin_order(v, r0_id)
+	_check(not r0_ord.is_empty() and int(r0_ord.monthly_cap) == 3 and int(r0_ord.work) == 10,
+		"ruin explore order queued with work=10, monthly_cap=3")
+
+	# Duplicate task on same ruin MUST fail!
+	_check(not s.dispatch({"op": "ruin_start", "site_id": r0_id, "mode": "dismantle", "revision": v.revision}).ok,
+		"cannot start second task on ruin that already has active order")
+
+	# Queue a MINE after ruin0 -> verify ruin0 gets strictly 3 labor AND remaining labor overflows to complete MINE!
+	var mine_placed := false
+	for sh in v.mine_shapes:
+		for y in range(20, 28):
+			for x in range(20, 28):
+				for mir in [false, true]:
+					for rot in 4:
+						var mcmd := {
+							"op": "build", "type": "MINE", "shape": sh,
+							"anchor": Vector2i(x, y), "rotation": rot, "mirror": mir, "revision": v.revision,
+						}
+						if s.preview(mcmd).ok:
+							_check(s.dispatch(mcmd).ok, "queued MINE behind ruin0 to test labor overflow")
+							mine_placed = true
+							break
+					if mine_placed:
+						break
+				if mine_placed:
+					break
+			if mine_placed:
+				break
+		if mine_placed:
+			break
+	_check(mine_placed, "found valid starter MINE placement behind ruin0")
+	v = s.view()
+	var mine_ord_id := int(v.orders[v.orders.size() - 1].id)
+	# Non-ruin order rejects ruin_pause!
+	_check(not s.dispatch({"op": "ruin_pause", "id": mine_ord_id, "paused": true, "revision": v.revision}).ok,
+		"non-ruin order rejects ruin_pause")
+	_check(int(v.forecast.assigned[r0_ord.id]) == 3,
+		"ruin order forecast assigned strictly capped at 3 despite 40+ labor")
+	_check(int(v.forecast.assigned[mine_ord_id]) == 4,
+		"excess labor overflows past capped ruin order to later MINE order in same month")
+	_check(int(v.eta.get(r0_ord.id, 0)) == 4,
+		"ruin order ETA accurately estimates 4 monthly settlements (3+3+3+1)")
+
+	# Settle 1 month: ruin0 -> 3/10, MINE completes!
+	_check(s.dispatch({"op": "end", "revision": v.revision}).ok, "settle month 1 of ruin0 explore")
+	v = s.view()
+	r0_ord = Events.find_ruin_order(v, r0_id)
+	_check(int(r0_ord.progress) == 3, "ruin0 progress advanced by exactly 3 (3/10)")
+	var mine_done := false
+	for b in v.buildings:
+		if b.type == "MINE":
+			mine_done = true
+	_check(mine_done, "MINE behind ruin0 completed in the same month via overflow labor")
+
+	# 6. PAUSE ruin0, settle a month -> progress stays 3/10 (assigned == 0)!
+	_check(s.dispatch({"op": "ruin_pause", "id": int(r0_ord.id), "paused": true, "revision": v.revision}).ok,
+		"pause ruin0 order")
+	v = s.view()
+	_check(bool(Events.find_ruin_order(v, r0_id).paused) and int(v.forecast.assigned[r0_ord.id]) == 0,
+		"paused ruin0 order gets 0 forecasted labor")
+	_check(s.dispatch({"op": "end", "revision": v.revision}).ok, "settle while ruin0 is paused")
+	v = s.view()
+	r0_ord = Events.find_ruin_order(v, r0_id)
+	_check(int(r0_ord.progress) == 3 and bool(r0_ord.paused),
+		"paused ruin0 retains exact progress (3/10) across month settlement")
+
+	# 7. RESUME ruin0, settle a month -> progress advances 3 -> 6/10!
+	_check(s.dispatch({"op": "ruin_pause", "id": int(r0_ord.id), "paused": false, "revision": v.revision}).ok,
+		"resume ruin0 order")
+	v = s.view()
+	_check(s.dispatch({"op": "end", "revision": v.revision}).ok, "settle resumed month")
+	v = s.view()
+	r0_ord = Events.find_ruin_order(v, r0_id)
+	_check(int(r0_ord.progress) == 6, "resumed ruin0 advances 3 -> 6/10")
+
+	# 8. CANCEL ruin0 explore -> full 40g refund, progress cleared, NO re-roll of rewards, can switch to dismantle & back!
+	var gold_before_cancel := int(v.gold)
+	_check(s.dispatch({"op": "cancel", "id": int(r0_ord.id), "revision": v.revision}).ok,
+		"cancel in-progress ruin0 explore")
+	v = s.view()
+	_check(int(v.gold) == gold_before_cancel + 40, "cancelling ruin explore refunds full 40 gold")
+	_check(Events.find_ruin_order(v, r0_id).is_empty(), "cancelled ruin order removed from queue")
+	var r0_after_cancel := Events.find_site(v, r0_id)
+	_check(not bool(r0_after_cancel.resolved)
+		and str(r0_after_cancel.payload.relic_id) == r0_relic
+		and str(r0_after_cancel.payload.blueprint_id) == r0_bp,
+		"cancelled ruin keeps identical relic & blueprint (no re-roll)")
+
+	# Switch to dismantle (0g), verify progress starts at 0, then cancel & re-start explore!
+	_check(s.dispatch({"op": "ruin_start", "site_id": r0_id, "mode": "dismantle", "revision": v.revision}).ok,
+		"can switch to dismantle after cancelling explore")
+	v = s.view()
+	var r0_dis := Events.find_ruin_order(v, r0_id)
+	_check(int(r0_dis.progress) == 0 and int(r0_dis.cost) == 0,
+		"switched ruin task starts fresh at progress=0 and cost=0")
+	_check(s.dispatch({"op": "cancel", "id": int(r0_dis.id), "revision": v.revision}).ok,
+		"cancel dismantle before switching back to explore")
+
+	# 9. Run ruin0 EXPLORE and ruin1 DISMANTLE simultaneously for 4 months (verify both cap at 3/month and complete!)
+	v = s.view()
+	_check(s.dispatch({"op": "ruin_start", "site_id": r0_id, "mode": "explore", "revision": v.revision}).ok,
+		"re-start explore on ruin0")
+	v = s.view()
+	_check(s.dispatch({"op": "ruin_start", "site_id": r1_id, "mode": "dismantle", "revision": v.revision}).ok,
+		"start dismantle on ruin1 (0 gold)")
+	var buildings_before: int = s.view().buildings.size()
+	var bps_before: int = s.view().owned_blueprints.size()
+	var gold_before_dis := int(s.view().gold)
+
+	# Need 4 monthly settlements; if year ends mid-way, pass defense & enter Y2 cleanly.
+	var months_settled := 0
+	for _step in 6:
+		v = s.view()
+		if v.phase == "prepare":
+			var sq: Array = []
+			for i in mini(12, v.units.size()):
+				sq.append(int(v.units[i].id))
+			s.dispatch({"op": "formation", "squads": [sq], "revision": v.revision})
+			v = s.view()
+			s.dispatch({"op": "fight", "revision": v.revision})
+			v = s.view()
+			s.dispatch({"op": "next_year", "revision": v.revision})
+			v = s.view()
+			s.dispatch({"op": "pick_blueprints", "ids": [v.annual_offers[0], v.annual_offers[1]], "revision": v.revision})
+			bps_before += 2
+			v = s.view()
+		if bool(Events.find_site(v, r0_id).resolved) and bool(Events.find_site(v, r1_id).resolved):
+			break
+		_check(s.dispatch({"op": "end", "revision": v.revision}).ok, "settle dual ruin month %d" % (months_settled + 1))
+		months_settled += 1
+		if months_settled == 3:
+			v = s.view()
+			_check(not bool(Events.find_site(v, r0_id).resolved) and int(Events.find_ruin_order(v, r0_id).progress) == 9,
+				"after 3 settlements ruin0 is at 9/10 (not yet completed)")
+
+	v = s.view()
+	_check(months_settled == 4, "10-work ruins complete in exactly 4 monthly settlements (3+3+3+1)")
+	_check(bool(Events.find_site(v, r0_id).resolved) and v.relics.has(r0_relic),
+		"ruin0 explore completes, resolves site, and grants bound ruin relic %s" % r0_relic)
+	_check(bool(Events.find_site(v, r1_id).resolved) and v.owned_blueprints.size() == bps_before + 1,
+		"ruin1 dismantle completes, resolves site, and grants bound small blueprint %s" % r1_bp)
+	var granted_bp: Dictionary = v.owned_blueprints[v.owned_blueprints.size() - 1]
+	_check(str(granted_bp.bp_id) == r1_bp and str(granted_bp.pool) == "SMALL",
+		"ruin1 dismantle granted the exact pre-bound small blueprint")
+	_check(int(v.gold) == gold_before_dis, "ruin dismantle awards 0 bonus gold")
+	_check(v.buildings.size() == buildings_before, "completed ruins are NOT appended to state.buildings")
+	for c: Vector2i in Events.find_site(v, r0_id).cells:
+		_check(v.dug.has(c) and int(v.terrain[c]) == 1, "completed ruin0 cell %s becomes buildable dug floor" % str(c))
+	_check(not s.dispatch({"op": "ruin_start", "site_id": r0_id, "mode": "dismantle", "revision": v.revision}).ok,
+		"completed ruin rejects further tasks (cannot claim second reward)")

@@ -157,11 +157,11 @@ func _completion_times(first: Dictionary) -> Dictionary:
 		sim.ore = _state.ore.duplicate()
 		sim.relics = _state.get("relics", []).duplicate()
 		sim.deposits = _state.get("deposits", [])
-		sim.sites = _state.get("sites", [])
+		sim.sites = _state.get("sites", []).duplicate(true)
 		sim.owned_blueprints = _state.get("owned_blueprints", []).duplicate(true)
 		sim.next_unit_id = int(_state.get("next_unit_id", _state.units.size() + 1))
 	var report := first
-	var horizon := mini(3, int(_rules.globals.MONTHS_YEAR) - _state.month + 1)
+	var horizon: int = int(_rules.globals.MONTHS_YEAR) - int(_state.month) + 1
 	for turns in range(1, horizon + 1):
 		if turns > 1:
 			report = Month.resolve(sim, _rules)
@@ -299,6 +299,20 @@ func preview(cmd: Dictionary) -> Dictionary:
 			if not shop_check.ok:
 				return _result(str(shop_check.reason))
 			return _result("", shop_check.site.cells)
+		"ruin_start":
+			if not _is_v003():
+				return _result("当前版本不支持遗迹处理")
+			var ruin_check := Events.validate_ruin_start(_state, _rules, _roads(), cmd)
+			if not ruin_check.ok:
+				return _result(str(ruin_check.reason))
+			return _result("", ruin_check.site.cells)
+		"ruin_pause":
+			if not _is_v003():
+				return _result("当前版本不支持遗迹暂停")
+			var pause_check := Events.validate_ruin_pause(_state, cmd)
+			if not pause_check.ok:
+				return _result(str(pause_check.reason))
+			return _result("", pause_check.order.cells)
 		"end":
 			pass
 		_:
@@ -450,6 +464,31 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 			var shop_check := Events.validate_shop_buy(_state, _rules, _roads(), cmd)
 			Events.commit_shop_buy(_state, _rules, shop_check)
 			_record("shop_buy", -int(shop_check.cost))
+		"ruin_start":
+			var ruin_check := Events.validate_ruin_start(_state, _rules, _roads(), cmd)
+			var ruin_order := {
+				"id": _next_id,
+				"type": "RUIN",
+				"site_id": str(ruin_check.site_id),
+				"mode": str(ruin_check.mode),
+				"name": str(ruin_check.name),
+				"shape": "SQUARE",
+				"rotation": 0,
+				"mirror": false,
+				"cells": ruin_check.site.cells.duplicate(),
+				"cost": int(ruin_check.cost),
+				"work": int(ruin_check.work),
+				"monthly_cap": int(ruin_check.monthly_cap),
+				"progress": 0,
+				"paused": false,
+			}
+			_next_id += 1
+			_state.orders.append(ruin_order)
+			if int(ruin_order.cost) > 0:
+				_record("ruin_start", -int(ruin_order.cost), ruin_order.id)
+		"ruin_pause":
+			var pause_check := Events.validate_ruin_pause(_state, cmd)
+			pause_check.order.paused = bool(pause_check.paused)
 		"end":
 			_end_month()
 	if cmd.op in ["build", "debug_build", "cancel", "demolish", "move", "shop_buy"]:
@@ -496,6 +535,8 @@ static func _advance_orders(target: Dictionary, report: Dictionary, rules: Dicti
 			pending.append(order)
 		elif order.type == "DIG":
 			target.dug[order.cells[0]] = true
+		elif order.type == "RUIN":
+			Events.complete_ruin_order(target, rules, order)
 		else:
 			if order.type == "BLUEPRINT":
 				Blueprints.set_status(target, int(order.blueprint_uid), "built")

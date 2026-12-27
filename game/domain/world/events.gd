@@ -252,6 +252,109 @@ static func commit_shop_buy(state: Dictionary, rules: Dictionary, checked: Dicti
 	return out
 
 
+static func add_months(year: int, month: int, delta: int) -> Vector2i:
+	var total := (year - 1) * 12 + (month - 1) + delta
+	return Vector2i(total / 12 + 1, (total % 12) + 1)
+
+
+static func find_ruin_order(state: Dictionary, site_id: String) -> Dictionary:
+	for order in state.get("orders", []):
+		if str(order.get("type", "")) == "RUIN" and str(order.get("site_id", "")) == site_id:
+			return order
+	return {}
+
+
+static func ruin_cost(rules: Dictionary, mode: String) -> int:
+	if mode == "explore":
+		return int(rules.get("globals", {}).get("RUIN_EXPLORE_COST", 40))
+	if mode == "dismantle":
+		return 0
+	return -1
+
+
+static func validate_ruin_start(state: Dictionary, rules: Dictionary, roads: Dictionary, cmd: Dictionary) -> Dictionary:
+	if str(state.get("phase", "")) != "manage":
+		return {"ok": false, "reason": "只能在经营阶段处理遗迹"}
+	var site_id := str(cmd.get("site_id", ""))
+	if site_id.is_empty():
+		return {"ok": false, "reason": "请指定遗迹站点"}
+	var access := validate_interaction_access(state, site_id, roads)
+	if not access.ok:
+		return access
+	var site: Dictionary = access.site
+	if str(site.get("kind", "")) != "RUIN":
+		return {"ok": false, "reason": "该事件站点不是遗迹"}
+	if not find_ruin_order(state, site_id).is_empty():
+		return {"ok": false, "reason": "该遗迹已有进行中的工程，如需改选请先取消原任务"}
+
+	var mode := str(cmd.get("mode", ""))
+	var cost := ruin_cost(rules, mode)
+	if cost < 0:
+		return {"ok": false, "reason": "遗迹处理方式无效（请选择探险或拆除）"}
+	if int(state.get("gold", 0)) < cost:
+		return {"ok": false, "reason": "金币不足（探险需要 %d 金）" % cost}
+
+	var g: Dictionary = rules.get("globals", {})
+	var work := int(g.get("RUIN_WORK", 10))
+	var cap := int(g.get("RUIN_WORK_PER_MONTH", 3))
+	var label_prefix := "探险" if mode == "explore" else "拆除"
+	return {
+		"ok": true,
+		"reason": "",
+		"site": site,
+		"site_id": site_id,
+		"mode": mode,
+		"cost": cost,
+		"work": work,
+		"monthly_cap": cap,
+		"name": "%s·%s" % [label_prefix, str(site.get("name", "遗迹"))],
+	}
+
+
+static func validate_ruin_pause(state: Dictionary, cmd: Dictionary) -> Dictionary:
+	if str(state.get("phase", "")) != "manage":
+		return {"ok": false, "reason": "只能在经营阶段调整工程"}
+	if not cmd.get("id") is int:
+		return {"ok": false, "reason": "缺少遗迹工程编号"}
+	var order_id: int = cmd.id
+	var target := {}
+	for order in state.get("orders", []):
+		if int(order.id) == order_id:
+			target = order
+			break
+	if target.is_empty():
+		return {"ok": false, "reason": "遗迹工程不存在"}
+	if str(target.get("type", "")) != "RUIN":
+		return {"ok": false, "reason": "只有遗迹工程支持暂停与继续"}
+	var next_paused: bool = not bool(target.get("paused", false))
+	if cmd.has("paused"):
+		if not cmd.get("paused") is bool:
+			return {"ok": false, "reason": "暂停状态参数无效"}
+		next_paused = bool(cmd.paused)
+	return {"ok": true, "reason": "", "order": target, "paused": next_paused}
+
+
+static func complete_ruin_order(state: Dictionary, rules: Dictionary, order: Dictionary) -> Dictionary:
+	var site_id := str(order.get("site_id", ""))
+	var site := find_site(state, site_id)
+	if site.is_empty() or bool(site.get("resolved", false)):
+		return {}
+	var mode := str(order.get("mode", ""))
+	var payload: Dictionary = site.get("payload", {})
+	var out := {"site_id": site_id, "mode": mode}
+	if mode == "explore":
+		var rid := str(payload.get("relic_id", ""))
+		grant_relic(state, rules, rid)
+		out.relic_id = rid
+	elif mode == "dismantle":
+		var bp_id := str(payload.get("blueprint_id", ""))
+		out.blueprint = Blueprints.grant_blueprint(state, rules, bp_id)
+		out.blueprint_id = bp_id
+	site.completed_mode = mode
+	resolve_site(state, site_id)
+	return out
+
+
 static func _make_shop_spec(relics: Array, small_bp: String) -> Dictionary:
 	return {
 		"kind": "SHOP",

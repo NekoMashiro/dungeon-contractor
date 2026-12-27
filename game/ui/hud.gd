@@ -5,6 +5,7 @@ const FACE = preload("res://fonts/DungeonSC.ttf")
 const Draw = preload("res://ui/draw.gd")
 const Resources = preload("res://ui/resources.gd")
 const Mining = preload("res://domain/world/mining.gd")
+const Events = preload("res://domain/world/events.gd")
 const PAGE := 4
 const BP_PER_PAGE := 4
 const BUILD_KEYS := ["MINE"]
@@ -65,15 +66,20 @@ func title_of(kind: String) -> String:
         return "挖掘"
     if kind == "BLUEPRINT":
         return "怪物蓝图"
+    if kind == "RUIN":
+        return "遗迹工程"
     if host.rules.buildings.has(kind):
         return host.rules.buildings[kind].name
     return kind
 
 
 func item_title(item: Dictionary) -> String:
-    if str(item.get("type", "")) == "BLUEPRINT":
+    var t := str(item.get("type", ""))
+    if t == "BLUEPRINT":
         return str(item.get("name", "怪物蓝图"))
-    return title_of(str(item.get("type", "")))
+    if t == "RUIN":
+        return str(item.get("name", "遗迹工程"))
+    return title_of(t)
 
 
 func grants_text(grants: Array) -> String:
@@ -405,19 +411,28 @@ func _queue() -> void:
         var y := 264+row*68
         var suffix := ":%d" % o.id
         var key := "locate"+suffix
-        host.areas[key] = Rect2(1132,y,137,58)
+        var is_ruin := str(o.get("type", "")) == "RUIN"
+        var locate_w := 92 if is_ruin else 137
+        host.areas[key] = Rect2(1132,y,locate_w,58)
         if host.over == key or host.selected_order == o.id:
-            _box(1132,y,137,58,CARD)
+            _box(1132,y,locate_w,58,CARD)
             _box(1132,y,3,58,GOLD)
         var desc := item_title(o)
         if o.type=="DIG":
             desc += " (%d, %d)" % [o.cells[0].x,o.cells[0].y]
-        _label(1142,y+22,"%d. %s" % [i+1,desc],15,PAPER,124)
+        _label(1142,y+22,"%d. %s" % [i+1,desc],15,PAPER,locate_w - 12)
         var amount:int = f.assigned.get(o.id, 0)
-        if o.id in f.waiting_for_access:
+        if is_ruin and bool(o.get("paused", false)):
+            _label(1142,y+47,"%d/%d 已暂停" % [o.progress,o.work],13,GOLD)
+        elif o.id in f.waiting_for_access:
             _label(1142,y+47,"%d/%d   等待通路" % [o.progress,o.work],14,RED)
+        elif is_ruin:
+            _label(1142,y+47,"%d/%d +%d" % [o.progress,o.work,amount],13,MINT if amount else SUB)
         else:
             _label(1142,y+47,"%d/%d  +%d   已付%d金" % [o.progress,o.work,amount,o.cost],13,MINT if amount else SUB)
+        if is_ruin:
+            var paused := bool(o.get("paused", false))
+            _button("ruin_pause"+suffix,1226,y+13,42,30,"继续" if paused else "暂停",paused,false,13)
         if i>0:
             _button("top"+suffix,1272,y+9,45,37,"置顶",false,false,15)
             _button("up"+suffix,1321,y+9,23,37,"↑")
@@ -485,6 +500,9 @@ func _dialog() -> void:
         return
     if host.modal == "shop":
         _shop_dialog()
+        return
+    if host.modal == "ruin":
+        _ruin_dialog()
         return
     if host.modal == "relics":
         _relics_dialog()
@@ -719,6 +737,152 @@ func _shop_dialog() -> void:
             "购买蓝图（%d 金）" % bp_cost, false, true, 18)
 
     _button("close", 580, 728, 280, 50, "暂不购买（保留商店）  Esc")
+
+
+func _ruin_eta_text(active_order: Dictionary, work: int, cap: int) -> String:
+    var y := int(host.state.year)
+    var m := int(host.state.month)
+    if not active_order.is_empty():
+        if bool(active_order.get("paused", false)):
+            var rem_work := maxi(1, int(active_order.work) - int(active_order.progress))
+            var min_m := ceili(float(rem_work) / float(maxi(1, cap)))
+            return "已暂停（恢复后最快还需 %d 次月结）" % min_m
+        var eta: int = host.state.eta.get(active_order.id, 0)
+        if eta > 0:
+            var fin := Events.add_months(y, m, eta - 1)
+            return "预计第 %d 年 %02d 月末完工（%d 次月结）" % [fin.x, fin.y, eta]
+    var fastest := ceili(float(work) / float(maxi(1, cap)))
+    var fin_fast := Events.add_months(y, m, fastest - 1)
+    return "最快 %d 次月结（第 %d 年 %02d 月末）" % [fastest, fin_fast.x, fin_fast.y]
+
+
+func _ruin_dialog() -> void:
+    var site: Dictionary = host.active_site()
+    if site.is_empty():
+        return
+    var payload: Dictionary = site.get("payload", {})
+    var relic_id := str(payload.get("relic_id", ""))
+    var bp_id := str(payload.get("blueprint_id", ""))
+    var rdef: Dictionary = host.rules.relics.get(relic_id, {})
+    var bp_def: Dictionary = host.rules.blueprints.get(bp_id, {})
+    var connected := bool(site.get("connected", false))
+    var gold := int(host.state.get("gold", 0))
+    var explore_cost := int(host.rules.globals.get("RUIN_EXPLORE_COST", 40))
+    var ruin_work := int(host.rules.globals.get("RUIN_WORK", 10))
+    var ruin_cap := int(host.rules.globals.get("RUIN_WORK_PER_MONTH", 3))
+    var active_order := Events.find_ruin_order(host.state, str(site.id))
+    var active_mode := str(active_order.get("mode", ""))
+    var band_cn: String = str({"near": "近档", "mid": "中档", "far": "远档"}.get(str(site.get("band", "")), ""))
+
+    _box(164, 92, 1112, 716, PANEL, EDGE)
+    _label(200, 148, "遗迹 · %s  (%s)" % [str(site.get("name", "古代遗迹")), band_cn], 30, GOLD)
+    _button("close", 1144, 116, 96, 42, "关闭")
+    _right(1122, 148, "当前金币  %d 金" % gold, 21, GOLD)
+    _label(200, 182, "同一遗迹只能选择一个处理方式，进入工程队列且每月最多投入 %d 点；完工后遗迹消失。" % ruin_cap, 15, SUB)
+
+    if not connected:
+        _box(200, 198, 1040, 36, Color("#3a2024"), RED)
+        _label(216, 222, "仅已侦察，尚未与核心道路连通：现在只能预览奖励，挖通后才可开工。", 16, RED)
+
+    var card_y := 248 if not connected else 210
+    var card_h := 460 if not connected else 498
+    var card_w := 504
+
+    # Left Card: Explore (40 gold, 10 work -> Relic)
+    var lx := 200
+    var exploring := active_mode == "explore"
+    _box(lx, card_y, card_w, card_h, Color("#243347") if exploring else CARD, GOLD if exploring else EDGE)
+    _box(lx + 20, card_y + 18, 96, 26, Color("#453928"), GOLD)
+    _label(lx + 20, card_y + 36, "探险遗迹", 14, GOLD, 96, HORIZONTAL_ALIGNMENT_CENTER)
+    _right(lx + card_w - 20, card_y + 38, "%d 金 · %d 工" % [explore_cost, ruin_work], 19,
+        GOLD if (exploring or gold >= explore_cost) else RED)
+    _label(lx + 20, card_y + 84, "奖励遗物：%s" % str(rdef.get("name", relic_id)), 23, GOLD, card_w - 40)
+    _label(lx + 20, card_y + 112, "生效序号 #%02d · 走工程队列，不派兵不触发疗养" % int(rdef.get("order", 0)), 14, SUB)
+    _box(lx + 20, card_y + 128, card_w - 40, 1, EDGE)
+    _wrapped(lx + 20, card_y + 160, str(rdef.get("desc", "")), card_w - 40, 17, PAPER)
+    var explore_eta := _ruin_eta_text(active_order if exploring else {}, ruin_work, ruin_cap)
+    _label(lx + 20, card_y + card_h - 156, explore_eta, 15, MINT if exploring else SUB)
+
+    if exploring:
+        var prog := int(active_order.progress)
+        var paused := bool(active_order.get("paused", false))
+        var this_m := int(host.state.forecast.assigned.get(active_order.id, 0))
+        _label(lx + 20, card_y + card_h - 124, "当前进度：%d / %d%s" % [
+            prog, ruin_work, "（已暂停）" if paused else (" · 本月预计 +%d" % this_m)
+        ], 16, GOLD if paused else MINT)
+        _button("ruin_pause:%d" % active_order.id, lx + 20, card_y + card_h - 108, 224, 42,
+            "继续探险" if paused else "暂停探险（保进度）", paused, false, 15)
+        _button("ruin_cancel:%d" % active_order.id, lx + 256, card_y + card_h - 108, 228, 42,
+            "取消（退 %d 金）" % explore_cost, false, false, 15)
+        _label(lx + 20, card_y + card_h - 46, "取消后进度清零，退回 40 金且可改选（不重抽奖励）。", 13, SUB)
+    elif not active_order.is_empty():
+        _disabled_button(lx + 20, card_y + card_h - 72, card_w - 40, 48, "正在拆除中，取消后可改选探险")
+    elif not connected:
+        _disabled_button(lx + 20, card_y + card_h - 72, card_w - 40, 48, "需挖通核心道路后开工")
+    elif gold < explore_cost:
+        _disabled_button(lx + 20, card_y + card_h - 72, card_w - 40, 48, "金币不足（探险需 %d 金）" % explore_cost)
+    else:
+        _button("ruin_start:explore", lx + 20, card_y + card_h - 72, card_w - 40, 48,
+            "开始探险（付 %d 金 · 10 工）" % explore_cost, false, true, 18)
+
+    # Right Card: Dismantle (0 gold, 10 work -> Small Blueprint)
+    var rx := 200 + card_w + 32
+    var dismantling := active_mode == "dismantle"
+    _box(rx, card_y, card_w, card_h, Color("#1f393c") if dismantling else CARD, MINT if dismantling else EDGE)
+    _box(rx + 20, card_y + 18, 96, 26, Color("#1d3a36"), MINT)
+    _label(rx + 20, card_y + 36, "拆除遗迹", 14, MINT, 96, HORIZONTAL_ALIGNMENT_CENTER)
+    _right(rx + card_w - 20, card_y + 38, "0 金 · %d 工" % ruin_work, 19, MINT)
+    _label(rx + 20, card_y + 84, "奖励小型蓝图：%s" % str(bp_def.get("name", bp_id)), 23, MINT, card_w - 40)
+    _label(rx + 20, card_y + 112, "占地 %s · 施工 %d 点 · 拿到图后建造价 %d 金" % [
+        shape_dims_text(str(bp_def.get("shape", "RECT_1X2"))),
+        int(bp_def.get("work", 4)),
+        int(bp_def.get("cost", 0)),
+    ], 14, SUB)
+    _box(rx + 20, card_y + 128, card_w - 40, 1, EDGE)
+    var gy := card_y + 148
+    var total_pop := 0
+    var total_labor := 0
+    for g in bp_def.get("grants", []):
+        var mtype := str(g.type)
+        var cnt := int(g.count)
+        var m: Dictionary = host.rules.monsters.get(mtype, {})
+        total_pop += int(m.get("population", 0)) * cnt
+        total_labor += int(m.get("labor", 0)) * cnt
+        if host.portraits.has(mtype):
+            draw_texture_rect(host.portraits[mtype], Rect2(rx + 20, gy, 44, 44), false)
+        _label(rx + 74, gy + 20, "%s × %d" % [str(m.get("name", mtype)), cnt], 17, PAPER)
+        _label(rx + 74, gy + 42, "生命%d 攻%d 甲%d 人口%d · 月劳力+%d" % [
+            int(m.get("hp", 0)), int(m.get("attack", 0)), int(m.get("armor", 0)),
+            int(m.get("population", 0)), int(m.get("labor", 0)) * cnt,
+        ], 13, SUB)
+        gy += 58
+    _wrapped(rx + 20, gy + 8,
+        "不花金币、不额外奖励金币；完工后小型蓝图入库（提供月劳力 +%d，占人口 %d），建造仍需支付建造价。" % [total_labor, total_pop],
+        card_w - 40, 14, SUB)
+    var dismantle_eta := _ruin_eta_text(active_order if dismantling else {}, ruin_work, ruin_cap)
+    _label(rx + 20, card_y + card_h - 156, dismantle_eta, 15, MINT if dismantling else SUB)
+
+    if dismantling:
+        var prog := int(active_order.progress)
+        var paused := bool(active_order.get("paused", false))
+        var this_m := int(host.state.forecast.assigned.get(active_order.id, 0))
+        _label(rx + 20, card_y + card_h - 124, "当前进度：%d / %d%s" % [
+            prog, ruin_work, "（已暂停）" if paused else (" · 本月预计 +%d" % this_m)
+        ], 16, GOLD if paused else MINT)
+        _button("ruin_pause:%d" % active_order.id, rx + 20, card_y + card_h - 108, 224, 42,
+            "继续拆除" if paused else "暂停拆除（保进度）", paused, false, 15)
+        _button("ruin_cancel:%d" % active_order.id, rx + 256, card_y + card_h - 108, 228, 42,
+            "取消拆除（清零进度）", false, false, 15)
+        _label(rx + 20, card_y + card_h - 46, "取消后进度清零，可重新选择探险或拆除（不重抽奖励）。", 13, SUB)
+    elif not active_order.is_empty():
+        _disabled_button(rx + 20, card_y + card_h - 72, card_w - 40, 48, "正在探险中，取消后可改选拆除")
+    elif not connected:
+        _disabled_button(rx + 20, card_y + card_h - 72, card_w - 40, 48, "需挖通核心道路后开工")
+    else:
+        _button("ruin_start:dismantle", rx + 20, card_y + card_h - 72, card_w - 40, 48,
+            "开始拆除（0 金 · 10 工）", false, true, 18)
+
+    _button("close", 580, 728, 280, 50, "关闭窗口  Esc")
 
 
 func _relics_dialog() -> void:

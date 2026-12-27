@@ -172,7 +172,7 @@ func _sync() -> void:
 	if tool == "BLUEPRINT" and active_blueprint().is_empty():
 		tool = "select"
 		active_blueprint_uid = -1
-	if modal == "shop":
+	if modal in ["shop", "ruin"]:
 		var site := active_site()
 		if site.is_empty() or bool(site.get("resolved", false)):
 			modal = ""
@@ -354,16 +354,21 @@ func _order_detail(order: Dictionary, index: int) -> Array:
 	var assigned: int = forecast.assigned.get(order.id, 0)
 	var eta: int = state.eta.get(order.id, 0)
 	var completion := "暂未估出完工时间"
-	if eta == 1:
+	if order.get("paused", false):
+		completion = "工程已暂停（进度保留，恢复后继续施工）"
+	elif eta == 1:
 		completion = "预计本月末完工"
 	elif eta > 1:
-		completion = "预计 %d 次月末结算后完工" % eta
+		var fin := Events.add_months(int(state.year), int(state.month), eta - 1)
+		completion = "预计第 %d 年 %02d 月末完工（%d 次月结）" % [fin.x, fin.y, eta]
 	var lines := [
 		"队列第 %d 项 · 施工进度 %d/%d" % [index + 1, order.progress, order.work],
 		"本月预计投入 %d 点{work}" % assigned,
 		completion,
 	]
-	if assigned == 0:
+	if str(order.get("type", "")) == "RUIN":
+		lines.append("遗迹工程单月上限 %d 点 · 点击遗迹可暂停或取消改选。" % int(order.get("monthly_cap", 3)))
+	if not order.get("paused", false) and assigned == 0:
 		if order.id in forecast.waiting_for_access:
 			lines.append("等待通路。本月会先分配给其他可施工的工程。")
 		else:
@@ -408,6 +413,8 @@ func _right_drag(cell: Vector2i) -> void:
 
 func _cancel_order_at(cell: Vector2i) -> bool:
 	for order in state.orders:
+		if str(order.get("type", "")) == "RUIN":
+			continue
 		if cell in order.cells:
 			_action("cancel:%d" % order.id)
 			return true
@@ -436,7 +443,7 @@ func _modal(value: String) -> void:
 		elif state.phase == "pick_blueprints":
 			value = "pick_blueprints"
 	modal = value
-	if value != "shop":
+	if value not in ["shop", "ruin"]:
 		active_site_id = ""
 	menu = false
 	_stop_map_gesture()
@@ -635,6 +642,34 @@ func _action(key: String) -> void:
 				else:
 					var bname := str(rules.blueprints.get(item_id, {}).get("name", item_id))
 					_notice("已购得小型蓝图【%s】（-%d 金），已加入建造栏，商店已关闭。" % [bname, cost])
+		"ruin_start":
+			var mode := arg
+			var sid := active_site_id
+			var site := active_site()
+			var sname := str(site.get("name", "遗迹"))
+			if _submit({"op": "ruin_start", "site_id": sid, "mode": mode}):
+				_modal("")
+				if mode == "explore":
+					_notice("已开始探险【%s】（-40 金，共 10 点施工，每月最多 3 点）。" % sname)
+				else:
+					_notice("已开始拆除【%s】（0 金，共 10 点施工，每月最多 3 点）。" % sname)
+		"ruin_pause":
+			var oid := int(arg)
+			if _submit({"op": "ruin_pause", "id": oid}):
+				var paused_now := false
+				for o in state.orders:
+					if int(o.id) == oid:
+						paused_now = bool(o.get("paused", false))
+						break
+				_notice("已暂停遗迹工程（进度已保留）。" if paused_now else "已继续遗迹工程。")
+		"ruin_cancel":
+			var oid := int(arg)
+			var before_g: int = state.gold
+			if _submit({"op": "cancel", "id": oid}):
+				if state.gold > before_g:
+					_notice("已取消遗迹探险，退回 %d 金；进度已清零，可重新选择处理方式。" % (state.gold - before_g))
+				else:
+					_notice("已取消遗迹拆除；进度已清零，可重新选择处理方式。")
 		"locate":
 			_tool("select")
 			_locate(int(arg))
@@ -893,7 +928,11 @@ func _press(cell: Vector2i) -> void:
 		for i in state.orders.size():
 			var o: Dictionary = state.orders[i]
 			if cell in o.cells:
-				_locate(o.id)
+				if str(o.get("type", "")) == "RUIN":
+					active_site_id = str(o.get("site_id", ""))
+					_modal("ruin")
+				else:
+					_locate(o.id)
 				return
 		if state.dug.has(cell):
 			if state.get("ore", {}).has(cell):
@@ -909,6 +948,9 @@ func _press(cell: Vector2i) -> void:
 					elif str(site.get("kind", "")) == "SHOP":
 						active_site_id = str(site.id)
 						_modal("shop")
+					elif str(site.get("kind", "")) == "RUIN":
+						active_site_id = str(site.id)
+						_modal("ruin")
 					elif not bool(site.get("connected", false)):
 						_notice("【%s】仅已侦察，尚未与核心道路连通，挖通后才可交互。" % str(site.get("name", "事件")))
 					else:

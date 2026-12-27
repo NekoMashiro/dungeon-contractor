@@ -253,6 +253,8 @@ func _draw() -> void:
     for building: Dictionary in _state.buildings:
         _room(building, false)
     for order: Dictionary in _state.orders:
+        if str(order.get("type", "")) == "RUIN":
+            continue
         _room(order, true)
     if not _selection.is_empty():
         _outline(_selection, Color("#fff1b2"), 3)
@@ -314,7 +316,29 @@ func _draw_ore_and_sites() -> void:
                 edge = edge.darkened(0.25)
         draw_rect(rect, fill)
         draw_rect(rect, edge, false, 2 if not connected else 3)
-        draw_string(font, rect.position + Vector2(0, 42), mark, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 30, Color("#fff5e6"))
+        var ruin_ord := {}
+        if str(site.get("kind", "")) == "RUIN":
+            for ord_item in _state.get("orders", []):
+                if str(ord_item.get("type", "")) == "RUIN" and str(ord_item.get("site_id", "")) == str(site.get("id", "")):
+                    ruin_ord = ord_item
+                    break
+        if ruin_ord.is_empty():
+            draw_string(font, rect.position + Vector2(0, 42), mark, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 30, Color("#fff5e6"))
+        else:
+            var paused := bool(ruin_ord.get("paused", false))
+            var prog := int(ruin_ord.get("progress", 0))
+            var work := maxi(1, int(ruin_ord.get("work", 10)))
+            var tag := "暂停" if paused else ("探" if str(ruin_ord.get("mode", "")) == "explore" else "拆")
+            draw_string(font, rect.position + Vector2(0, 29), tag, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 22,
+                Color("#ffcc70") if paused else Color("#fff5e6"))
+            draw_string(font, rect.position + Vector2(0, 46), "%d/%d" % [prog, work], HORIZONTAL_ALIGNMENT_CENTER,
+                rect.size.x, 12, Color("#ffcc70") if paused else Color("#d7fff0"))
+            var bar_w := rect.size.x - 10
+            var bx := rect.position.x + 5
+            var by := rect.position.y + rect.size.y - 9
+            draw_rect(Rect2(bx, by, bar_w, 5), Color("#10131dcc"))
+            draw_rect(Rect2(bx, by, bar_w * float(prog) / float(work), 5),
+                Color("#ffcc70") if paused else Color("#79dfba"))
         if (revealed or scouted) and not connected:
             draw_rect(Rect2(rect.position + Vector2(2, 2), Vector2(28, 13)), Color("#10131dd8"))
             draw_string(font, rect.position + Vector2(2, 12), "未通", HORIZONTAL_ALIGNMENT_CENTER, 28, 10, Color("#acbbd0"))

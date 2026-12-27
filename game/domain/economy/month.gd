@@ -119,10 +119,12 @@ static func _resolve_v003(state: Dictionary, rules: Dictionary) -> Dictionary:
 
 	var roads := {}
 	var free := {}
-	var has_excavation := false
+	var needs_roads := false
 	for order in pending:
-		has_excavation = has_excavation or order.type == "DIG"
-	if has_excavation:
+		if order.type == "DIG" or order.type == "RUIN":
+			needs_roads = true
+			break
+	if needs_roads:
 		free = Layout.free_cells(state.dug, state.buildings, state.orders)
 		roads = Layout.roads(state.dug, state.buildings, state.orders)
 
@@ -130,7 +132,18 @@ static func _resolve_v003(state: Dictionary, rules: Dictionary) -> Dictionary:
 		var index := 0
 		while index < pending.size():
 			var candidate: Dictionary = pending[index]
-			if candidate.type != "DIG" or Layout.adjacent(candidate.cells[0], roads):
+			if candidate.type == "DIG":
+				if Layout.adjacent(candidate.cells[0], roads):
+					break
+			elif candidate.type == "RUIN":
+				var ruin_reachable: bool = candidate.cells.is_empty()
+				for rcell: Vector2i in candidate.cells:
+					if Layout.adjacent(rcell, roads):
+						ruin_reachable = true
+						break
+				if ruin_reachable:
+					break
+			else:
 				break
 			index += 1
 		if index == pending.size():
@@ -146,6 +159,9 @@ static func _resolve_v003(state: Dictionary, rules: Dictionary) -> Dictionary:
 			completed.append(order.id)
 			if order.type == "DIG":
 				Layout.expand_roads(order.cells[0], roads, free)
+			elif order.type == "RUIN" and needs_roads:
+				for rcell: Vector2i in order.cells:
+					Layout.expand_roads(rcell, roads, free)
 			elif order.type == "BLUEPRINT":
 				var bp_def: Dictionary = rules.get("blueprints", {}).get(str(order.get("bp_id", "")), {})
 				for g in bp_def.get("grants", []):
@@ -156,6 +172,14 @@ static func _resolve_v003(state: Dictionary, rules: Dictionary) -> Dictionary:
 	for order in pending:
 		if order.type == "DIG" and not Layout.adjacent(order.cells[0], roads):
 			waiting.append(order.id)
+		elif order.type == "RUIN" and not order.cells.is_empty():
+			var ruin_reachable := false
+			for rcell: Vector2i in order.cells:
+				if Layout.adjacent(rcell, roads):
+					ruin_reachable = true
+					break
+			if not ruin_reachable:
+				waiting.append(order.id)
 
 	return {
 		"year": year, "month": month, "income": income, "upkeep": 0,
