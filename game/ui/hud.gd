@@ -353,10 +353,10 @@ func _tools() -> void:
             _button("remove", bx, by+124, rect.size.x - 24, 34, "拆除金矿（释放占地）")
         elif host.chosen.type == "BLUEPRINT":
             _label(bx, by+28, item_title(host.chosen), 19, GOLD, rect.size.x - 24)
-            var bp_def: Dictionary = host.rules.get("blueprints", {}).get(str(host.chosen.get("blueprint_id", "")), {})
+            var bp_def: Dictionary = host.rules.get("blueprints", {}).get(str(host.chosen.get("bp_id", "")), {})
             var gtext := grants_text(bp_def.get("grants", []))
-            _label(bx, by+56, "附带：" + gtext, 14, MINT, rect.size.x - 24)
-            _label(bx, by+78, "拆除释放占地，不扣除已有怪物。", 13, SUB)
+            _label(bx, by+56, "驻扎：" + gtext, 14, MINT, rect.size.x - 24)
+            _label(bx, by+78, "拆除将失去该建筑提供的怪物！", 13, RED)
             _button("remove", bx, by+88, rect.size.x - 24, 34, "拆除建筑")
         else:
             _label(bx, by+29, title_of(host.chosen.type), 20, GOLD)
@@ -487,10 +487,14 @@ func _dialog() -> void:
     _box(484,325,472,250,PANEL,EDGE)
     var reset: bool = host.modal=="reset"
     _label(520,388,"重新开局？" if reset else "拆除%s？" % item_title(host.chosen),24,GOLD)
-    var refund := floori(int(host.chosen.get("cost", 0)) * int(host.rules.globals.REFUND_PCT) / 100.0) if not reset else 0
-    var body := "清空经营记录，并随机生成新地图和金矿形状。" if reset else (
-        "释放所有占地，退还 %d 金。已有怪物不受影响。" % refund)
-    _label(520,438,body,17,PAPER,400)
+    var body := "清空经营记录，并随机生成新地图和金矿形状。"
+    if not reset:
+        if str(host.chosen.get("type", "")) == "BLUEPRINT":
+            var bp_def: Dictionary = host.rules.get("blueprints", {}).get(str(host.chosen.get("bp_id", "")), {})
+            body = "拆除后将失去本建筑驻扎的怪物（%s），不退还金币或蓝图。" % grants_text(bp_def.get("grants", []))
+        else:
+            body = "释放所有占地（不退还金币或已投入施工量）。"
+    _label(520,432,body,16,RED if not reset and str(host.chosen.get("type", "")) == "BLUEPRINT" else PAPER,400)
     _button("close",520,483,186,52,"取消")
     _button("yes" if reset else "confirm",734,483,186,52,"确认",false,true)
 
@@ -498,7 +502,7 @@ func _dialog() -> void:
 func _pick_blueprints_dialog() -> void:
     _box(84, 78, 1272, 744, PANEL, EDGE)
     _label(120, 134, "第 %d 年 · 选择本年怪物蓝图（4 选 2）" % int(host.state.year), 30, GOLD)
-    _label(120, 168, "选中的蓝图会加入建造栏；建造完工后立即获得对应怪物，拆建筑不扣怪物。", 17, SUB)
+    _label(120, 168, "选中的蓝图会加入建造栏；建造完工后立即获得对应怪物，拆除兵营将失去对应怪物。", 17, SUB)
     var offers: Array = host.state.get("annual_offers", [])
     for i in offers.size():
         var bp_id := str(offers[i])

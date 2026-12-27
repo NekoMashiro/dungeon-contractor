@@ -60,7 +60,7 @@ static func queue(host) -> void:
 	host._box(24, 554, 480, 256, Draw.PANEL, Draw.EDGE)
 	host._label(42, 590, "蓝图库   %d" % owned_bps.size(), 20)
 	host._pager("queue", 334, 566, host.queue_page, host._page_count(owned_bps.size(), host.ORDERS))
-	host._label(42, 620, "建造蓝图建筑完工后立即获得对应怪物；拆除建筑不影响已有怪物。", 14, Draw.SUB)
+	host._label(42, 620, "建造蓝图完工后获得对应怪物；拆除兵营会同时失去该建筑的怪物。", 14, Draw.SUB)
 	if owned_bps.is_empty():
 		host._label(24, 722, "暂未持有怪物蓝图", 18, Draw.SUB, 480, HORIZONTAL_ALIGNMENT_CENTER)
 		return

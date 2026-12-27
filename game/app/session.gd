@@ -331,7 +331,7 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 			_state.buildings.append(building)
 			if cmd.type == "BLUEPRINT":
 				Blueprints.set_status(_state, int(bp_item.uid), "built")
-				Blueprints.grant_units(_state, _rules, str(bp_item.bp_id))
+				building.unit_ids = Blueprints.grant_units(_state, _rules, str(bp_item.bp_id))
 		"debug_date":
 			_log.jump(_state, cmd)
 			if cmd.year != _state.year:
@@ -375,6 +375,8 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 				_record("cancel", order.cost, order.id)
 		"demolish":
 			var building: Dictionary = _state.buildings.pop_at(_index(_state.buildings, cmd.id))
+			if building.type == "BLUEPRINT" and building.has("unit_ids"):
+				Army.remove_units(_state, building.unit_ids)
 			var refund := floori(building.cost * int(_rules.globals.REFUND_PCT) / 100.0)
 			_record("demolish", refund, building.id)
 		"recruit":
@@ -454,7 +456,7 @@ static func _advance_orders(target: Dictionary, report: Dictionary, rules: Dicti
 		else:
 			if order.type == "BLUEPRINT":
 				Blueprints.set_status(target, int(order.blueprint_uid), "built")
-				Blueprints.grant_units(target, rules, str(order.bp_id))
+				order.unit_ids = Blueprints.grant_units(target, rules, str(order.bp_id))
 			completed.append(order)
 	completed.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.id < b.id)
 	target.buildings.append_array(completed)

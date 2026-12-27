@@ -1,10 +1,51 @@
 extends RefCounted
 
 
-# Unit IDs survive squad changes. There is no dismissal in v0.0.1.
-static func add_unit(state: Dictionary, type: String) -> void:
-	state.units.append({"id": state.units.size() + 1, "type": type})
+# Unit IDs are strictly monotonic and never reused after barracks demolition.
+static func add_unit(state: Dictionary, type: String) -> int:
+	var next_id := int(state.get("next_unit_id", 0))
+	if next_id <= 0:
+		next_id = 1
+		for u in state.get("units", []):
+			next_id = maxi(next_id, int(u.id) + 1)
+	state.next_unit_id = next_id + 1
+	state.units.append({"id": next_id, "type": type})
 	state.roster[type] = state.roster.get(type, 0) + 1
+	return next_id
+
+
+static func remove_units(state: Dictionary, unit_ids: Array) -> Array:
+	var targets := {}
+	for raw_id in unit_ids:
+		targets[int(raw_id)] = true
+	if targets.is_empty():
+		return []
+	var kept: Array = []
+	var removed: Array = []
+	for u in state.get("units", []):
+		var uid := int(u.id)
+		if targets.has(uid):
+			removed.append(uid)
+			var mtype := str(u.type)
+			var rem := int(state.roster.get(mtype, 0)) - 1
+			if rem > 0:
+				state.roster[mtype] = rem
+			else:
+				state.roster.erase(mtype)
+		else:
+			kept.append(u)
+	state.units = kept
+	if not removed.is_empty() and state.has("squads"):
+		var removed_set := {}
+		for uid in removed:
+			removed_set[uid] = true
+		for i in state.squads.size():
+			var filtered: Array = []
+			for uid in state.squads[i]:
+				if not removed_set.has(int(uid)):
+					filtered.append(uid)
+			state.squads[i] = filtered
+	return removed
 
 
 static func deploy_cap_bonus(relics: Array, rules: Dictionary) -> int:
@@ -38,6 +79,9 @@ static func nonempty_count(squads: Array) -> int:
 static func validate_formation(squads: Variant, units: Array, rules: Dictionary, year: int = 1, extra_cap: int = 0) -> String:
 	if not squads is Array:
 		return "编队格式无效"
+	var by_id := {}
+	for u in units:
+		by_id[int(u.id)] = u
 	var used := {}
 	var limits := deploy_limit(rules, year, extra_cap)
 	var metric: String = limits.metric
@@ -48,12 +92,12 @@ static func validate_formation(squads: Variant, units: Array, rules: Dictionary,
 			return "小队格式无效"
 		var points := 0
 		for id in squad:
-			if not id is int or id < 1 or id > units.size():
+			if not id is int or not by_id.has(id):
 				return "单位不存在"
 			if used.has(id):
 				return "同一单位不能重复出战"
 			used[id] = true
-			var stats: Dictionary = rules.monsters[units[id - 1].type]
+			var stats: Dictionary = rules.monsters[by_id[id].type]
 			points += int(stats.population if metric == "population" else stats.command)
 			if points > cap:
 				if metric == "population":

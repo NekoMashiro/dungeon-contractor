@@ -137,12 +137,31 @@ func _test_blueprint_build_cancel_complete_demolish() -> void:
 		"month 3: Workshop granted 4 goblins (total 8, labor=8 next month) and status=built")
 	_check(v.last.labor == 4, "newly granted monsters did NOT retroactively add labor to completion month")
 
-	# Demolish built Workshop -> 0 refund, units stay (8), blueprint NOT returned (stays built)!
+	# Put both starter goblins (1,2) and Workshop goblins (5,6) into a squad before demolishing Workshop.
+	_check(s.dispatch({"op": "formation", "squads": [[1, 2, 5, 6]], "revision": v.revision}).ok,
+		"assign starter + Workshop goblins to squad")
+	v = s.view()
 	var ws_bid: int = v.buildings[1].id
+	_check(v.buildings[1].unit_ids == [5, 6, 7, 8], "built Workshop records exact granted unit_ids [5,6,7,8]")
+
+	# Demolish built Workshop -> 0 refund, removes its 4 goblins (back to 4), strips them from squads,
+	# reduces labor immediately, and blueprint stays built (NOT refunded).
 	_check(s.dispatch({"op": "demolish", "id": ws_bid, "revision": v.revision}).ok, "demolish Workshop")
 	v = s.view()
-	_check(v.gold == 10 and v.units.size() == 8 and v.owned_blueprints[0].status == "built",
-		"demolish built blueprint: 0 refund, keeps 8 goblins, blueprint NOT refunded")
+	_check(v.gold == 10 and v.units.size() == 4 and v.roster.GOBLIN == 4 and v.labor == 4 and v.owned_blueprints[0].status == "built",
+		"demolish built blueprint: 0 refund, removes its 4 goblins, labor drops to 4, blueprint NOT refunded")
+	_check(v.squads == [[1, 2]], "demolish strips removed barracks units from squads while keeping starter units")
+
+	# Subsequent units get strictly monotonic IDs (> 8) and validate cleanly in formation!
+	_check(s.dispatch({"op": "debug_units", "type": "ORC", "count": 1, "revision": v.revision}).ok,
+		"add new unit after barracks demolition")
+	v = s.view()
+	var new_id := int(v.units.back().id)
+	_check(new_id == 9, "new unit gets monotonic non-colliding id=9 after removing [5..8]")
+	_check(s.dispatch({"op": "formation", "squads": [[1, 2, new_id]], "revision": v.revision}).ok,
+		"formation validates cleanly with sparse unit IDs [1, 2, 9]")
+	_check(not s.dispatch({"op": "formation", "squads": [[1, 5]], "revision": v.revision}).ok,
+		"formation rejects removed unit id=5")
 
 
 func _test_small_blueprint_multi_copies() -> void:

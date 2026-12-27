@@ -134,14 +134,13 @@ static func grant_units(state: Dictionary, rules: Dictionary, bp_id: String) -> 
 	var defs: Dictionary = rules.get("blueprints", {})
 	if not defs.has(bp_id):
 		return []
-	var added: Array = []
+	var added_ids: Array = []
 	for g in defs[bp_id].grants:
 		var mtype := str(g.type)
 		var count := int(g.count)
 		for _i in count:
-			Army.add_unit(state, mtype)
-			added.append(mtype)
-	return added
+			added_ids.append(Army.add_unit(state, mtype))
+	return added_ids
 
 
 static func summary(def: Dictionary, rules: Dictionary) -> Dictionary:

@@ -288,11 +288,11 @@ func _building_detail(building: Dictionary) -> Array:
 			"目标 %d 点{work} · 本月实分 %d 点 · 产 %d {coin}。" % [target, actual, gold],
 		]
 	if building.type == "BLUEPRINT":
-		var bp_def: Dictionary = rules.get("blueprints", {}).get(str(building.get("blueprint_id", "")), {})
+		var bp_def: Dictionary = rules.get("blueprints", {}).get(str(building.get("bp_id", "")), {})
 		return [
 			"已完工 · 占地 %d 格" % building.cells.size(),
-			"附带怪物：" + hud.grants_text(bp_def.get("grants", [])),
-			"拆除后释放占地，已有怪物不受影响。",
+			"驻扎怪物：" + hud.grants_text(bp_def.get("grants", [])),
+			"拆除后释放占地，但会同时失去这些怪物。",
 		]
 	var definition: Dictionary = rules.buildings[building.type]
 	return ["已完工 · 占地 %d 格" % building.cells.size(), _benefit(definition)]
@@ -617,9 +617,10 @@ func _action(key: String) -> void:
 		"remove": _modal("remove")
 		"confirm":
 			_modal("")
+			var was_bp := str(chosen.get("type", "")) == "BLUEPRINT"
 			if _submit({"op":"demolish", "id":chosen.id}):
 				_tool("select")
-				_notice("已拆除建筑，退款已计入余额。")
+				_notice("已拆除兵营，驻扎怪物已离队。" if was_bp else "已拆除建筑，占地已释放。")
 	_preview()
 	_redraw()
 
