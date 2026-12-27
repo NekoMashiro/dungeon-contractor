@@ -3,6 +3,7 @@ extends RefCounted
 ## Negative IDs identify opposing units (heroes or camp garrisons), including repeated types.
 const EVENT_LIMIT := 100000
 const INF_TIME := 9223372036854775807
+const MIRROR_ID_BASE := 1000000000
 
 
 static func simulate(state: Dictionary, rules: Dictionary) -> Dictionary:
@@ -51,6 +52,8 @@ static func simulate_battle(state: Dictionary, rules: Dictionary, options: Dicti
 		for enemy in enemies:
 			enemy.initial = enemy.hp
 			enemy.armor = enemy.base_armor
+			enemy.erase("banished")
+			enemy.erase("banish_until")
 		var encounter := {
 			"index": index, "duration": 0, "damage": 0, "remaining": result.remaining,
 			"heroes": enemies, "monsters": monsters, "events": [],
@@ -192,17 +195,36 @@ static func _fighter(id: int, type: String, stats: Dictionary) -> Dictionary:
 	}
 
 
-static func _first_alive(team: Array) -> int:
+static func _is_active(unit: Dictionary) -> bool:
+	return unit.hp > 0 and not unit.get("banished", false)
+
+
+static func _has_any_living(team: Array) -> bool:
+	for unit in team:
+		if unit.hp > 0:
+			return true
+	return false
+
+
+static func _has_banished(teams: Array) -> bool:
+	for team in teams:
+		for unit in team:
+			if unit.hp > 0 and unit.get("banished", false):
+				return true
+	return false
+
+
+static func _first_active(team: Array) -> int:
 	for i in team.size():
-		if team[i].hp > 0:
+		if _is_active(team[i]):
 			return i
 	return -1
 
 
-static func _alive_indices(team: Array) -> Array[int]:
+static func _active_indices(team: Array) -> Array[int]:
 	var indices: Array[int] = []
 	for i in team.size():
-		if team[i].hp > 0:
+		if _is_active(team[i]):
 			indices.append(i)
 	return indices
 
@@ -210,7 +232,7 @@ static func _alive_indices(team: Array) -> Array[int]:
 static func _front_indices(team: Array, count: int) -> Array[int]:
 	var indices: Array[int] = []
 	for i in team.size():
-		if team[i].hp > 0:
+		if _is_active(team[i]):
 			indices.append(i)
 			if indices.size() >= count:
 				break
@@ -220,7 +242,7 @@ static func _front_indices(team: Array, count: int) -> Array[int]:
 static func _rear_indices(team: Array, count: int) -> Array[int]:
 	var indices: Array[int] = []
 	for i in range(team.size() - 1, -1, -1):
-		if team[i].hp > 0:
+		if _is_active(team[i]):
 			indices.append(i)
 			if indices.size() >= count:
 				break
@@ -244,6 +266,7 @@ static func _init_ctx() -> Dictionary:
 		"miasma_period": [0, 0],
 		"miasma_delta": [0, 0],
 		"miasma_next": [INF_TIME, INF_TIME],
+		"death_drum_pct": [0, 0],
 	}
 
 
@@ -292,7 +315,7 @@ static func _apply_opening_static(teams: Array, ordered_relics: Array, rules: Di
 				var seen_types := {}
 				var targets: Array[int] = []
 				for i in allies.size():
-					if allies[i].hp <= 0:
+					if not _is_active(allies[i]):
 						continue
 					var t: String = allies[i].type
 					if not seen_types.has(t):
@@ -306,7 +329,7 @@ static func _apply_opening_static(teams: Array, ordered_relics: Array, rules: Di
 				var counts := {}
 				var first_pos := {}
 				for i in allies.size():
-					if allies[i].hp <= 0:
+					if not _is_active(allies[i]):
 						continue
 					var t: String = allies[i].type
 					counts[t] = counts.get(t, 0) + 1
@@ -325,7 +348,7 @@ static func _apply_opening_static(teams: Array, ordered_relics: Array, rules: Di
 				var targets: Array[int] = []
 				if not best_type.is_empty():
 					for i in allies.size():
-						if allies[i].hp > 0 and allies[i].type == best_type:
+						if _is_active(allies[i]) and allies[i].type == best_type:
 							var bonus := int(floor(allies[i].max_hp * pct / 100.0))
 							allies[i].max_hp += bonus
 							allies[i].hp += bonus
@@ -357,7 +380,7 @@ static func _apply_opening_timing_and_runtime(teams: Array, ordered_relics: Arra
 		match id:
 			"SHOP_DUST_TRAP":
 				var delay := _relic_param(rules, id, 0, 500)
-				var targets := _alive_indices(foes)
+				var targets := _active_indices(foes)
 				for idx in targets:
 					next[foes[idx].id] += delay
 				if not targets.is_empty():
@@ -390,6 +413,130 @@ static func _apply_opening_timing_and_runtime(teams: Array, ordered_relics: Arra
 				ctx.miasma_period[side] = period
 				ctx.miasma_delta[side] = _relic_param(rules, id, 1, 1)
 				ctx.miasma_next[side] = period
+			"RUIN_DEATH_DRUM":
+				ctx.death_drum_pct[side] = _relic_param(rules, id, 0, 80)
+
+
+static func _apply_opening_special(
+	teams: Array,
+	ordered_relics: Array,
+	rules: Dictionary,
+	next: Dictionary,
+	ctx: Dictionary,
+	encounter: Dictionary,
+	budget: int,
+	uses_lowest_hp: bool
+) -> String:
+	# Fixed sequence per §4.2: #25 Twin Mirror -> #26 Fireball -> #27 Banish -> #28 Ash Battery -> #29 Haste Charm.
+	var log: Array = encounter.opening_events
+	for entry in ordered_relics:
+		var id: String = entry.id
+		var side: int = entry.side
+		var enemy_side := 1 - side
+		var allies: Array = teams[side]
+		var foes: Array = teams[enemy_side]
+		match id:
+			"RUIN_TWIN_MIRROR":
+				var first_idx := _first_active(allies)
+				if first_idx < 0:
+					continue
+				var duration := _relic_param(rules, id, 0, 2000)
+				var pct := _relic_param(rules, id, 1, 25)
+				var orig: Dictionary = allies[first_idx]
+				# Copy post-opening stats INCLUDING War Cry (at t=0), then mark skip_war_cry so it never double-counts.
+				var effective_orig_atk := _effective_attack(orig, side, 0, ctx)
+				var mirror_hp := maxi(1, int(floor(orig.max_hp * pct / 100.0)))
+				var mirror_atk := int(floor(effective_orig_atk * pct / 100.0))
+				var mirror := {
+					"id": MIRROR_ID_BASE + side, "type": orig.type,
+					"hp": mirror_hp, "initial": mirror_hp, "max_hp": mirror_hp,
+					"attack": mirror_atk, "armor": orig.armor, "base_armor": orig.armor,
+					"interval": orig.interval, "ability": orig.ability,
+					"target_count": orig.target_count, "effect": orig.effect,
+					"is_mirror": true, "skip_war_cry": true, "expire_at": duration,
+				}
+				allies.insert(0, mirror)
+				next[mirror.id] = mirror.interval
+				log.append({
+					"relic": id, "side": side, "type": mirror.type,
+					"hp": mirror_hp, "attack": mirror_atk, "armor": mirror.armor, "expire_at": duration,
+				})
+			"SHOP_FIREBALL_TRAP":
+				var target_idx := _first_active(foes)
+				if target_idx < 0:
+					continue
+				var pct := _relic_param(rules, id, 0, 50)
+				var step := _relic_param(rules, id, 1, 10)
+				var cap := _relic_param(rules, id, 2, 200)
+				var victim: Dictionary = foes[target_idx]
+				var raw := int(floor(victim.hp * pct / 100.0))
+				var stepped := (raw / step) * step if step > 0 else raw
+				var dmg := mini(victim.hp, mini(cap, stepped))
+				victim.hp -= dmg
+				if side == 0:
+					encounter.damage += dmg
+					encounter.remaining -= dmg
+				log.append({
+					"relic": id, "side": side, "target": target_idx,
+					"damage": dmg, "hp": victim.hp, "killed": victim.hp == 0,
+				})
+			"RUIN_BANISH_SEAL":
+				var target_idx := _first_active(foes)
+				if target_idx < 0:
+					continue
+				var duration := _relic_param(rules, id, 0, 6000)
+				var victim: Dictionary = foes[target_idx]
+				victim.banished = true
+				victim.banish_until = duration
+				# Attack timer pauses during banishment; remaining delay resumes upon return at t = duration.
+				next[victim.id] = int(next[victim.id]) + duration
+				log.append({"relic": id, "side": side, "target": target_idx, "duration_ms": duration})
+			"RUIN_ASH_BATTERY":
+				var base_dmg := _relic_param(rules, id, 0, 60)
+				var hits: Array = []
+				for i in foes.size():
+					if not _is_active(foes[i]):
+						continue
+					var victim: Dictionary = foes[i]
+					var dmg := mini(victim.hp, maxi(0, base_dmg - victim.armor))
+					victim.hp -= dmg
+					if side == 0:
+						encounter.damage += dmg
+						encounter.remaining -= dmg
+					hits.append({"target": i, "damage": dmg, "hp": victim.hp, "killed": victim.hp == 0})
+				if not hits.is_empty():
+					log.append({"relic": id, "side": side, "hits": hits})
+			"SHOP_HASTE_CHARM":
+				var count := _relic_param(rules, id, 0, 2)
+				var actors := _rear_indices(allies, count)
+				if actors.is_empty():
+					continue
+				log.append({"relic": id, "side": side, "actors": actors.duplicate()})
+				var front := [_first_active(teams[0]), _first_active(teams[1])]
+				for actor_idx in actors:
+					if not _has_any_living(teams[0]) or not _has_any_living(teams[1]):
+						break
+					if not _is_active(allies[actor_idx]) or front[enemy_side] < 0:
+						continue
+					var unit: Dictionary = allies[actor_idx]
+					var old_interval: int = unit.interval
+					var atk_res := _resolve_attack(
+						0, side, actor_idx, teams, front, next, ctx, encounter, budget, uses_lowest_hp, 100, {"haste_charm": true}
+					)
+					if not atk_res.error.is_empty():
+						return atk_res.error
+					# Keep existing stun/delay on next[id], while reflecting any Shell Chime interval reduction.
+					if unit.interval < old_interval:
+						next[unit.id] = maxi(unit.interval, int(next[unit.id]) - (old_interval - unit.interval))
+					front[0] = _first_active(teams[0])
+					front[1] = _first_active(teams[1])
+					if not atk_res.killed_indices.is_empty():
+						var drum_err := _trigger_death_drums(
+							0, enemy_side, atk_res.killed_indices, teams, front, next, ctx, encounter, budget, uses_lowest_hp
+						)
+						if not drum_err.is_empty():
+							return drum_err
+	return ""
 
 
 static func _effective_attack(unit: Dictionary, side: int, time: int, ctx: Dictionary) -> int:
@@ -400,30 +547,32 @@ static func _effective_attack(unit: Dictionary, side: int, time: int, ctx: Dicti
 
 
 static func _targets(source: Dictionary, enemies: Array, front: int) -> Array[int]:
+	var targets: Array[int] = []
+	if front < 0:
+		return targets
 	if source.target_count == 1 and source.ability in ["front", "stun"]:
 		return [front]
-	var targets: Array[int] = []
 	match source.ability:
 		"corrode":
 			for i in range(front, enemies.size()):
-				if enemies[i].hp > 0 and enemies[i].armor > 0:
+				if _is_active(enemies[i]) and enemies[i].armor > 0:
 					targets.append(i)
 					break
 		"rightmost":
 			for i in range(enemies.size() - 1, front - 1, -1):
-				if enemies[i].hp > 0:
+				if _is_active(enemies[i]):
 					targets.append(i)
 					break
 		"lowest_hp":
 			var best := front
 			for i in range(front + 1, enemies.size()):
-				if enemies[i].hp > 0 and enemies[i].hp < enemies[best].hp:
+				if _is_active(enemies[i]) and enemies[i].hp < enemies[best].hp:
 					best = i
 			targets.append(best)
 		"lowest_armor":
 			# Scan left to right with stable ties. Only keep the best few indices.
 			for i in range(front, enemies.size()):
-				if enemies[i].hp <= 0:
+				if not _is_active(enemies[i]):
 					continue
 				var slot := targets.size()
 				while slot > 0 and enemies[i].armor < enemies[targets[slot - 1]].armor:
@@ -434,7 +583,7 @@ static func _targets(source: Dictionary, enemies: Array, front: int) -> Array[in
 						targets.pop_back()
 		_:
 			for i in range(front, enemies.size()):
-				if enemies[i].hp > 0:
+				if _is_active(enemies[i]):
 					targets.append(i)
 					if targets.size() == source.target_count:
 						break
@@ -442,11 +591,13 @@ static func _targets(source: Dictionary, enemies: Array, front: int) -> Array[in
 
 
 static func _can_progress(team: Array, side: int, enemies: Array, front: int, next: Dictionary, ctx: Dictionary) -> bool:
+	if front < 0:
+		return false
 	var has_ambush: bool = int(ctx.ambush[side]) > 0
 	var has_crit: bool = int(ctx.deep_slash[side]) > 0
 	var crit_pct: int = int(ctx.deep_slash_pct[side])
 	for unit in team:
-		if unit.hp <= 0:
+		if not _is_active(unit):
 			continue
 		var atk := _effective_attack(unit, side, int(next[unit.id]), ctx)
 		var eff_atk := int(floor(atk * crit_pct / 100.0)) if (has_crit and unit.ability != "corrode") else atk
@@ -463,17 +614,49 @@ static func _can_progress(team: Array, side: int, enemies: Array, front: int, ne
 	return false
 
 
-static func _next_periodic_time(ctx: Dictionary) -> int:
+static func _next_timed_event_time(teams: Array, ctx: Dictionary) -> int:
 	var earliest := INF_TIME
 	for s in 2:
 		earliest = mini(earliest, int(ctx.flesh_next[s]))
 		earliest = mini(earliest, int(ctx.miasma_next[s]))
+		for unit in teams[s]:
+			if unit.hp > 0 and unit.get("is_mirror", false) and unit.has("expire_at"):
+				earliest = mini(earliest, int(unit.expire_at))
+			if unit.hp > 0 and unit.get("banished", false) and unit.has("banish_until"):
+				earliest = mini(earliest, int(unit.banish_until))
 	return earliest
 
 
-static func _process_periodic_at(time: int, teams: Array, encounter: Dictionary, ctx: Dictionary, budget: int) -> Dictionary:
-	# Fixed global relic order: #23 Flesh Surge before #24 Miasma; ties favor side 0 over side 1.
+static func _process_timed_at(time: int, teams: Array, front: Array, encounter: Dictionary, ctx: Dictionary, budget: int) -> Dictionary:
+	# Same-tick priority BEFORE any unit attack at `time`:
+	# 1. Twin Mirror expiry (2000ms) — removed without triggering Death Drum.
+	# 2. Banish Seal return (6000ms) — restored to original slot with remaining timer.
+	# 3. #23 Flesh Surge (1000ms) — active units only.
+	# 4. #24 Miasma (2500ms) — active enemies only.
 	var recheck := false
+	for s in 2:
+		for i in teams[s].size():
+			var unit: Dictionary = teams[s][i]
+			if unit.hp > 0 and unit.get("is_mirror", false) and int(unit.get("expire_at", INF_TIME)) == time:
+				unit.hp = 0
+				unit.expired = true
+				unit.erase("expire_at")
+				front[s] = _first_active(teams[s])
+				encounter.periodic_events.append({
+					"time": time, "relic": "RUIN_TWIN_MIRROR", "side": s, "event": "expire", "index": i,
+				})
+				recheck = true
+	for s in 2:
+		for i in teams[s].size():
+			var unit: Dictionary = teams[s][i]
+			if unit.hp > 0 and unit.get("banished", false) and int(unit.get("banish_until", INF_TIME)) == time:
+				unit.banished = false
+				unit.erase("banish_until")
+				front[s] = _first_active(teams[s])
+				encounter.periodic_events.append({
+					"time": time, "relic": "RUIN_BANISH_SEAL", "side": s, "event": "return", "index": i,
+				})
+				recheck = true
 	for s in 2:
 		if int(ctx.flesh_next[s]) == time:
 			ctx.flesh_next[s] = time + int(ctx.flesh_period[s])
@@ -482,7 +665,7 @@ static func _process_periodic_at(time: int, teams: Array, encounter: Dictionary,
 			var total_healed := 0
 			for i in teams[s].size():
 				var unit: Dictionary = teams[s][i]
-				if unit.hp <= 0:
+				if not _is_active(unit):
 					continue
 				var missing: int = unit.max_hp - unit.hp
 				if missing <= 0:
@@ -510,7 +693,7 @@ static func _process_periodic_at(time: int, teams: Array, encounter: Dictionary,
 			var affected: Array = []
 			for i in teams[enemy_side].size():
 				var foe: Dictionary = teams[enemy_side][i]
-				if foe.hp <= 0:
+				if not _is_active(foe):
 					continue
 				var before: int = foe.attack
 				foe.attack = maxi(0, before - delta)
@@ -535,16 +718,19 @@ static func _resolve_attack(
 	encounter: Dictionary,
 	budget: int,
 	uses_lowest_hp: bool,
-	damage_pct: int = 100
+	damage_pct: int = 100,
+	extra_flags: Dictionary = {}
 ) -> Dictionary:
 	var source: Dictionary = teams[side][actor]
 	var enemy_side := 1 - side
 	var enemies: Array = teams[enemy_side]
 	var targets := _targets(source, enemies, front[enemy_side])
+	if targets.is_empty():
+		return {"error": "", "killed": false, "killed_indices": [], "recheck": false}
 	if encounter.events.size() + encounter.periodic_events.size() + targets.size() > budget:
-		return {"error": "战斗事件数量异常", "killed": false, "recheck": false}
+		return {"error": "战斗事件数量异常", "killed": false, "killed_indices": [], "recheck": false}
 
-	var is_damage_action: bool = source.ability != "corrode" and not targets.is_empty()
+	var is_damage_action: bool = source.ability != "corrode"
 	var used_ambush := false
 	var used_crit := false
 	var used_ethereal := false
@@ -562,7 +748,7 @@ static func _resolve_attack(
 			if int(ctx.deep_slash[side]) == 0:
 				recheck = true
 
-	if not targets.is_empty() and int(ctx.ethereal[enemy_side]) > 0:
+	if int(ctx.ethereal[enemy_side]) > 0:
 		ctx.ethereal[enemy_side] = int(ctx.ethereal[enemy_side]) - 1
 		used_ethereal = true
 		if int(ctx.ethereal[enemy_side]) == 0:
@@ -573,6 +759,7 @@ static func _resolve_attack(
 		eff_attack = int(floor(eff_attack * int(ctx.deep_slash_pct[side]) / 100.0))
 
 	var killed := false
+	var killed_indices: Array[int] = []
 	for target in targets:
 		var victim: Dictionary = enemies[target]
 		var damage := 0
@@ -590,6 +777,8 @@ static func _resolve_attack(
 			"time": time, "side": side, "actor": actor, "target": target,
 			"damage": damage, "hp": victim.hp, "killed": victim.hp == 0,
 		}
+		for k in extra_flags:
+			event[k] = extra_flags[k]
 		if used_ambush:
 			event.ambush = true
 		if used_crit:
@@ -608,7 +797,9 @@ static func _resolve_attack(
 		elif source.ability == "stun" and source.effect > 0 and victim.hp > 0:
 			next[victim.id] += source.effect
 			event.delay_ms = source.effect
-		killed = killed or victim.hp == 0
+		if victim.hp == 0:
+			killed = true
+			killed_indices.append(target)
 		# HP changes can switch a lowest-HP attack even without a kill.
 		recheck = recheck or victim.hp == 0 or (uses_lowest_hp and damage > 0) or event.has("armor_lost")
 		encounter.events.append(event)
@@ -617,7 +808,52 @@ static func _resolve_attack(
 	if int(ctx.shell_chime_step[side]) > 0:
 		source.interval = maxi(int(ctx.shell_chime_min[side]), source.interval - int(ctx.shell_chime_step[side]))
 
-	return {"error": "", "killed": killed, "recheck": recheck}
+	return {"error": "", "killed": killed, "killed_indices": killed_indices, "recheck": recheck}
+
+
+static func _trigger_death_drums(
+	time: int,
+	dead_side: int,
+	killed_indices: Array,
+	teams: Array,
+	front: Array,
+	next: Dictionary,
+	ctx: Dictionary,
+	encounter: Dictionary,
+	budget: int,
+	uses_lowest_hp: bool
+) -> String:
+	var drum_pct: int = int(ctx.death_drum_pct[dead_side])
+	if drum_pct <= 0 or killed_indices.is_empty():
+		return ""
+	# Multiple units killed by the same attack resolve left-to-right; mirrors never trigger.
+	var sorted_dead: Array = killed_indices.duplicate()
+	sorted_dead.sort()
+	var enemy_side := 1 - dead_side
+	for idx_v in sorted_dead:
+		var idx := int(idx_v)
+		if not _has_any_living(teams[enemy_side]):
+			break
+		var fallen: Dictionary = teams[dead_side][idx]
+		if fallen.get("is_mirror", false):
+			continue
+		front[enemy_side] = _first_active(teams[enemy_side])
+		if front[enemy_side] < 0:
+			continue
+		var res := _resolve_attack(
+			time, dead_side, idx, teams, front, next, ctx, encounter, budget, uses_lowest_hp, drum_pct, {"death_drum": true}
+		)
+		if not res.error.is_empty():
+			return res.error
+		if res.killed:
+			front[enemy_side] = _first_active(teams[enemy_side])
+			if not res.killed_indices.is_empty():
+				var chain_err := _trigger_death_drums(
+					time, enemy_side, res.killed_indices, teams, front, next, ctx, encounter, budget, uses_lowest_hp
+				)
+				if not chain_err.is_empty():
+					return chain_err
+	return ""
 
 
 static func _fight(encounter: Dictionary, budget: int, rules: Dictionary, player_relics: Array, enemy_relics: Array) -> String:
@@ -635,37 +871,44 @@ static func _fight(encounter: Dictionary, budget: int, rules: Dictionary, player
 	var ordered_relics := _merged_relics(player_relics, enemy_relics, rules)
 	_apply_opening_static(teams, ordered_relics, rules, ctx, encounter.opening_events)
 	_apply_opening_timing_and_runtime(teams, ordered_relics, rules, next, ctx, encounter.opening_events)
+	var special_err := _apply_opening_special(teams, ordered_relics, rules, next, ctx, encounter, budget, uses_lowest_hp)
+	if not special_err.is_empty():
+		return special_err
 
-	var front := [_first_alive(teams[0]), _first_alive(teams[1])]
+	var front := [_first_active(teams[0]), _first_active(teams[1])]
 	var check_progress := true
-	while front[0] != -1 and front[1] != -1:
+	while _has_any_living(teams[0]) and _has_any_living(teams[1]):
 		if check_progress:
-			var progress := _can_progress(teams[0], 0, teams[1], front[1], next, ctx) \
+			var has_banished := _has_banished(teams)
+			var progress := has_banished \
+				or _can_progress(teams[0], 0, teams[1], front[1], next, ctx) \
 				or _can_progress(teams[1], 1, teams[0], front[0], next, ctx)
 			if not progress:
 				return "双方均无法造成伤害或改变护甲"
 			check_progress = false
 		if encounter.events.size() + encounter.periodic_events.size() >= budget:
 			return "战斗事件数量异常"
-		# Find earliest scheduled unit action.
+		# Find earliest scheduled active unit action.
 		var side := -1
 		var actor := -1
 		var time := INF_TIME
 		for s in 2:
 			for i in teams[s].size():
 				var candidate: Dictionary = teams[s][i]
-				if candidate.hp > 0 and next[candidate.id] < time:
+				if _is_active(candidate) and next[candidate.id] < time:
 					time = next[candidate.id]
 					side = s
 					actor = i
-		# Periodic ticks at time <= earliest unit action resolve strictly BEFORE any attack at that timestamp.
-		var periodic_time := _next_periodic_time(ctx)
-		if periodic_time <= time:
-			var p_res := _process_periodic_at(periodic_time, teams, encounter, ctx, budget)
-			if not p_res.error.is_empty():
-				return p_res.error
-			check_progress = check_progress or p_res.recheck
+		# Timed events (Mirror expiry, Banish return, Flesh Surge, Miasma) resolve strictly BEFORE attacks at `time`.
+		var timed_time := _next_timed_event_time(teams, ctx)
+		if timed_time <= time:
+			var t_res := _process_timed_at(timed_time, teams, front, encounter, ctx, budget)
+			if not t_res.error.is_empty():
+				return t_res.error
+			check_progress = check_progress or t_res.recheck
 			continue
+		if side < 0:
+			return "双方均无法造成伤害或改变护甲"
 
 		var source: Dictionary = teams[side][actor]
 		var prev_time := time
@@ -678,6 +921,14 @@ static func _fight(encounter: Dictionary, budget: int, rules: Dictionary, player
 		if ctx.war_cry_bonus[side] > 0 and prev_time <= ctx.war_cry_until[side] and next[source.id] > ctx.war_cry_until[side]:
 			check_progress = true
 		if atk_res.killed:
-			front[1 - side] = _first_alive(teams[1 - side])
-	encounter.won = front[1] == -1
+			var enemy_side := 1 - side
+			front[enemy_side] = _first_active(teams[enemy_side])
+			var drum_err := _trigger_death_drums(
+				time, enemy_side, atk_res.killed_indices, teams, front, next, ctx, encounter, budget, uses_lowest_hp
+			)
+			if not drum_err.is_empty():
+				return drum_err
+			front[0] = _first_active(teams[0])
+			front[1] = _first_active(teams[1])
+	encounter.won = not _has_any_living(teams[1])
 	return ""

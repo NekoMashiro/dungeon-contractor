@@ -70,6 +70,8 @@ static func _fought_monsters(outcome: Dictionary) -> Dictionary:
 	var max_hp := 0
 	for encounter in outcome.encounters:
 		for monster in encounter.monsters:
+			if monster.get("is_mirror", false):
+				continue
 			hp += int(monster.hp)
 			max_hp += int(monster.initial)
 	return {"hp": hp, "max_hp": max_hp}
