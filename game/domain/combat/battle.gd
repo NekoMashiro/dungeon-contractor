@@ -52,10 +52,10 @@ static func simulate_battle(state: Dictionary, rules: Dictionary, options: Dicti
 			enemy.armor = enemy.base_armor
 		var encounter := {
 			"index": index, "duration": 0, "damage": 0, "remaining": result.remaining,
-			"heroes": enemies, "monsters": monsters, "events": [], "won": false,
+			"heroes": enemies, "monsters": monsters, "events": [], "opening_events": [], "won": false,
 		}
 		result.encounters.append(encounter)
-		var error := _fight(encounter, budget)
+		var error := _fight(encounter, budget, rules, setup.player_relics, setup.enemy_relics)
 		budget -= encounter.events.size()
 		result.duration += encounter.duration
 		result.remaining = encounter.remaining
@@ -144,6 +144,26 @@ static func normalize_relics(raw: Array, rules: Dictionary) -> Array:
 	return ordered
 
 
+static func _merged_relics(player_relics: Array, enemy_relics: Array, rules: Dictionary) -> Array:
+	var combined: Array = []
+	var defs: Dictionary = rules.get("relics", {})
+	for id in player_relics:
+		combined.append({"id": id, "side": 0, "order": int(defs.get(id, {}).get("order", 999))})
+	for id in enemy_relics:
+		combined.append({"id": id, "side": 1, "order": int(defs.get(id, {}).get("order", 999))})
+	combined.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if a.order != b.order:
+			return a.order < b.order
+		return a.side < b.side
+	)
+	return combined
+
+
+static func _relic_param(rules: Dictionary, id: String, index: int, fallback: int) -> int:
+	var params: Array = rules.get("relics", {}).get(id, {}).get("params", [])
+	return int(params[index]) if index < params.size() else fallback
+
+
 static func lineup_for(state: Dictionary, rules: Dictionary) -> Dictionary:
 	if state.has("hero_lineup"):
 		return state.hero_lineup
@@ -175,6 +195,167 @@ static func _first_alive(team: Array) -> int:
 		if team[i].hp > 0:
 			return i
 	return -1
+
+
+static func _alive_indices(team: Array) -> Array[int]:
+	var indices: Array[int] = []
+	for i in team.size():
+		if team[i].hp > 0:
+			indices.append(i)
+	return indices
+
+
+static func _front_indices(team: Array, count: int) -> Array[int]:
+	var indices: Array[int] = []
+	for i in team.size():
+		if team[i].hp > 0:
+			indices.append(i)
+			if indices.size() >= count:
+				break
+	return indices
+
+
+static func _rear_indices(team: Array, count: int) -> Array[int]:
+	var indices: Array[int] = []
+	for i in range(team.size() - 1, -1, -1):
+		if team[i].hp > 0:
+			indices.append(i)
+			if indices.size() >= count:
+				break
+	indices.reverse()
+	return indices
+
+
+static func _apply_opening_static(teams: Array, ordered_relics: Array, rules: Dictionary, ctx: Dictionary, log: Array) -> void:
+	for entry in ordered_relics:
+		var id: String = entry.id
+		var side: int = entry.side
+		var enemy_side := 1 - side
+		var allies: Array = teams[side]
+		var foes: Array = teams[enemy_side]
+		match id:
+			"SHOP_STEEL_SHIELD":
+				var count := _relic_param(rules, id, 0, 1)
+				var bonus := _relic_param(rules, id, 1, 10)
+				var targets := _front_indices(allies, count)
+				for idx in targets:
+					allies[idx].armor += bonus
+				if not targets.is_empty():
+					log.append({"relic": id, "side": side, "targets": targets, "armor_delta": bonus})
+			"SHOP_WHETSTONE":
+				var count := _relic_param(rules, id, 0, 2)
+				var bonus := _relic_param(rules, id, 1, 12)
+				var targets := _rear_indices(allies, count)
+				for idx in targets:
+					allies[idx].attack += bonus
+				if not targets.is_empty():
+					log.append({"relic": id, "side": side, "targets": targets, "attack_delta": bonus})
+			"SHOP_ARMOR_WEDGE":
+				var count := _relic_param(rules, id, 0, 1)
+				var amount := _relic_param(rules, id, 1, 10)
+				var targets := _front_indices(foes, count)
+				for idx in targets:
+					foes[idx].armor = maxi(0, foes[idx].armor - amount)
+				if not targets.is_empty():
+					log.append({"relic": id, "side": side, "targets": targets, "armor_delta": -amount})
+			"SHOP_DULL_CURSE":
+				var count := _relic_param(rules, id, 0, 2)
+				var amount := _relic_param(rules, id, 1, 8)
+				var targets := _rear_indices(foes, count)
+				for idx in targets:
+					foes[idx].attack = maxi(0, foes[idx].attack - amount)
+				if not targets.is_empty():
+					log.append({"relic": id, "side": side, "targets": targets, "attack_delta": -amount})
+			"RUIN_ECHO_BELL":
+				var bonus := _relic_param(rules, id, 0, 6)
+				var seen_types := {}
+				var targets: Array[int] = []
+				for i in allies.size():
+					if allies[i].hp <= 0:
+						continue
+					var t: String = allies[i].type
+					if not seen_types.has(t):
+						seen_types[t] = true
+						allies[i].attack += bonus
+						targets.append(i)
+				if not targets.is_empty():
+					log.append({"relic": id, "side": side, "targets": targets, "attack_delta": bonus})
+			"RUIN_TERRACOTTA":
+				var pct := _relic_param(rules, id, 0, 30)
+				var counts := {}
+				var first_pos := {}
+				for i in allies.size():
+					if allies[i].hp <= 0:
+						continue
+					var t: String = allies[i].type
+					counts[t] = counts.get(t, 0) + 1
+					if not first_pos.has(t):
+						first_pos[t] = i
+				var best_type := ""
+				var best_count := 0
+				var best_pos := 2147483647
+				for t in counts:
+					var c: int = counts[t]
+					var pos: int = first_pos[t]
+					if c > best_count or (c == best_count and pos < best_pos):
+						best_count = c
+						best_pos = pos
+						best_type = t
+				var targets: Array[int] = []
+				if not best_type.is_empty():
+					for i in allies.size():
+						if allies[i].hp > 0 and allies[i].type == best_type:
+							var bonus := int(floor(allies[i].max_hp * pct / 100.0))
+							allies[i].max_hp += bonus
+							allies[i].hp += bonus
+							allies[i].initial += bonus
+							targets.append(i)
+					log.append({"relic": id, "side": side, "type": best_type, "targets": targets, "hp_pct": pct})
+			"CAMP_WAR_CRY":
+				var duration := _relic_param(rules, id, 0, 2000)
+				var bonus := _relic_param(rules, id, 1, 20)
+				ctx.war_cry_until[side] = maxi(int(ctx.war_cry_until[side]), duration)
+				ctx.war_cry_bonus[side] += bonus
+				log.append({"relic": id, "side": side, "duration_ms": duration, "attack_delta": bonus})
+			"CAMP_SHATTER_CANNON":
+				var count := _relic_param(rules, id, 0, 2)
+				var amount := _relic_param(rules, id, 1, 10)
+				var targets := _front_indices(foes, count)
+				for idx in targets:
+					foes[idx].armor = maxi(0, foes[idx].armor - amount)
+				if not targets.is_empty():
+					log.append({"relic": id, "side": side, "targets": targets, "armor_delta": -amount})
+
+
+static func _apply_opening_timing(teams: Array, ordered_relics: Array, rules: Dictionary, next: Dictionary, log: Array) -> void:
+	for entry in ordered_relics:
+		var id: String = entry.id
+		var side: int = entry.side
+		var enemy_side := 1 - side
+		var foes: Array = teams[enemy_side]
+		match id:
+			"SHOP_DUST_TRAP":
+				var delay := _relic_param(rules, id, 0, 500)
+				var targets := _alive_indices(foes)
+				for idx in targets:
+					next[foes[idx].id] += delay
+				if not targets.is_empty():
+					log.append({"relic": id, "side": side, "targets": targets, "delay_ms": delay})
+			"CAMP_BOULDER_TOSS":
+				var count := _relic_param(rules, id, 0, 3)
+				var delay := _relic_param(rules, id, 1, 3000)
+				var targets := _front_indices(foes, count)
+				for idx in targets:
+					next[foes[idx].id] += delay
+				if not targets.is_empty():
+					log.append({"relic": id, "side": side, "targets": targets, "delay_ms": delay})
+
+
+static func _effective_attack(unit: Dictionary, side: int, time: int, ctx: Dictionary) -> int:
+	var atk: int = unit.attack
+	if ctx.war_cry_bonus[side] > 0 and time <= ctx.war_cry_until[side] and not unit.get("skip_war_cry", false):
+		atk += int(ctx.war_cry_bonus[side])
+	return maxi(0, atk)
 
 
 static func _targets(source: Dictionary, enemies: Array, front: int) -> Array[int]:
@@ -219,23 +400,24 @@ static func _targets(source: Dictionary, enemies: Array, front: int) -> Array[in
 	return targets
 
 
-static func _can_progress(team: Array, enemies: Array, front: int) -> bool:
+static func _can_progress(team: Array, side: int, enemies: Array, front: int, next: Dictionary, ctx: Dictionary) -> bool:
 	for unit in team:
 		if unit.hp <= 0:
 			continue
+		var atk := _effective_attack(unit, side, int(next[unit.id]), ctx)
 		for target in _targets(unit, enemies, front):
 			if unit.ability == "corrode":
 				if unit.effect > 0:
 					return true
 			elif unit.ability == "front_armor_break":
-				if unit.attack > enemies[target].armor or (unit.effect > 0 and enemies[target].armor > 0):
+				if atk > enemies[target].armor or (unit.effect > 0 and enemies[target].armor > 0):
 					return true
-			elif unit.attack > enemies[target].armor:
+			elif atk > enemies[target].armor:
 				return true
 	return false
 
 
-static func _fight(encounter: Dictionary, budget: int) -> String:
+static func _fight(encounter: Dictionary, budget: int, rules: Dictionary, player_relics: Array, enemy_relics: Array) -> String:
 	var teams := [encounter.monsters, encounter.heroes]
 	var next := {}
 	var uses_lowest_hp := false
@@ -245,11 +427,21 @@ static func _fight(encounter: Dictionary, budget: int) -> String:
 				return "生命、攻击间隔或目标数量配置无效"
 			next[unit.id] = unit.interval
 			uses_lowest_hp = uses_lowest_hp or unit.ability == "lowest_hp"
+
+	var ctx := {
+		"war_cry_until": [0, 0],
+		"war_cry_bonus": [0, 0],
+	}
+	var ordered_relics := _merged_relics(player_relics, enemy_relics, rules)
+	_apply_opening_static(teams, ordered_relics, rules, ctx, encounter.opening_events)
+	_apply_opening_timing(teams, ordered_relics, rules, next, encounter.opening_events)
+
 	var front := [_first_alive(teams[0]), _first_alive(teams[1])]
 	var check_progress := true
 	while front[0] != -1 and front[1] != -1:
 		if check_progress:
-			if not _can_progress(teams[0], teams[1], front[1]) and not _can_progress(teams[1], teams[0], front[0]):
+			if not _can_progress(teams[0], 0, teams[1], front[1], next, ctx) \
+					and not _can_progress(teams[1], 1, teams[0], front[0], next, ctx):
 				return "双方均无法造成伤害或改变护甲"
 			check_progress = false
 		if encounter.events.size() >= budget:
@@ -267,9 +459,11 @@ static func _fight(encounter: Dictionary, budget: int) -> String:
 					side = s
 					actor = i
 		var source: Dictionary = teams[side][actor]
+		var prev_time := time
 		next[source.id] = time + source.interval
 		var enemy_side := 1 - side
 		var enemies: Array = teams[enemy_side]
+		var eff_attack := _effective_attack(source, side, time, ctx)
 		# Snapshot all targets before applying damage; never spill onto a fourth target.
 		var targets := _targets(source, enemies, front[enemy_side])
 		if encounter.events.size() + targets.size() > budget:
@@ -277,7 +471,7 @@ static func _fight(encounter: Dictionary, budget: int) -> String:
 		var killed := false
 		for target in targets:
 			var victim: Dictionary = enemies[target]
-			var damage := 0 if source.ability == "corrode" else clampi(source.attack - victim.armor, 0, victim.hp)
+			var damage := 0 if source.ability == "corrode" else clampi(eff_attack - victim.armor, 0, victim.hp)
 			victim.hp -= damage
 			encounter.duration = time
 			if side == 0:
@@ -303,6 +497,8 @@ static func _fight(encounter: Dictionary, budget: int) -> String:
 			# HP changes can switch a lowest-HP attack even without a kill.
 			check_progress = check_progress or victim.hp == 0 or (uses_lowest_hp and damage > 0) or event.has("armor_lost")
 			encounter.events.append(event)
+		if ctx.war_cry_bonus[side] > 0 and prev_time <= ctx.war_cry_until[side] and next[source.id] > ctx.war_cry_until[side]:
+			check_progress = true
 		if killed:
 			front[enemy_side] = _first_alive(enemies)
 	encounter.won = front[1] == -1
