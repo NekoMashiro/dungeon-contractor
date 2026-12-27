@@ -39,13 +39,27 @@ func _submit(cmd: Dictionary, valid := true) -> Dictionary:
 
 func _prepare_year1() -> void:
 	game = Session.new(rules, SEED)
-	_submit({"op": "build", "type": "MINE", "shape": "SQUARE", "anchor": Vector2i(9, 7), "rotation": 0, "mirror": false})
-	_submit({"op": "build", "type": "RECRUIT", "shape": "SQUARE", "anchor": Vector2i(13, 7), "rotation": 0, "mirror": false})
+	_submit({"op": "pick_blueprints", "ids": ["BP_WORKSHOP", "BP_IRON_POST"]})
+	var v := game.view()
+	var bounds := Rect2i(0, 0, int(rules.globals.MAP_W), int(rules.globals.MAP_H))
+	var bp_uid: int = v.owned_blueprints[1].uid # BP_IRON_POST (36g, 4w -> Orc + Skeleton)
+	var placed := false
 	for month in 11:
 		_submit({"op": "end"})
-	_submit({"op": "recruit", "type": "ORC", "count": 1})
+	v = game.view()
+	for y in range(20, 28):
+		for x in range(20, 28):
+			var cmd := {"op": "build", "type": "BLUEPRINT", "blueprint_uid": bp_uid,
+				"anchor": Vector2i(x, y), "rotation": 0, "mirror": false, "revision": v.revision}
+			if game.preview(cmd).ok:
+				_submit(cmd)
+				placed = true
+				break
+		if placed:
+			break
+	_check(placed, "placed Y1 blueprint in December")
 	_submit({"op": "end"})
-	_check(game.view().phase == "prepare" and game.view().units.size() == 5, "December recruit is available")
+	_check(game.view().phase == "prepare" and game.view().units.size() == 6, "December blueprint units are available")
 
 
 func _bands() -> void:
@@ -92,15 +106,16 @@ func _session_flow() -> void:
 	_check(game.predict().status == "ready", "illegal candidate does not replace the legal forecast")
 
 	var stalled := rules.duplicate(true)
-	stalled.heroes.KNIGHT.armor = 99
-	stalled.heroes.GUARD.armor = 99
-	stalled.heroes.SCOUT.armor = 99
+	stalled.heroes.KNIGHT.armor = 999
+	stalled.heroes.GUARD.armor = 999
+	stalled.heroes.SCOUT.armor = 999
 	stalled.monsters.GOBLIN.attack = 1
-	stalled.monsters.GOBLIN.armor = 99
+	stalled.monsters.GOBLIN.armor = 999
 	stalled.heroes.KNIGHT.attack = 1
 	stalled.heroes.GUARD.attack = 1
 	stalled.heroes.SCOUT.attack = 1
 	var broken := Session.new(stalled, SEED)
+	broken.dispatch({"op": "pick_blueprints", "ids": ["BP_WORKSHOP", "BP_IRON_POST"], "revision": broken.view().revision})
 	for month in 12:
 		broken.dispatch({"op": "end", "revision": broken.view().revision})
 	broken.dispatch({"op": "formation", "squads": [[1, 2, 3, 4]], "revision": broken.view().revision})
@@ -117,15 +132,15 @@ func _session_flow() -> void:
 func _third_year_limit() -> void:
 	game = Session.new(rules, SEED)
 	_submit({"op": "debug_date", "year": 3, "month": 12})
-	_submit({"op": "debug_units", "type": "GOBLIN", "count": 15})
+	_submit({"op": "debug_units", "type": "GOBLIN", "count": 10})
 	_submit({"op": "end"})
-	var squad := Array(range(1, 19))
+	var squad := Array(range(1, 13)) # 12 population cap in v0.0.3
 	_submit({"op": "formation", "squads": [squad]})
 	var predicted := game.predict()
-	_submit({"op": "formation", "squads": [Array(range(1, 20))]}, false)
-	_submit({"op": "formation", "squads": [squad, [19]]}, false)
+	_submit({"op": "formation", "squads": [Array(range(1, 14))]}, false)
+	_submit({"op": "formation", "squads": [squad, [13]]}, false)
 	_check(predicted.status == "ready" and game.predict() == predicted,
-		"an over-cap candidate or second squad preserves the 18-point prediction")
+		"an over-cap candidate or second squad preserves the 12-population prediction")
 	_submit({"op": "fight"})
 	_check(game.view().result.won == predicted.won and game.view().result.remaining == predicted.remaining,
 		"the year-three single-squad prediction matches the official fight")

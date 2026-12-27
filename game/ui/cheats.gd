@@ -64,12 +64,17 @@ func setup(state: Dictionary, rules: Dictionary) -> void:
 	add_units.disabled = state.phase == "report"
 	_label("怪物直接进入未编队区，可超过人口上限。")
 
-	var build_row := _row("建筑")
-	var buildings := _options(build_row, rules.buildings, HUD.BUILD_KEYS)
-	var build := _button(build_row, "PlaceBuilding", "去地图放置", func():
-		place_building.emit(buildings.get_selected_metadata()))
-	build.disabled = state.phase != "manage"
-	_label("免费完工，自动挖开占地。须保留通路，不能覆盖黑曜石。")
+	var build_row := _row("建筑 / 蓝图")
+	var mine_btn := _button(build_row, "PlaceMine", "免费放金矿", func():
+		place_building.emit("MINE"))
+	mine_btn.disabled = state.phase != "manage"
+	if rules.has("blueprints"):
+		var bp_keys: Array = rules.blueprints.keys()
+		var bp_opts := _options(build_row, rules.blueprints, bp_keys)
+		var add_bp := _button(build_row, "AddBlueprint", "获得蓝图", func():
+			command.emit({"op": "debug_blueprint", "blueprint_id": bp_opts.get_selected_metadata()}))
+		add_bp.disabled = state.phase == "report"
+	_label("免费放金矿自动挖开占地；获得蓝图可直接放入建造栏（含小型蓝图）。")
 
 	var date_row := _row("经营日历")
 	var months := int(rules.globals.MONTHS_YEAR)
@@ -109,8 +114,8 @@ func setup(state: Dictionary, rules: Dictionary) -> void:
 
 
 func refresh(state: Dictionary) -> void:
-	_summary.text = "第 %d 年 %02d 月     %d 金     怪物 %d 只     人口 %d + %d / %d" % [
-		state.year, state.month, state.gold, state.units.size(), state.population, state.reserved, state.capacity]
+	_summary.text = "第 %d 年 %02d 月     %d 金     怪物 %d 只     总劳动力 %d" % [
+		state.year, state.month, state.gold, state.units.size(), state.labor]
 
 
 func feedback(message: String, ok: bool) -> void:

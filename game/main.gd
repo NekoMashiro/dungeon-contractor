@@ -3,6 +3,7 @@ extends Control
 
 const Session = preload("res://app/session.gd")
 const LogUpload = preload("res://app/log_upload.gd")
+const Mining = preload("res://domain/world/mining.gd")
 const Board = preload("res://ui/board.gd")
 const Army = preload("res://ui/army.gd")
 const Replay = preload("res://ui/battle.gd")
@@ -35,16 +36,17 @@ var export_status := ""
 var skip_reminders := false
 var debug_building := false
 var idle_work := 0
-var idle_recruit := 0
 var state := {}
 var rules := {}
 var chosen := {}
 var shape := ""
 var tool := "select"
+var active_blueprint_uid := -1
+var blueprint_picks: Array = []
+var bp_page := 0
 var notice := ""
 var preview_error := ""
 var warning := false
-var moving := -1
 var selected_order := -1
 var rotation_index := 0
 var mirror := false
@@ -72,10 +74,23 @@ func _benefit(definition: Dictionary) -> String:
 	return hud._benefit(definition)
 
 
+func is_placing_building() -> bool:
+	return tool == "MINE" or tool == "BLUEPRINT"
+
+
+func active_blueprint() -> Dictionary:
+	if tool != "BLUEPRINT" or active_blueprint_uid < 0 or state.is_empty():
+		return {}
+	for bp in state.get("owned_blueprints", []):
+		if int(bp.uid) == active_blueprint_uid and str(bp.status) == "available":
+			return bp
+	return {}
+
+
 func _redraw() -> void:
 	board.mouse_default_cursor_shape = Control.CURSOR_CROSS if tool == "dig" and modal == "" else Control.CURSOR_ARROW
 	board.set_hud_insets(350.0 if drawer else 38.0,
-		250.0 if palette or rules.buildings.has(tool) else 120.0)
+		250.0 if palette or is_placing_building() else 120.0)
 	hud.queue_redraw()
 	intel.queue_redraw()
 	report.queue_redraw()
@@ -116,6 +131,8 @@ func _reset(seed_value: int = -1) -> void:
 	export_status = ""
 	skip_reminders = false
 	report_page = 0
+	blueprint_picks = []
+	bp_page = 0
 	session = Session.new(rules, seed_value)
 	state = {}
 	page = 0
@@ -125,12 +142,30 @@ func _reset(seed_value: int = -1) -> void:
 	_sync()
 	board.reset_camera()
 	_center_camera()
-	_notice("年末勇者来袭。先建金矿和招募站，再按 G 招募怪物、编组出战。")
+	if state.phase == "pick_blueprints":
+		_notice("年末勇者来袭。请先为第 1 年选定 2 张怪物蓝图。")
+	else:
+		_notice("年末勇者来袭。先在起步矿脉建金矿采金，再建蓝图获取怪物。")
 
 
 func _sync() -> void:
 	state = session.view()
 	page = clampi(page, 0, maxi(0, (state.orders.size() - 1) / PAGE))
+	if not chosen.is_empty():
+		var found := {}
+		for b in state.buildings:
+			if int(b.id) == int(chosen.id):
+				found = b
+				break
+		chosen = found
+		board.set_selection(chosen.cells if not chosen.is_empty() else [])
+	if tool == "BLUEPRINT" and active_blueprint().is_empty():
+		tool = "select"
+		active_blueprint_uid = -1
+	if state.phase == "pick_blueprints" and overlay == null and modal != "pick_blueprints":
+		blueprint_picks = []
+		modal = "pick_blueprints"
+		board.visible = true
 	board.set_view(state, rules)
 	icons = board.building_icons()
 	_preview()
@@ -211,15 +246,26 @@ func _update_detail(dt: float) -> void:
 	elif modal == "" and tool == "select" and cursor != INVALID:
 		for building in state.buildings:
 			if cursor in building.cells:
-				detail.offer("building:%d" % building.id, pointer, title_of(building.type),
+				detail.offer("building:%d" % building.id, pointer, hud.item_title(building),
 					_building_detail(building), dt)
 				return
 		for i in state.orders.size():
 			var order: Dictionary = state.orders[i]
 			if cursor in order.cells:
-				detail.offer("order:%d" % order.id, pointer, title_of(order.type),
+				detail.offer("order:%d" % order.id, pointer, hud.item_title(order),
 					_order_detail(order, i), dt)
 				return
+		for site in state.get("sites", []):
+			if not site.get("resolved", false) and cursor in site.get("cells", []):
+				detail.offer("site:%s" % str(site.get("id", cursor)), pointer, "未知遗迹站点",
+					["2×2 站点，未处理前不可直接覆盖或拆毁。", "挖通边缘后可触发探索（后续版本开放）。"], dt)
+				return
+		if state.get("ore", {}).has(cursor):
+			var rem := int(state.ore[cursor])
+			detail.offer("ore:%s" % cursor, pointer, "金矿脉",
+				["该格剩余可采金币：%d 金。" % rem if rem > 0 else "该矿格已采空。",
+				 "在已挖开且与核心连通的矿格上建造金矿（0 金）即可开采。"], dt)
+			return
 		if not state.dug.has(cursor):
 			var cost: int = state.terrain[cursor]
 			var description := "不可挖掘，框选时自动跳过。"
@@ -231,13 +277,24 @@ func _update_detail(dt: float) -> void:
 
 
 func _building_detail(building: Dictionary) -> Array:
-	var definition: Dictionary = rules.buildings[building.type]
-	if definition.labor > 0:
-		var assigned: int = state.forecast.assigned.get(building.id, 0)
+	if building.type == "MINE":
+		var rem := Mining.covered_remaining(state.get("ore", {}), building.cells)
+		var rep: Dictionary = state.forecast.get("mine_reports", {}).get(building.id, {})
+		var target := int(building.get("labor_target", 0))
+		var actual := int(rep.get("actual", 0))
+		var gold := int(rep.get("gold", 0))
 		return [
-			"满产需 %d 点{work}，可产 %d {coin}。" % [definition.labor, definition.labor * definition.yield_per_work],
-			"本月分到 %d 点{work}，预计产出 %d {coin}。" % [assigned, assigned * definition.yield_per_work],
+			"压矿剩余 %d 金 · 选中可调整 0~3 点劳力。" % rem,
+			"目标 %d 点{work} · 本月实分 %d 点 · 产 %d {coin}。" % [target, actual, gold],
 		]
+	if building.type == "BLUEPRINT":
+		var bp_def: Dictionary = rules.get("blueprints", {}).get(str(building.get("blueprint_id", "")), {})
+		return [
+			"已完工 · 占地 %d 格" % building.cells.size(),
+			"附带怪物：" + hud.grants_text(bp_def.get("grants", [])),
+			"拆除后释放占地，已有怪物不受影响。",
+		]
+	var definition: Dictionary = rules.buildings[building.type]
 	return ["已完工 · 占地 %d 格" % building.cells.size(), _benefit(definition)]
 
 
@@ -263,18 +320,25 @@ func _order_detail(order: Dictionary, index: int) -> Array:
 	return lines
 
 
-func _tool(value: String) -> void:
+func _tool(value: String, bp_uid: int = -1) -> void:
 	tool = value
-	palette = rules.buildings.has(value)
+	active_blueprint_uid = bp_uid if value == "BLUEPRINT" else -1
+	palette = value == "MINE" or value == "BLUEPRINT"
 	debug_building = false
-	moving = -1
 	selected_order = -1
 	drag = INVALID
 	chosen = {}
 	board.set_selection([])
 	rotation_index = 0
 	mirror = false
-	shape = state.shapes[value][0] if rules.buildings.has(value) else ""
+	if value == "MINE":
+		var mine_shapes: Array = state.get("mine_shapes", [])
+		shape = str(mine_shapes[0]) if not mine_shapes.is_empty() else ""
+	elif value == "BLUEPRINT":
+		var bp := active_blueprint()
+		shape = str(bp.get("shape", ""))
+	else:
+		shape = ""
 	notice = ""
 	_preview()
 	_redraw()
@@ -300,7 +364,7 @@ func _cancel_order_at(cell: Vector2i) -> bool:
 
 
 func _cancel() -> void:
-	if modal in ["prepare","report"]:
+	if modal in ["prepare", "report", "pick_blueprints"]:
 		return
 	if modal != "":
 		_modal("")
@@ -315,8 +379,11 @@ func _cancel() -> void:
 
 
 func _modal(value: String) -> void:
-	if value == "" and not state.is_empty() and state.phase == "prepare":
-		value = "prepare"
+	if value == "" and not state.is_empty():
+		if state.phase == "prepare":
+			value = "prepare"
+		elif state.phase == "pick_blueprints":
+			value = "pick_blueprints"
 	modal = value
 	menu = false
 	_stop_map_gesture()
@@ -353,18 +420,23 @@ func _input(event: InputEvent) -> void:
 				KEY_TAB:
 					if not palette:
 						_action("drawer")
-					elif moving < 0 and rules.buildings.has(tool):
-						var options: Array = state.shapes[tool]
-						_action("shape:" + options[(options.find(shape)+1) % options.size()])
-				KEY_1, KEY_2, KEY_3, KEY_4, KEY_KP_1, KEY_KP_2, KEY_KP_3, KEY_KP_4:
+					elif tool == "MINE":
+						var options: Array = state.get("mine_shapes", [])
+						if not options.is_empty():
+							_action("shape:" + str(options[(options.find(shape) + 1) % options.size()]))
+				KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_KP_1, KEY_KP_2, KEY_KP_3, KEY_KP_4, KEY_KP_5:
 					if not palette:
 						return
 					var first := KEY_KP_1 if event.keycode >= KEY_KP_1 else KEY_1
-					_tool(Hud.BUILD_KEYS[event.keycode - first])
+					var slot: int = event.keycode - first
+					if slot == 0:
+						_tool("MINE")
+					else:
+						var bps: Array = hud.available_blueprints()
+						var idx: int = bp_page * Hud.BP_PER_PAGE + (slot - 1)
+						if idx < bps.size():
+							_tool("BLUEPRINT", int(bps[idx].uid))
 				KEY_B: _action("palette")
-				KEY_M:
-					if not chosen.is_empty() and chosen.type != "CORE":
-						_action("relocate")
 				_: return
 			get_viewport().set_input_as_handled()
 	if not (event is InputEventMouseMotion or event is InputEventMouseButton):
@@ -410,6 +482,26 @@ func _action(key: String) -> void:
 			var open := not palette
 			_tool("select")
 			palette = open
+		"bp_toggle":
+			if blueprint_picks.has(arg):
+				blueprint_picks.erase(arg)
+			elif blueprint_picks.size() < 2:
+				blueprint_picks.append(arg)
+		"bp_confirm":
+			if blueprint_picks.size() == 2:
+				if _submit({"op": "pick_blueprints", "ids": blueprint_picks.duplicate()}):
+					blueprint_picks = []
+					_modal("")
+					_notice("已选定本年 2 张蓝图！按 B 打开建造栏建造金矿和蓝图。")
+		"bp_prev":
+			bp_page = maxi(0, bp_page - 1)
+		"bp_next":
+			bp_page += 1
+		"set_labor":
+			var b_id := int(parts[1])
+			var lvl := int(parts[2]) if parts.size() > 2 else 0
+			if _submit({"op": "set_labor", "id": b_id, "labor": lvl}):
+				_notice("已将金矿目标劳力设为 %d。" % lvl)
 		"cheats":
 			_open_cheats()
 			return
@@ -439,9 +531,9 @@ func _action(key: String) -> void:
 				report_page = 0
 				export_status = ""
 				page = 0
-				_modal("")
 				_tool("select")
-				_notice("第 %d 年开始。全员已免费恢复，编队、建筑和订单进度均已保留。" % state.year)
+				_modal("pick_blueprints" if state.phase == "pick_blueprints" else "")
+				_notice("第 %d 年开始。全员已免费恢复，请先选定本年 2 张怪物蓝图。" % state.year)
 		"fight":
 			var outcome: Dictionary = session.dispatch({"op":"fight","revision":state.revision})
 			if not outcome.ok:
@@ -457,16 +549,20 @@ func _action(key: String) -> void:
 		"later": report_page += 1
 		"dig": _tool("select" if tool == "dig" else "dig")
 		"tool": _tool(arg)
+		"tool_bp": _tool("BLUEPRINT", int(arg))
 		"shape":
-			if shape != arg and moving < 0 and rules.buildings.has(tool) and arg in state.shapes[tool]:
+			var options: Array = state.get("mine_shapes", [])
+			if shape != arg and tool == "MINE" and arg in options:
 				shape = arg
 				rotation_index = 0
 				mirror = false
-		"rotate": rotation_index = (rotation_index + 1) % 4
+		"rotate":
+			rotation_index = (rotation_index + 1) % 4
 		"flip":
-			# Grid stores local reflection before rotation. F R(a) = R(-a) F.
-			rotation_index = posmod(-rotation_index, 4)
-			mirror = not mirror
+			if tool == "MINE":
+				# Grid stores local reflection before rotation. F R(a) = R(-a) F.
+				rotation_index = posmod(-rotation_index, 4)
+				mirror = not mirror
 		"reset": _modal("reset")
 		"yes": _reset()
 		"close": _cancel()
@@ -477,20 +573,8 @@ func _action(key: String) -> void:
 		"end", "continue_month", "silence":
 			if parts[0] == "end" and not skip_reminders:
 				var f: Dictionary = state.forecast
-				idle_work = f.available - f.spent
-				idle_recruit = state.recruit
-				for order in state.recruits:
-					idle_recruit -= f.assigned[order.id]
-				if idle_recruit > 0:
-					var eligible := false
-					for kind in rules.monsters:
-						var check: Dictionary = session.preview({"op":"recruit","type":kind,"count":1,"revision":state.revision})
-						if check.ok:
-							eligible = true
-							break
-					if not eligible:
-						idle_recruit = 0
-				if idle_work > 0 or idle_recruit > 0:
+				idle_work = int(f.available) - int(f.spent)
+				if idle_work > 0:
 					_modal("reminder")
 					return
 			if parts[0] == "silence":
@@ -503,7 +587,10 @@ func _action(key: String) -> void:
 					_action("army")
 				elif state.month == int(rules.globals.WARNING_MONTH):
 					_modal("intel")
-				_notice("%d 年 %d 月已结算    净收入 %+d    完工 %d 项    新兵 %d 名    剩余金币 %d" % [f.year, f.month, f.net, f.completed.size(), f.recruited.size(), state.gold])
+				var granted_n: int = f.get("granted", []).size()
+				_notice("%d 年 %d 月已结算    净收入 %+d    完工 %d 项    新怪 %d 名    剩余金币 %d" % [
+					f.year, f.month, f.net, f.completed.size(), granted_n, state.gold
+				])
 		"prev": page = maxi(0, page - 1)
 		"next":
 			if (page + 1) * PAGE < state.orders.size():
@@ -524,18 +611,9 @@ func _action(key: String) -> void:
 					_tool("select")
 					_locate(cmd.id)
 				if cmd.op == "cancel":
-					_notice("已取消工程，退回 %d 金。" % (state.gold-before) if state.gold > before else "已取消工程。")
+					_notice("已取消工程，退回 %d 金。" % (state.gold - before) if state.gold > before else "已取消工程。")
 				else:
 					_notice("已置顶工程。" if cmd.op == "prioritize" else "已调整施工顺序。")
-		"relocate":
-			var b := chosen
-			_tool(b.type)
-			moving = b.id
-			shape = b.shape
-			rotation_index = b.rotation
-			mirror = b.mirror
-			board.set_selection(b.cells)
-			_notice("正在搬迁，点击有效空地放下。右键取消。")
 		"remove": _modal("remove")
 		"confirm":
 			_modal("")
@@ -627,6 +705,9 @@ func _debug_command(cmd: Dictionary) -> void:
 		"debug_units":
 			overlay.refresh(state)
 			overlay.feedback("已加入 %d 只%s，可在军团页编组。" % [cmd.count, rules.monsters[cmd.type].name], true)
+		"debug_blueprint":
+			overlay.refresh(state)
+			overlay.feedback("已获得蓝图【%s】，可在建造栏放置。" % rules.blueprints[cmd.blueprint_id].name, true)
 
 
 func _debug_place_building(kind: String) -> void:
@@ -690,18 +771,25 @@ func _locate(id: int) -> void:
 			var why := ""
 			if id in state.forecast.waiting_for_access:
 				why = "    等待通路。"
-			elif state.forecast.assigned[id] == 0:
+			elif state.forecast.assigned.get(id, 0) == 0:
 				why = "    本月劳动力已分给前面的工程。"
-			_notice("第 %d 项   %s   施工进度 %d/%d%s" % [i+1, title_of(order.type), order.progress, order.work, why])
+			_notice("第 %d 项   %s   施工进度 %d/%d%s" % [i+1, hud.item_title(order), order.progress, order.work, why])
 			return
 
 
 func _cmd() -> Dictionary:
 	if tool == "dig":
 		return {"op":"dig","a":cursor if drag == INVALID else drag,"b":cursor,"revision":state.revision}
-	var op := "debug_build" if debug_building else ("move" if moving >= 0 else "build")
-	return {"op":op,"id":moving,"type":tool,"shape":shape,
-		"rotation":rotation_index,"mirror":mirror,"anchor":cursor,"revision":state.revision}
+	var op := "debug_build" if debug_building else "build"
+	if tool == "BLUEPRINT":
+		return {
+			"op": op, "type": "BLUEPRINT", "blueprint_uid": active_blueprint_uid,
+			"rotation": rotation_index, "mirror": false, "anchor": cursor, "revision": state.revision,
+		}
+	return {
+		"op": op, "type": tool, "shape": shape,
+		"rotation": rotation_index, "mirror": mirror, "anchor": cursor, "revision": state.revision,
+	}
 
 
 func _preview() -> void:
@@ -737,17 +825,19 @@ func _press(cell: Vector2i) -> void:
 				_locate(o.id)
 				return
 		if state.dug.has(cell):
-			_notice("核心通路，放置建筑后请保留通路。" if state.roads.has(cell) else "此空地与核心不通。")
+			if state.get("ore", {}).has(cell):
+				_notice("金矿脉（剩余 %d 金）。按 B 选择金矿建造并分配劳力开采。" % int(state.ore[cell]))
+			else:
+				_notice("核心通路，放置建筑后请保留通路。" if state.roads.has(cell) else "此空地与核心不通。")
 		else:
 			_notice(["黑曜石不可挖掘。","松土需 1 点工作量，按 Q 开始挖掘。","硬岩需 2 点工作量，按 Q 开始挖掘。"][state.terrain[cell]])
 	elif _submit(_cmd()):
-		var moved := moving >= 0
 		var instant := debug_building
 		_tool("select")
 		if instant:
 			_notice("建筑已免费完工。")
 		else:
-			_notice("搬迁完成。" if moved else "已支付造价并预留地块。结束月份以推进施工。")
+			_notice("已支付造价并预留地块。结束月份以推进施工。")
 
 
 func _release(cell: Vector2i) -> void:

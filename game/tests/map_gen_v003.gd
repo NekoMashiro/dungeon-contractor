@@ -14,7 +14,7 @@ var rules: Dictionary
 
 
 func _initialize() -> void:
-	rules = JSON.parse_string(FileAccess.get_file_as_string("res://data/rules_v003.json"))
+	rules = JSON.parse_string(FileAccess.get_file_as_string("res://data/rules.json"))
 	_test_determinism()
 	_test_hundred_seeds()
 	print("Phase 2 map_gen_v003 checks: %d, failures: %d" % [checks, failures])

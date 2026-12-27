@@ -12,10 +12,10 @@ from tempfile import NamedTemporaryFile
 from zipfile import BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "doc/0.0.2/地下城_Demo_v0.0.2_数值表.xlsx"
-OUTPUT = ROOT / "game/data/rules.json"
+SOURCE_V002 = ROOT / "doc/0.0.2/地下城_Demo_v0.0.2_数值表.xlsx"
 SOURCE_V003 = ROOT / "doc/0.0.3/地下城_Demo_v0.0.3_数值表.xlsx"
-OUTPUT_V003 = ROOT / "game/data/rules_v003.json"
+SOURCE = SOURCE_V003
+OUTPUT = ROOT / "game/data/rules.json"
 NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 RID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 UNIT_FIELDS = ("ability", "target_count", "effect")
@@ -539,10 +539,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, nargs="?", default=None, help="source .xlsx workbook")
     parser.add_argument("--output", type=Path, default=None, help="destination .json file")
-    parser.add_argument("--v003", action="store_true", help="export the v0.0.3 workbook to rules_v003.json")
+    parser.add_argument("--v002", action="store_true", help="export the legacy v0.0.2 workbook")
     args = parser.parse_args()
-    source = args.source or (SOURCE_V003 if args.v003 else SOURCE)
-    output = args.output or (OUTPUT_V003 if args.v003 else OUTPUT)
+    source = args.source or (SOURCE_V002 if args.v002 else SOURCE)
+    output = args.output or OUTPUT
     try:
         export(source, output)
     except (ValueError, OSError, BadZipFile, ET.ParseError, KeyError, IndexError) as error:

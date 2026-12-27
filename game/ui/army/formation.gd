@@ -7,15 +7,23 @@ const Draw = preload("res://ui/draw.gd")
 
 
 static func command_cost(host, id: int) -> int:
-	return int(host.rules.monsters[host.actors[id]].command)
+	var stats: Dictionary = host.rules.monsters[host.actors[id]]
+	var lim := limits(host)
+	return int(stats.population if lim.get("metric", "command") == "population" else stats.command)
 
 
 static func limits(host) -> Dictionary:
-	return ArmyRules.deploy_limit(host.rules, int(host.state.year))
+	var extra := ArmyRules.deploy_cap_bonus(host.state.get("relics", []), host.rules)
+	return ArmyRules.deploy_limit(host.rules, int(host.state.year), extra)
 
 
 static func command_cap(host) -> int:
-	return int(limits(host).command)
+	var lim := limits(host)
+	return int(lim.population if lim.get("metric", "command") == "population" else lim.command)
+
+
+static func cap_name(host) -> String:
+	return "人口容量" if limits(host).get("metric", "command") == "population" else "指挥点"
 
 
 static func squad_cap(host) -> int:
@@ -73,10 +81,10 @@ static func draw(host) -> void:
 	host._label(546, 333, "出战编成" if squad_cap(host) == 1 else "出战顺序", 21)
 	var deployed: int = ArmyRules.nonempty_count(host.state.squads)
 	if squad_cap(host) == 1:
-		host._label(654, 332, "本年 1 队 · 指挥点上限 %d" % command_cap(host), 15, Draw.SUB)
+		host._label(654, 332, "本年 1 队 · %s上限 %d" % [cap_name(host), command_cap(host)], 15, Draw.SUB)
 	else:
-		host._label(654, 332, "已出战 %d / %d 队 · 每队 %d 指挥 · 空队跳过" % [
-			deployed, squad_cap(host), command_cap(host),
+		host._label(654, 332, "已出战 %d / %d 队 · 每队 %d %s · 空队跳过" % [
+			deployed, squad_cap(host), command_cap(host), cap_name(host),
 		], 15, Draw.SUB)
 	if squad_cap(host) > 1 or host.state.squads.is_empty():
 		host._button("new", 1053, 307, 158, 38, "建立出战队伍" if squad_cap(host) == 1 else "+  新建小队",
@@ -98,8 +106,8 @@ static func draw(host) -> void:
 		host._label(546, y - 26, "出战队伍" if squad_cap(host) == 1 else "第 %d 队" % (i + 1), 19, Draw.GOLD)
 		var used: int = points(host, members)
 		var capacity: int = command_cap(host)
-		Resources.draw(host, "command", 666, y - 45)
-		host._label(696, y - 26, "指挥点  %d / %d" % [used, capacity], 16, Draw.RED if used > capacity else Draw.MINT)
+		Resources.draw(host, "population" if limits(host).get("metric", "command") == "population" else "command", 666, y - 45)
+		host._label(696, y - 26, "%s  %d / %d" % [cap_name(host), used, capacity], 16, Draw.RED if used > capacity else Draw.MINT)
 		if used == capacity:
 			host._label(831, y - 26, "满编", 15, Draw.MINT)
 		elif members.is_empty():

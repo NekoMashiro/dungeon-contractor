@@ -4,8 +4,10 @@ extends Control
 const FACE = preload("res://fonts/DungeonSC.ttf")
 const Draw = preload("res://ui/draw.gd")
 const Resources = preload("res://ui/resources.gd")
+const Mining = preload("res://domain/world/mining.gd")
 const PAGE := 4
-const BUILD_KEYS := ["MINE","DEN","DEN_L","RECRUIT"]
+const BP_PER_PAGE := 4
+const BUILD_KEYS := ["MINE"]
 const INK := Draw.INK
 const PANEL := Draw.PANEL
 const EDGE := Draw.EDGE
@@ -59,7 +61,48 @@ func bind(owner) -> void:
 
 
 func title_of(kind: String) -> String:
-    return "挖掘" if kind == "DIG" else host.rules.buildings[kind].name
+    if kind == "DIG":
+        return "挖掘"
+    if kind == "BLUEPRINT":
+        return "怪物蓝图"
+    if host.rules.buildings.has(kind):
+        return host.rules.buildings[kind].name
+    return kind
+
+
+func item_title(item: Dictionary) -> String:
+    if str(item.get("type", "")) == "BLUEPRINT":
+        return str(item.get("name", "怪物蓝图"))
+    return title_of(str(item.get("type", "")))
+
+
+func grants_text(grants: Array) -> String:
+    var parts: Array = []
+    for g in grants:
+        var mname := str(host.rules.monsters.get(str(g.type), {}).get("name", str(g.type)))
+        parts.append("%s×%d" % [mname, int(g.count)])
+    return "、".join(parts)
+
+
+func shape_dims_text(shape_id: String) -> String:
+    var cells: Array = host.rules.get("shapes", {}).get(shape_id, [])
+    if cells.is_empty():
+        return "?"
+    var max_x := 0
+    var max_y := 0
+    for c in cells:
+        max_x = maxi(max_x, int(c[0]))
+        max_y = maxi(max_y, int(c[1]))
+    return "%d×%d" % [max_x + 1, max_y + 1]
+
+
+func available_blueprints() -> Array:
+    var list: Array = []
+    for bp in host.state.get("owned_blueprints", []):
+        if str(bp.get("status", "")) == "available":
+            list.append(bp)
+    return list
+
 
 func _box(x:int, y:int, w:int, h:int, fill:Color, edge:=Color.TRANSPARENT) -> void:
     Draw.box(self, x, y, w, h, fill, edge)
@@ -113,6 +156,16 @@ func _icon_button(key: String, rect: Rect2i, icon: String, text: String, shortcu
     _label(x+32,cy+6,text,17,tint,w-36-slot)
 
 
+func _chosen_panel() -> Rect2i:
+    if host.chosen.is_empty():
+        return Rect2i()
+    if str(host.chosen.type) == "MINE":
+        return Rect2i(18, 558, 286, 170)
+    if str(host.chosen.type) == "BLUEPRINT":
+        return Rect2i(18, 594, 286, 134)
+    return Rect2i(18, 610, 286, 116)
+
+
 # These regions also block map input in the gaps between their buttons.
 func blocks_map(pos: Vector2) -> bool:
     if host.modal != "":
@@ -125,15 +178,15 @@ func blocks_map(pos: Vector2) -> bool:
         return true
     if host.menu and Rect2(SETTINGS_PANEL).has_point(pos):
         return true
-    if host.palette and Rect2(350,756,740,67).has_point(pos):
+    if host.palette and Rect2(214,752,922,74).has_point(pos):
         return true
-    if host.rules.buildings.has(host.tool) and _shape_panel().has_point(pos):
+    if host.is_placing_building() and _shape_panel().has_point(pos):
         return true
     if not host.drawer and Rect2(1170,752,254,40).has_point(pos):
         return true
     if host.notice != "" and Rect2(240,72,868 if host.drawer else 960,36).has_point(pos):
         return true
-    return not host.chosen.is_empty() and Rect2(18,610,264,116).has_point(pos)
+    return not host.chosen.is_empty() and Rect2(_chosen_panel()).has_point(pos)
 
 
 func _draw() -> void:
@@ -169,38 +222,36 @@ func _header() -> void:
     _icon_button("menu",Rect2i(16,12,44,38),"settings","","",host.menu)
     draw_texture_rect(host.icons.CORE,Rect2(72,9,44,44),false)
     _label(124,40,"地城承包商",23,GOLD)
-    for x in [276,642,888,1116]:
+    for x in [276,634,918,1132]:
         _box(x,14,1,34,EDGE)
     var f: Dictionary = host.state.forecast
-    host.areas["gold_details"] = Rect2(290,10,336,42)
+    host.areas["gold_details"] = Rect2(290,10,330,42)
     if host.over == "gold_details":
-        _box(290,10,336,42,CARD,EDGE)
+        _box(290,10,330,42,CARD,EDGE)
     Resources.draw(self,"gold",298,19)
     var gold := "金币  %d" % host.state.gold
     _label(330,39,gold,21,GOLD)
     var forecast_x := 344 + ceili(FACE.get_string_size(gold,HORIZONTAL_ALIGNMENT_LEFT,-1,21).x)
     var forecast := "预计 %+d" % f.net
     _label(forecast_x,39,forecast,17,RED if f.balance < 0 or f.net < 0 else MINT)
-    Resources.draw(self,"population",660,19)
-    var population := "%d / %d" % [host.state.population,host.state.capacity]
-    if host.state.reserved:
-        population = "%d + %d / %d" % [host.state.population,host.state.reserved,host.state.capacity]
-    _label(694,39,"人口  " + population,20,MINT)
-    Resources.draw(self,"labor",906,19)
-    _label(938,39,"施工可用  %d" % f.available,19)
-    _label(1140,39,"第 %d 年   %02d 月" % [host.state.year,host.state.month],22)
+    Resources.draw(self,"population",650,19)
+    _label(684,39,"怪物 %d 只 · 劳力 %d" % [host.state.units.size(), host.state.labor],19,MINT)
+    Resources.draw(self,"labor",934,19)
+    _label(966,39,"施工可用  %d" % f.available,19)
+    _label(1156,39,"第 %d 年   %02d 月" % [host.state.year,host.state.month],22)
 
 
 func _benefit(b: Dictionary) -> String:
-    if b.labor:
-        return "%d {work}产 %d {coin}" % [b.labor,b.labor*b.yield_per_work]
-    if b.recruit:
-        return "{recruit_speed} +%d 点/月" % b.recruit
-    if b.income:
-        return "月产 %d {coin} · {population_cap} +%d" % [b.income,b.capacity]
-    return "{population_cap} +%d" % b.capacity
+    if int(b.get("labor", 0)) > 0:
+        return "每点{work}采 %d {coin} · 需压矿格" % int(b.get("yield_per_work", 3))
+    if int(b.get("income", 0)) > 0:
+        return "月产 %d {coin}" % int(b.income)
+    return "核心通路起点，不可拆除"
+
 
 func _shape_icon(id: String, x: int, y: int, step: int, tint: Color) -> void:
+    if not host.rules.shapes.has(id):
+        return
     var extent := Vector2i.ZERO
     for c in host.rules.shapes[id]:
         extent = extent.max(Vector2i(c[0],c[1]))
@@ -209,64 +260,125 @@ func _shape_icon(id: String, x: int, y: int, step: int, tint: Color) -> void:
         var p := start + Vector2i(c[0],c[1]) * step
         _box(p.x,p.y,step-1,step-1,tint)
 
+
 func _shape_panel() -> Rect2i:
-    var index := maxi(0, BUILD_KEYS.find(host.tool))
-    var x := mini(350 + index * 186, 802)
-    return Rect2i(x,676,288,72)
+    if host.tool == "BLUEPRINT":
+        return Rect2i(400, 676, 360, 72)
+    return Rect2i(218, 676, 300, 72)
 
 
 func _tools() -> void:
     _icon_button("dig",DIG_BUTTON,"dig","挖掘","Q",host.tool=="dig")
     _icon_button("palette",BUILD_BUTTON,"build","建造","B",host.palette)
     if host.palette:
-        for i in BUILD_KEYS.size():
-            var kind: String = BUILD_KEYS[i]
-            var b: Dictionary = host.rules.buildings[kind]
-            var x := 350 + i * 186
-            _button("tool:"+kind,x,756,182,67,"",kind==host.tool)
-            draw_texture_rect(host.icons[kind],Rect2(x+9,767,44,44),false)
-            _label(x+60,782,b.name,17)
-            _keycap(str(i+1),x+174,801)
-            _label(x+60,808,"免费" if kind==host.tool and host.debug_building else "%d 金" % b.cost,
-                16,GOLD if b.cost<=host.state.gold else RED)
-    if host.rules.buildings.has(host.tool):
+        # Card 0: MINE
+        var mine_def: Dictionary = host.rules.buildings["MINE"]
+        var mx := 218
+        _button("tool:MINE",mx,756,178,67,"",host.tool=="MINE")
+        draw_texture_rect(host.icons["MINE"],Rect2(mx+8,767,44,44),false)
+        _label(mx+58,782,mine_def.name,17)
+        _keycap("1",mx+170,801)
+        _label(mx+58,808,"0 金 · 4工" if not host.debug_building else "免费",15,GOLD)
+
+        # Cards 1..4: available owned blueprints
+        var bps := available_blueprints()
+        var total_pages := maxi(1, ceili(float(bps.size()) / BP_PER_PAGE))
+        host.bp_page = clampi(host.bp_page, 0, total_pages - 1)
+        var start_idx: int = host.bp_page * BP_PER_PAGE
+        for slot in BP_PER_PAGE:
+            var idx := start_idx + slot
+            var x := 218 + (slot + 1) * 184
+            if idx >= bps.size():
+                _box(x,756,178,67,Color("#101522b0"),Color("#2c3448"))
+                if slot == 0 and bps.is_empty():
+                    _label(x,796,"暂无可建蓝图",14,SUB,178,HORIZONTAL_ALIGNMENT_CENTER)
+                continue
+            var bp: Dictionary = bps[idx]
+            var active: bool = host.tool == "BLUEPRINT" and host.active_blueprint_uid == int(bp.uid)
+            _button("tool_bp:%d" % int(bp.uid),x,756,178,67,"",active)
+            draw_texture_rect(host.icons.get("BLUEPRINT", host.icons.DEN),Rect2(x+6,767,40,40),false)
+            _label(x+50,781,str(bp.name),15,GOLD if active else PAPER,122)
+            _keycap(str(slot+2),x+170,803)
+            var affordable: bool = int(bp.cost) <= int(host.state.gold)
+            _label(x+50,806,"%d金 · %s" % [int(bp.cost), shape_dims_text(str(bp.shape))],
+                14,GOLD if affordable else RED)
+        if total_pages > 1:
+            _button("bp_prev",968,722,76,28,"上一页",false,false,13)
+            _button("bp_next",1050,722,76,28,"下一页",false,false,13)
+
+    if host.tool == "MINE":
         var panel := _shape_panel()
         var x := panel.position.x
         _box(x,676,panel.size.x,panel.size.y,PANEL,EDGE)
-        _label(x+10,697,"搬迁占地" if host.moving>=0 else "占地形状",14,SUB)
-        var options: Array = [host.shape] if host.moving>=0 else host.state.shapes[host.tool]
+        _label(x+10,697,"金矿形状（本局锁定）",14,SUB)
+        var options: Array = host.state.get("mine_shapes", [])
         if options.size() > 1:
-            _right(x+278,697,"[Tab] 切换形状",14,SUB)
+            _right(x+panel.size.x-10,697,"[Tab] 切换",14,SUB)
         for i in options.size():
             var option: String = options[i]
             var bx := x+10+i*44
             _button("shape:"+option,bx,702,40,37,"",host.shape==option)
             _shape_icon(option,bx+20,720,7,GOLD if option==host.shape else SUB)
-        _icon_button("rotate",Rect2i(x+144,702,62,37),"rotate","","R")
-        _icon_button("flip",Rect2i(x+212,702,66,37),"flip","","F",host.mirror)
+        _icon_button("rotate",Rect2i(x+150,702,64,37),"rotate","","R")
+        _icon_button("flip",Rect2i(x+220,702,68,37),"flip","","F",host.mirror)
+    elif host.tool == "BLUEPRINT":
+        var bp: Dictionary = host.active_blueprint()
+        if not bp.is_empty():
+            var panel := _shape_panel()
+            var x := panel.position.x
+            _box(x,676,panel.size.x,panel.size.y,PANEL,EDGE)
+            _label(x+12,698,"%s  (%s · %d金 · %d工)" % [
+                str(bp.name), shape_dims_text(str(bp.shape)), int(bp.cost), int(bp.work)
+            ],15,GOLD)
+            _label(x+12,728,"完工获得：" + grants_text(bp.grants),14,MINT,256)
+            _icon_button("rotate",Rect2i(x+panel.size.x-78,702,66,37),"rotate","","R")
+
     if not host.chosen.is_empty():
-        _box(18,610,264,116,PANEL,EDGE)
-        _label(30,639,title_of(host.chosen.type),20,GOLD)
-        Resources.draw_inline(self,FACE,Vector2(30,670),_benefit(host.rules.buildings[host.chosen.type]),15,SUB)
-        if host.chosen.type != "CORE":
-            _button("relocate",30,681,110,34,"搬迁  M")
-            _button("remove",152,681,110,34,"拆除")
+        var rect := _chosen_panel()
+        _box(rect.position.x, rect.position.y, rect.size.x, rect.size.y, PANEL, EDGE)
+        var bx := rect.position.x + 12
+        var by := rect.position.y
+        if host.chosen.type == "MINE":
+            var rem := Mining.covered_remaining(host.state.get("ore", {}), host.chosen.cells)
+            var rep: Dictionary = host.state.forecast.get("mine_reports", {}).get(host.chosen.id, {})
+            var target := int(host.chosen.get("labor_target", 0))
+            var actual := int(rep.get("actual", 0))
+            var out_gold := int(rep.get("gold", 0))
+            _label(bx, by+28, "金矿", 20, GOLD)
+            _right(rect.position.x + rect.size.x - 12, by+28, "剩 %d 金" % rem, 16, MINT if rem > 0 else RED)
+            _label(bx, by+56, "本月预计产 %d 金（实际 %d/%d 劳力）" % [out_gold, actual, target], 14, SUB)
+            _label(bx, by+84, "分配劳力", 15, PAPER)
+            for lvl in 4:
+                _button("set_labor:%d:%d" % [host.chosen.id, lvl], bx + 78 + lvl * 46, by + 64, 40, 34, str(lvl), target == lvl, false, 16)
+            _button("remove", bx, by+124, rect.size.x - 24, 34, "拆除金矿（释放占地）")
+        elif host.chosen.type == "BLUEPRINT":
+            _label(bx, by+28, item_title(host.chosen), 19, GOLD, rect.size.x - 24)
+            var bp_def: Dictionary = host.rules.get("blueprints", {}).get(str(host.chosen.get("blueprint_id", "")), {})
+            var gtext := grants_text(bp_def.get("grants", []))
+            _label(bx, by+56, "附带：" + gtext, 14, MINT, rect.size.x - 24)
+            _label(bx, by+78, "拆除释放占地，不扣除已有怪物。", 13, SUB)
+            _button("remove", bx, by+88, rect.size.x - 24, 34, "拆除建筑")
+        else:
+            _label(bx, by+29, title_of(host.chosen.type), 20, GOLD)
+            Resources.draw_inline(self, FACE, Vector2(bx, by+62), _benefit(host.rules.buildings[host.chosen.type]), 15, SUB)
 
 
 func _labor() -> void:
     var f: Dictionary = host.state.forecast
     Resources.draw(self,"labor",1142,133)
-    _label(1172,153,"城主施工 +1" if f.lord else "劳动力分配",17,GOLD if f.lord else PAPER)
+    _label(1172,153,"劳动力分配",17,PAPER)
     _right(1398,153,"施工可用 %d" % f.available,16,SUB)
     _box(1142,166,256,10,EDGE)
-    var unit: float = 256.0/maxi(1,int(host.state.labor)+int(f.lord))
-    var used := int(unit*f.production)
+    var total_labor := maxi(1, int(host.state.labor))
+    var unit: float = 256.0 / total_labor
+    var used := int(unit * f.production)
     _box(1142,166,used,10,GOLD)
-    _box(1142+used,166,int(unit*f.spent),10,MINT)
+    _box(1142+used,166,int(unit * f.spent),10,MINT)
     _label(1142,197,"采金 %d" % f.production,16,GOLD)
     _label(1234,197,"施工 %d" % f.spent,16,MINT)
-    _right(1398,197,"空闲 %d" % (f.available-f.spent),16,SUB)
+    _right(1398,197,"空闲 %d" % (f.available - f.spent),16,SUB)
     _box(1125,216,290,2,EDGE)
+
 
 func _queue() -> void:
     var orders: Array = host.state.orders
@@ -288,11 +400,11 @@ func _queue() -> void:
         if host.over == key or host.selected_order == o.id:
             _box(1132,y,137,58,CARD)
             _box(1132,y,3,58,GOLD)
-        var desc := title_of(o.type)
+        var desc := item_title(o)
         if o.type=="DIG":
             desc += " (%d, %d)" % [o.cells[0].x,o.cells[0].y]
-        _label(1142,y+22,"%d. %s" % [i+1,desc],15)
-        var amount:int = f.assigned[o.id]
+        _label(1142,y+22,"%d. %s" % [i+1,desc],15,PAPER,124)
+        var amount:int = f.assigned.get(o.id, 0)
         if o.id in f.waiting_for_access:
             _label(1142,y+47,"%d/%d   等待通路" % [o.progress,o.work],14,RED)
         else:
@@ -307,10 +419,11 @@ func _queue() -> void:
     if orders.size()>(host.page+1)*PAGE: _button("next",1326,549,72,34,"下一页",false,false,15)
     _label(1124,572,"%d / %d" % [host.page+1,ceili(orders.size()/float(PAGE))],16,SUB,292,HORIZONTAL_ALIGNMENT_CENTER)
 
+
 func _footer() -> void:
     _icon_button("drawer:orders",Rect2i(18,790,176,43),"orders","工程 %d 项" % host.state.orders.size(),
         "" if host.palette else "Tab",host.drawer)
-    _icon_button("army",Rect2i(18,841,176,43),"army","招募与军团","G")
+    _icon_button("army",Rect2i(18,841,176,43),"army","军团与编队","G")
     if not host.state.hero_lineup.is_empty():
         _button("intel",18,739,176,43,"勇者情报",true)
     if not host.drawer:
@@ -324,13 +437,15 @@ func _footer() -> void:
 
 
 func _feedback() -> void:
-    if host.preview_error != "" or (host.rules.buildings.has(host.tool) and host.cursor != host.INVALID):
+    if host.preview_error != "" or (host.is_placing_building() and host.cursor != host.INVALID):
         var text: String = host.preview_error
         if text == "":
-            var price: int = host.rules.buildings[host.tool].cost
-            text = title_of(host.tool)
-            if host.moving < 0:
-                text += " · 免费" if host.debug_building else " · %d 金" % price
+            if host.tool == "BLUEPRINT":
+                var bp: Dictionary = host.active_blueprint()
+                text = "%s · %d 金" % [str(bp.get("name", "蓝图")), int(bp.get("cost", 0))]
+            else:
+                var price: int = host.rules.buildings[host.tool].cost
+                text = title_of(host.tool) + (" · 免费" if host.debug_building else " · %d 金" % price)
         var pointer: Vector2 = get_local_mouse_position()
         var width := mini(550,ceili(FACE.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x)+20)
         var x := clampi(int(pointer.x)+16, 12, (1110 if host.drawer else 1428)-width)
@@ -352,92 +467,135 @@ func _feedback() -> void:
 func _dialog() -> void:
     host.areas.clear()
     _box(0,0,1440,900,Color("#070a13d9"))
+    if host.modal == "pick_blueprints":
+        _pick_blueprints_dialog()
+        return
     if host.modal == "reminder":
-        _box(382,272,676,356,PANEL,EDGE)
+        _box(382,272,676,320,PANEL,EDGE)
         _label(420,330,"结束本月前",26,GOLD)
-        var y := 386
-        if host.idle_recruit > 0:
-            Resources.draw_inline(self,FACE,Vector2(420,y),
-                "本月还可投入 %d 点{recruit}。" % host.idle_recruit,20,VIOLET)
-            y += 44
         if host.idle_work > 0:
-            Resources.draw_inline(self,FACE,Vector2(420,y),
-                "还有 %d 点{work}可用于挖掘或建造。" % host.idle_work,20,MINT)
-        _label(420,483,"未用的劳动力和招募额度不会结转，已累积的进度会保留。",17,SUB)
-        _button("close",420,531,164,54,"返回安排  Esc")
-        _button("silence",598,531,202,54,"结束并本局不再提醒")
-        _button("continue_month",814,531,206,54,"仍然结束  空格",false,true)
+            Resources.draw_inline(self,FACE,Vector2(420,392),
+                "还有 %d 点{work}可用于挖掘、建造或分配给金矿。" % host.idle_work,20,MINT)
+        _label(420,452,"未用的劳动力不会结转，在途工程进度会保留。",17,SUB)
+        _button("close",420,500,164,54,"返回安排  Esc")
+        _button("silence",598,500,202,54,"结束并本局不再提醒")
+        _button("continue_month",814,500,206,54,"仍然结束  空格",false,true)
         return
     if host.modal == "gold_details":
         _gold_details()
         return
     _box(484,325,472,250,PANEL,EDGE)
     var reset: bool = host.modal=="reset"
-    _label(520,388,"重新开局？" if reset else "拆除%s？" % title_of(host.chosen.type),24,GOLD)
-    _label(520,438,"清空经营记录，并随机生成新地图和形状。" if reset else "释放所有占地，退还 %d 金。" % floori(host.chosen.cost*host.rules.globals.REFUND_PCT/100.0),18)
+    _label(520,388,"重新开局？" if reset else "拆除%s？" % item_title(host.chosen),24,GOLD)
+    var refund := floori(int(host.chosen.get("cost", 0)) * int(host.rules.globals.REFUND_PCT) / 100.0) if not reset else 0
+    var body := "清空经营记录，并随机生成新地图和金矿形状。" if reset else (
+        "释放所有占地，退还 %d 金。已有怪物不受影响。" % refund)
+    _label(520,438,body,17,PAPER,400)
     _button("close",520,483,186,52,"取消")
     _button("yes" if reset else "confirm",734,483,186,52,"确认",false,true)
 
 
+func _pick_blueprints_dialog() -> void:
+    _box(84, 78, 1272, 744, PANEL, EDGE)
+    _label(120, 134, "第 %d 年 · 选择本年怪物蓝图（4 选 2）" % int(host.state.year), 30, GOLD)
+    _label(120, 168, "选中的蓝图会加入建造栏；建造完工后立即获得对应怪物，拆建筑不扣怪物。", 17, SUB)
+    var offers: Array = host.state.get("annual_offers", [])
+    for i in offers.size():
+        var bp_id := str(offers[i])
+        var def: Dictionary = host.rules.blueprints[bp_id]
+        var selected: bool = host.blueprint_picks.has(bp_id)
+        var x := 114 + i * 306
+        var y := 196
+        var w := 292
+        var h := 492
+        var key := "bp_toggle:" + bp_id
+        host.areas[key] = Rect2(x, y, w, h)
+        var hover: bool = host.over == key
+        var fill: Color = Color("#243347") if selected else (CARD.lightened(0.08) if hover else CARD)
+        var edge: Color = GOLD if selected else (PAPER if hover else EDGE)
+        _box(x, y, w, h, fill, edge)
+        if selected:
+            _box(x + w - 70, y + 12, 58, 26, GOLD)
+            _label(x + w - 70, y + 31, "已选", 15, INK, 58, HORIZONTAL_ALIGNMENT_CENTER)
+        _label(x + 18, y + 40, str(def.name), 22, GOLD if selected else PAPER, w - 92)
+        _label(x + 18, y + 72, "造价 %d 金   ·   占地 %s" % [int(def.cost), shape_dims_text(str(def.shape))], 16, GOLD)
+        _label(x + 18, y + 98, "施工工作量 %d 点" % int(def.work), 15, SUB)
+        _box(x + 16, y + 116, w - 32, 1, EDGE)
+        _label(x + 18, y + 144, "完工获得怪物", 16, MINT)
+        var gy := y + 160
+        var total_pop := 0
+        var total_labor := 0
+        var total_units := 0
+        for g in def.grants:
+            var mtype := str(g.type)
+            var cnt := int(g.count)
+            var m: Dictionary = host.rules.monsters[mtype]
+            total_units += cnt
+            total_pop += int(m.population) * cnt
+            total_labor += int(m.labor) * cnt
+            if host.portraits.has(mtype):
+                draw_texture_rect(host.portraits[mtype], Rect2(x + 18, gy, 44, 44), false)
+            _label(x + 70, gy + 20, "%s × %d" % [m.name, cnt], 17, PAPER)
+            _label(x + 70, gy + 42, "生命%d 攻%d 甲%d 人口%d" % [m.hp, m.attack, m.armor, m.population], 13, SUB)
+            var ab := str(m.get("ability", ""))
+            if ab != "":
+                var ab_line := ""
+                match ab:
+                    "corrode": ab_line = "腐蚀护甲 -%d" % int(m.get("effect", 0))
+                    "lowest_armor": ab_line = "打最低甲 %d 目标" % int(m.get("target_count", 1))
+                    "stun": ab_line = "延后攻击 %.1f 秒" % (int(m.get("effect", 0)) / 1000.0)
+                _label(x + 70, gy + 61, ab_line, 13, MINT)
+                gy += 74
+            else:
+                gy += 58
+        _box(x + 16, y + h - 94, w - 32, 1, EDGE)
+        _label(x + 18, y + h - 64, "合计 %d 只 · 占 %d 编队人口" % [total_units, total_pop], 15, PAPER)
+        _label(x + 18, y + h - 36, "提供月度劳动力 +%d" % total_labor, 15, MINT)
 
-func _income_sources() -> Dictionary:
-    var sources := {}
-    var assigned: Dictionary = host.state.forecast.assigned
+    var picked_n: int = host.blueprint_picks.size()
+    var ready := picked_n == 2
+    _label(120, 756, "已选择 %d / 2 张蓝图" % picked_n, 20, GOLD if ready else SUB)
+    _button("bp_confirm", 1044, 720, 276, 62, "确认选择 (%d / 2)" % picked_n, ready, ready, 20)
+
+
+func _income_sources() -> Array:
+    var rows: Array = []
+    var reports: Dictionary = host.state.forecast.get("mine_reports", {})
+    var mine_total := 0
+    var active_mines := 0
     for building in host.state.buildings:
-        var definition: Dictionary = host.rules.buildings[building.type]
-        var amount := int(definition.income) + int(assigned[building.id]) * int(definition.yield_per_work)
-        if amount > 0:
-            sources[building.type] = int(sources.get(building.type, 0)) + amount
-    return sources
+        if building.type == "MINE":
+            var g := int(reports.get(building.id, {}).get("gold", 0))
+            if g > 0:
+                mine_total += g
+                active_mines += 1
+        elif host.rules.buildings.has(building.type):
+            var def: Dictionary = host.rules.buildings[building.type]
+            if int(def.get("income", 0)) > 0:
+                rows.append([def.name, int(def.income)])
+    if mine_total > 0:
+        rows.append(["金矿采金（%d 座运作中）" % active_mines, mine_total])
+    return rows
 
 
 func _gold_details() -> void:
     var sources := _income_sources()
-    var upkeep_rows: Array = []
-    for kind in host.rules.monsters:
-        var count: int = host.state.roster.get(kind, 0)
-        if count > 0:
-            var unit: Dictionary = host.rules.monsters[kind]
-            var fee: int = unit.maintenance
-            upkeep_rows.append([unit.name, count, fee, count * fee])
-    var height := 245 + maxi(sources.size(),upkeep_rows.size()) * 43
+    var height := 280 + maxi(1, sources.size()) * 43
     var top := (900 - height) / 2
-    var total_line := top+height-26
-    _box(235,top,970,height,PANEL,EDGE)
-    _label(267,top+51,"本月金币详情",25,GOLD)
-    _button("close",1084,top+22,89,40,"关闭")
-    _label(267,top+86,"第 %d 年 %02d 月 · 预计结算" % [host.state.year,host.state.month],16,SUB)
-    _box(267,top+104,906,1,EDGE)
-    _box(656,top+119,1,height-143,EDGE)
-
-    _label(267,top+143,"收入",21,MINT)
-    _label(267,top+174,"建筑",16,SUB)
-    _right(626,top+174,"小计",16,SUB)
-    var y := top+174
+    var total_line := top + height - 26
+    _box(320, top, 800, height, PANEL, EDGE)
+    _label(352, top + 51, "本月金币详情", 25, GOLD)
+    _button("close", 996, top + 22, 89, 40, "关闭")
+    _label(352, top + 86, "第 %d 年 %02d 月 · 预计结算（本版本无怪物维护费与核心固定收入）" % [host.state.year, host.state.month], 15, SUB)
+    _box(352, top + 104, 736, 1, EDGE)
+    _label(352, top + 143, "预计采金与收入", 21, MINT)
+    var y := top + 174
     if sources.is_empty():
-        _label(267,y+40,"本月无预计收入",18,SUB)
-    for kind in sources:
+        _label(352, y + 36, "本月无预计采金收入（点击已完工金矿分配 1~3 点劳力）", 17, SUB)
+    for row in sources:
         y += 43
-        _label(267,y,title_of(kind),19)
-        _right(626,y,"%d 金" % sources[kind],19,MINT)
-    _box(267,top+height-65,359,1,EDGE)
-    _label(267,total_line,"收入合计",18,PAPER)
-    _right(626,total_line,"%d 金" % host.state.forecast.income,24,MINT)
-
-    _label(686,top+143,"维护费",21,GOLD)
-    _label(686,top+174,"怪物",16,SUB)
-    _right(955,top+174,"数量",16,SUB)
-    _right(1062,top+174,"每只",16,SUB)
-    _right(1173,top+174,"小计",16,SUB)
-    y = top+174
-    if upkeep_rows.is_empty():
-        _label(686,y+40,"当前没有需要维护的怪物",18,SUB)
-    for row in upkeep_rows:
-        y += 43
-        _label(686,y,row[0],19)
-        _right(955,y,"%d 只" % row[1],17)
-        _right(1062,y,"%d 金" % row[2],17)
-        _right(1173,y,"%d 金" % row[3],19,GOLD)
-    _box(686,top+height-65,487,1,EDGE)
-    _label(686,total_line,"维护费合计",18,PAPER)
-    _right(1173,total_line,"%d 金" % host.state.forecast.upkeep,24,GOLD)
+        _label(352, y, row[0], 19)
+        _right(1088, y, "%d 金" % row[1], 19, MINT)
+    _box(352, top + height - 65, 736, 1, EDGE)
+    _label(352, total_line, "本月净收入合计", 18, PAPER)
+    _right(1088, total_line, "%+d 金" % host.state.forecast.net, 24, MINT if host.state.forecast.net >= 0 else RED)

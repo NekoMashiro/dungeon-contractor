@@ -11,7 +11,7 @@ var rules: Dictionary
 
 
 func _initialize() -> void:
-	rules = JSON.parse_string(FileAccess.get_file_as_string("res://data/rules_v003.json"))
+	rules = JSON.parse_string(FileAccess.get_file_as_string("res://data/rules.json"))
 	_test_ambush_both_sides_and_slime()
 	_test_deep_slash_both_sides_and_multi_target()
 	_test_ambush_plus_deep_slash_plus_ethereal()

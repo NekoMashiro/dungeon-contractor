@@ -11,8 +11,8 @@ var v003: Dictionary
 
 
 func _initialize() -> void:
-	v002 = JSON.parse_string(FileAccess.get_file_as_string("res://data/rules.json"))
-	v003 = JSON.parse_string(FileAccess.get_file_as_string("res://data/rules_v003.json"))
+	v003 = JSON.parse_string(FileAccess.get_file_as_string("res://data/rules.json"))
+	v002 = _derive_1x_baseline(v003)
 	_check_tables()
 	_check_tenfold_battles()
 	_check_fireball_rounding_scale()
@@ -20,6 +20,23 @@ func _initialize() -> void:
 	_check_y1_rush_update()
 	print("Phase 0 scale regression checks: %d, failures: %d" % [checks, failures])
 	quit(0 if failures == 0 else 1)
+
+
+func _derive_1x_baseline(src: Dictionary) -> Dictionary:
+	var base := src.duplicate(true)
+	base.version = "0.0.2-1x"
+	for group in ["monsters", "heroes"]:
+		for key in base[group]:
+			var u: Dictionary = base[group][key]
+			_check(int(u.hp) % 10 == 0 and int(u.attack) % 10 == 0 and int(u.armor) % 10 == 0,
+				"%s.%s base stats are exact multiples of 10" % [group, key])
+			u.hp = int(u.hp) / 10
+			u.attack = int(u.attack) / 10
+			u.armor = int(u.armor) / 10
+			if str(u.get("ability", "")) == "corrode":
+				_check(int(u.effect) % 10 == 0, "%s.%s corrode effect is multiple of 10" % [group, key])
+				u.effect = int(u.effect) / 10
+	return base
 
 
 func _check(ok: bool, message: String) -> void:

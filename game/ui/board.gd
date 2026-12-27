@@ -12,6 +12,7 @@ const TILE := 32
 const OUT := Vector2i(-1, -1)
 const ACCENT := {
     "CORE": Color("#ff7169"), "MINE": Color("#ffd068"),
+    "BLUEPRINT": Color("#76ebc1"),
     "DEN": Color("#76ebc1"), "DEN_L": Color("#76ebc1"),
     "RECRUIT": Color("#ce9bff"),
 }
@@ -351,7 +352,9 @@ func _room(item: Dictionary, pending: bool) -> void:
     if pending:
         pos.y -= 2
     var area := Rect2(pos, Vector2.ONE * icon_size)
-    draw_texture_rect(_icons[item.type], area, false, Color.WHITE if not pending else Color("#ffffffa8"))
+    var icon_tex: Texture2D = _icons.get(item.type, _icons.get("BLUEPRINT", _icons.get("DEN")))
+    if icon_tex:
+        draw_texture_rect(icon_tex, area, false, Color.WHITE if not pending else Color("#ffffffa8"))
     if pending and (item.type != "DIG" or item.work > 1):
         var bar := Rect2(origin.x * TILE + 4, origin.y * TILE + side - 8, side - 8, 5)
         draw_rect(bar, Color("#100e18"))

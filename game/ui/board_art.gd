@@ -99,6 +99,7 @@ static func make_icons() -> Dictionary:
 		"1111111111111111",
 	])
 	icons["DEN_L"] = icons["DEN"]
+	icons["BLUEPRINT"] = icons["DEN"]
 	_icon(icons, "RECRUIT", ["221831","483168","7841b6","c694fb","fff0ac"], [
 		"0000000110000000",
 		"0000001551000000",

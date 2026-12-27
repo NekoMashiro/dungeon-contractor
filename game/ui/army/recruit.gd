@@ -1,19 +1,17 @@
 extends RefCounted
-## Management-phase recruitment list and queue. Hit targets stay on the army overlay.
+## Management-phase roster & blueprint summary panel for the army overlay.
 
 const Resources = preload("res://ui/resources.gd")
 const Draw = preload("res://ui/draw.gd")
 
 
 static func header(host) -> void:
-	host._label(32, 51, "军团管理", 28, Draw.GOLD)
+	host._label(32, 51, "军团与编队", 28, Draw.GOLD)
 	var summary := [
 		[216, "金币", str(host.state.gold), Draw.GOLD, "gold"],
-		[362, "人口  ·  已用 + 预留 / 上限", "%d + %d / %d" % [
-			host.state.population, host.state.reserved, host.state.capacity,
-		], Draw.MINT, "population"],
-		[612, "招募速度", "%d 点 / 月" % host.state.recruit, Draw.VIOLET, "recruit"],
-		[806, "编组人数", "%d / %d" % [host.state.units.size() - host.pool.size(), host.state.units.size()], Draw.PAPER, ""],
+		[380, "月度总劳动力", "%d 点 / 月" % host.state.labor, Draw.MINT, "labor"],
+		[606, "怪物总数", "%d 只" % host.state.units.size(), Draw.PAPER, "population"],
+		[796, "已编入出战", "%d / %d" % [host.state.units.size() - host.pool.size(), host.state.units.size()], Draw.MINT, ""],
 		[991, "经营日历", "第 %d 年   %02d 月" % [host.state.year, host.state.month], Draw.PAPER, ""],
 	]
 	for item in summary:
@@ -29,63 +27,62 @@ static func header(host) -> void:
 
 static func recruitment(host) -> void:
 	host._box(24, 100, 480, 438, Draw.PANEL, Draw.EDGE)
-	host._label(42, 133, "怪物招募", 21)
+	host._label(42, 133, "怪物花名册", 21)
 	var kinds: Array = host.rules.monsters.keys()
 	host._pager("recruit_page", 334, 109, host.recruit_page, host._page_count(kinds.size(), host.RECRUITS_PER_PAGE))
-	Resources.draw_inline(host, Draw.FACE, Vector2(42, 157),
-		"排队时支付{gold}，并预留{population}", 16, Draw.SUB)
-	var y := 167
+	host._label(42, 159, "悬停查看详细属性与技能；怪物通过建造蓝图建筑获得。", 15, Draw.SUB)
+	var y := 172
 	for i in range(host.recruit_page * host.RECRUITS_PER_PAGE,
 			mini(kinds.size(), (host.recruit_page + 1) * host.RECRUITS_PER_PAGE)):
 		var kind: String = kinds[i]
 		var monster: Dictionary = host.rules.monsters[kind]
-		var qty: int = host.counts[kind]
-		host._box(36, y, 456, 88, Draw.CARD)
-		host.detail_areas["recruit_detail:" + kind] = Rect2(36, y, 294, 88)
+		var owned := int(host.state.roster.get(kind, 0))
+		host._box(36, y, 456, 86, Draw.CARD)
+		host.detail_areas["recruit_detail:" + kind] = Rect2(36, y, 456, 86)
 		host._portrait(kind, 44, y + 13, 52)
-		host._label(104, y + 25, monster.name, 18, Draw.GOLD)
-		host._label(195, y + 25, "人口 %d   指挥 %d" % [monster.population, monster.command], 15)
-		host._label(104, y + 51, "生命 %d   攻击 %d   护甲 %d" % [monster.hp, monster.attack, monster.armor], 15, Draw.SUB)
-		host._label(46, y + 77, "间隔 %.1f 秒   维护 %d 金   进度要求 %d" % [
-			monster.interval_ms / 1000.0, monster.maintenance, monster.recruit,
+		host._label(104, y + 25, monster.name, 18, Draw.GOLD if owned > 0 else Draw.PAPER)
+		host._label(218, y + 25, "人口 %d   劳力 %d/月" % [monster.population, monster.labor], 15, Draw.SUB)
+		host._label(384, y + 25, "现有 %d 只" % owned, 16, Draw.MINT if owned > 0 else Draw.SUB, 96, HORIZONTAL_ALIGNMENT_RIGHT)
+		host._label(104, y + 51, "生命 %d   攻击 %d   护甲 %d   间隔 %.1f 秒" % [
+			monster.hp, monster.attack, monster.armor, monster.interval_ms / 1000.0,
 		], 15, Draw.SUB)
-		host._button("less:" + kind, 334, y + 7, 41, 32, "-", false, 20, qty > 1)
-		host._label(375, y + 29, str(qty), 17, Draw.PAPER, 65, HORIZONTAL_ALIGNMENT_CENTER)
-		host._button("more:" + kind, 440, y + 7, 41, 32, "+", false, 20)
-		var price: int = int(monster.cost) * qty
-		var action := "招募"
-		if int(monster.population) * qty > host.state.capacity - host.state.population - host.state.reserved:
-			action = "人口不足"
-		elif price > maxi(0, host.state.gold):
-			action = "金币不足"
-		host._button("order:" + kind, 334, y + 45, 147, 36, "%s  %d 金" % [action, price], true, 16, action == "招募")
-		y += 91
+		var note := "攻击最前排敌人"
+		match str(monster.get("ability", "")):
+			"corrode": note = "技能：腐蚀护甲 -%d（不造成伤害）" % int(monster.get("effect", 0))
+			"lowest_armor": note = "技能：攻击最多 %d 名最低护甲敌人" % int(monster.get("target_count", 1))
+			"stun": note = "技能：命中延后攻击 %.1f 秒" % (int(monster.get("effect", 0)) / 1000.0)
+		host._label(104, y + 75, note, 14, Draw.MINT if monster.has("ability") else Draw.SUB)
+		y += 89
 
 
 static func queue(host) -> void:
-	var orders: Array = host.state.recruits
+	var owned_bps: Array = host.state.get("owned_blueprints", [])
 	host._box(24, 554, 480, 256, Draw.PANEL, Draw.EDGE)
-	host._label(42, 590, "招募队列   %d" % orders.size(), 20)
-	host._pager("queue", 334, 566, host.queue_page, host._page_count(orders.size(), host.ORDERS))
-	if host.state.recruit == 0:
-		host._label(42, 622, "没有已完工的招募站。可先排队，完工次月开始招募。", 15, Draw.GOLD)
-	else:
-		host._label(42, 622, "按顺序逐只招募，取消退全款并清空该笔进度。", 15, Draw.SUB)
-	if orders.is_empty():
-		host._label(24, 722, "暂无招募订单", 18, Draw.SUB, 480, HORIZONTAL_ALIGNMENT_CENTER)
+	host._label(42, 590, "蓝图库   %d" % owned_bps.size(), 20)
+	host._pager("queue", 334, 566, host.queue_page, host._page_count(owned_bps.size(), host.ORDERS))
+	host._label(42, 620, "建造蓝图建筑完工后立即获得对应怪物；拆除建筑不影响已有怪物。", 14, Draw.SUB)
+	if owned_bps.is_empty():
+		host._label(24, 722, "暂未持有怪物蓝图", 18, Draw.SUB, 480, HORIZONTAL_ALIGNMENT_CENTER)
+		return
 	for row in host.ORDERS:
 		var i: int = host.queue_page * host.ORDERS + row
-		if i >= orders.size():
+		if i >= owned_bps.size():
 			break
-		var order: Dictionary = orders[i]
+		var bp: Dictionary = owned_bps[i]
 		var y: int = 634 + row * 56
 		host._box(42, y, 442, 1, Draw.EDGE)
-		host._portrait(order.type, 42, y + 7, 40)
-		host._label(92, y + 21, "%d. %s    已付 %d 金" % [i + 1, host.rules.monsters[order.type].name, order.cost], 16)
-		var detail := "进度 %d/%d   剩 %d" % [order.progress, order.work, order.work - order.progress]
-		var amount: int = int(host.state.forecast.assigned.get(order.id, 0))
-		detail += "   本月 +%d" % amount if amount else ("   等待中" if host.state.recruit else "   等招募站")
-		host._label(92, y + 44, detail, 15, Draw.MINT)
-		host._button("earlier:%d" % i, 332, y + 11, 38, 34, "↑", false, 17, i > 0)
-		host._button("later:%d" % i, 378, y + 11, 38, 34, "↓", false, 17, i + 1 < orders.size())
-		host._button("cancel:%d" % i, 424, y + 11, 60, 34, "取消")
+		var status_text: String = str({"available": "可建造", "queued": "施工中", "built": "已完工"}.get(str(bp.status), str(bp.status)))
+		var status_color: Color = {"available": Draw.GOLD, "queued": Draw.MINT, "built": Draw.SUB}.get(str(bp.status), Draw.PAPER)
+		var cells: Array = host.rules.get("shapes", {}).get(str(bp.shape), [])
+		var mw := 0
+		var mh := 0
+		for c in cells:
+			mw = maxi(mw, int(c[0]))
+			mh = maxi(mh, int(c[1]))
+		host._label(44, y + 23, "%s  (%d×%d · %d金 · %d工)" % [bp.name, mw + 1, mh + 1, bp.cost, bp.work], 16)
+		host._label(392, y + 23, status_text, 15, status_color, 90, HORIZONTAL_ALIGNMENT_RIGHT)
+		var parts: Array = []
+		for g in bp.grants:
+			var mname := str(host.rules.monsters[g.type].name)
+			parts.append("%s×%d" % [mname, int(g.count)])
+		host._label(44, y + 46, "附带：" + "、".join(parts), 14, Draw.MINT)

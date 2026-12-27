@@ -16,11 +16,10 @@ LEGACY = rules.ROOT / "doc/0.0.1/地下城_Demo_v0.0.1_数值表.xlsx"
 
 class RulesTests(unittest.TestCase):
     def setUp(self):
-        self.tables = rules.read_tables(rules.SOURCE)
+        self.tables = rules.read_tables(rules.SOURCE_V002)
 
-    def test_runtime_file_matches_workbook(self):
+    def test_v002_legacy_workbook_conversion(self):
         result = rules.convert(self.tables)
-        self.assertEqual(json.loads(rules.OUTPUT.read_text("utf-8")), result)
         self.assertEqual(result["version"], "0.0.2")
         self.assertNotIn("RULES_VERSION", result["globals"])
         self.assertEqual(result["initial"], {"CORE": 1, "GOBLIN": 4})
@@ -57,7 +56,7 @@ class RulesTests(unittest.TestCase):
             "GOBLIN": 10, "SKELETON": 15, "ORC": 26, "TROLL": 60,
             "SLIME": 13, "BAT_SWARM": 18, "SKELETON_GIANT": 42,
         }
-        csv_path = rules.SOURCE.with_suffix("") / "怪物.csv"
+        csv_path = rules.SOURCE_V002.with_suffix("") / "怪物.csv"
         with csv_path.open(encoding="utf-8-sig", newline="") as stream:
             csv_prices = {row["单位ID"]: int(row["招募金币"]) for row in csv.DictReader(stream)}
         self.assertEqual(csv_prices, expected)
@@ -215,23 +214,23 @@ class RulesTests(unittest.TestCase):
     def test_failed_export_preserves_last_good_file(self):
         with TemporaryDirectory() as folder:
             output = Path(folder) / "rules.json"
-            rules.export(output=output)
+            rules.export(source=rules.SOURCE_V002, output=output)
             before = output.read_bytes()
             self.tables["建筑"][7]["E"] = "-1"
             with patch.object(rules, "read_tables", return_value=self.tables):
                 with self.assertRaisesRegex(ValueError, "建筑!E7"):
-                    rules.export(output=output)
+                    rules.export(source=rules.SOURCE_V002, output=output)
             self.assertEqual(output.read_bytes(), before)
 
 
 class V003RulesTests(unittest.TestCase):
     def setUp(self):
-        self.tables = rules.read_tables(rules.SOURCE_V003)
-        self.v002 = rules.convert(rules.read_tables(rules.SOURCE))
+        self.tables = rules.read_tables(rules.SOURCE)
+        self.v002 = rules.convert(rules.read_tables(rules.SOURCE_V002))
 
     def test_v003_runtime_file_matches_workbook(self):
         result = rules.convert(self.tables)
-        self.assertEqual(json.loads(rules.OUTPUT_V003.read_text("utf-8")), result)
+        self.assertEqual(json.loads(rules.OUTPUT.read_text("utf-8")), result)
         self.assertEqual(result["version"], "0.0.3")
         self.assertEqual(result["globals"]["MAP_W"], 48)
         self.assertEqual(result["globals"]["MAP_H"], 48)

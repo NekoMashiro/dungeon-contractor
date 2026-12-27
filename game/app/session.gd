@@ -3,6 +3,7 @@ extends RefCounted
 const Grid = preload("res://domain/world/grid.gd")
 const Layout = preload("res://domain/world/layout.gd")
 const MapGen = preload("res://domain/world/map_gen.gd")
+const Blueprints = preload("res://domain/world/blueprints.gd")
 const Placement = preload("res://domain/world/placement.gd")
 const Month = preload("res://domain/economy/month.gd")
 const Army = preload("res://domain/army/army.gd")
@@ -51,6 +52,8 @@ func _init(rules: Dictionary, seed_value: int = -1) -> void:
 			_state.map_metrics = generated.metrics
 		else:
 			push_error(str(generated.get("reason", "地图生成失败")))
+		Blueprints.init_decks(_state, _rules)
+		Blueprints.open_year_offer(_state, _rules)
 	else:
 		_state.merge(Layout.generate(_rules, _state.seed, _state.dug, _state.buildings[0]))
 	Campaign.lock_hero_lineup(_state, _rules)
@@ -138,6 +141,7 @@ func _completion_times(first: Dictionary) -> Dictionary:
 		sim.relics = _state.get("relics", []).duplicate()
 		sim.deposits = _state.get("deposits", [])
 		sim.sites = _state.get("sites", [])
+		sim.owned_blueprints = _state.get("owned_blueprints", []).duplicate(true)
 	var report := first
 	var horizon := mini(3, int(_rules.globals.MONTHS_YEAR) - _state.month + 1)
 	for turns in range(1, horizon + 1):
@@ -151,25 +155,33 @@ func _completion_times(first: Dictionary) -> Dictionary:
 			break
 		if _is_v003():
 			Month.apply_extractions(sim, report)
-		_advance_orders(sim, report)
+		_advance_orders(sim, report, _rules)
 		Army.advance(sim, report, _rules)
 	return eta
 
 
-func _item(type: String, cells: Array, shape: String, rotation: int, mirror: bool) -> Dictionary:
+func _item(type: String, cells: Array, shape: String, rotation: int, mirror: bool, bp_item: Dictionary = {}) -> Dictionary:
 	var cost := int(_rules.globals.DIG_GOLD)
 	var work: int
 	if type == "DIG":
 		work = _state.terrain[cells[0]] * int(_rules.globals.DIG_WORK)
+	elif type == "BLUEPRINT":
+		cost = int(bp_item.cost)
+		work = int(bp_item.work)
 	else:
 		cost = int(_rules.buildings[type].cost)
 		work = int(_rules.buildings[type].work)
 	var id := _next_id
 	_next_id += 1
-	return {
+	var item := {
 		"id": id, "type": type, "shape": shape, "rotation": rotation, "mirror": mirror,
 		"cells": cells.duplicate(), "cost": cost, "work": work, "progress": 0
 	}
+	if type == "BLUEPRINT":
+		item.blueprint_uid = int(bp_item.uid)
+		item.bp_id = str(bp_item.bp_id)
+		item.name = str(bp_item.name)
+	return item
 
 
 func _index(items: Array, id: int) -> int:
@@ -190,11 +202,17 @@ func preview(cmd: Dictionary) -> Dictionary:
 		if cmd.get("op") == "next_year" and _state.ending == "continue":
 			return _result()
 		return _result("本局已结束")
+	if _state.phase == "pick_blueprints":
+		if cmd.get("op") == "pick_blueprints":
+			return _result(Blueprints.validate_pick(_state, _rules, cmd.get("ids")))
+		return _result("请先选择本年年度怪物蓝图")
 	if _state.phase == "prepare" and cmd.get("op") not in ["formation", "fight"]:
 		return _result("战前只能调整编队")
 	var id: int = cmd.id if cmd.get("id") is int else -1
 	var extra_cap := Army.deploy_cap_bonus(_state.get("relics", []), _rules)
 	match cmd.get("op"):
+		"pick_blueprints":
+			return _result(Blueprints.validate_pick(_state, _rules, cmd.get("ids")))
 		"dig":
 			return Placement.preview_dig(_state, _bounds, cmd)
 		"build", "move":
@@ -273,6 +291,9 @@ func _preview_debug(cmd: Dictionary) -> Dictionary:
 				return _result("怪物类型无效")
 			if not cmd.get("count") is int or cmd.count < 1 or cmd.count > 20:
 				return _result("怪物数量须为 1 至 20")
+		"debug_blueprint":
+			if not _rules.has("blueprints") or not cmd.get("blueprint_id") is String or not _rules.blueprints.has(cmd.blueprint_id):
+				return _result("蓝图类型无效")
 		"debug_build":
 			if _state.phase != "manage":
 				return _result("只能在经营时放置建筑")
@@ -294,8 +315,12 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 		"debug_units":
 			for i in cmd.count:
 				Army.add_unit(_state, cmd.type)
+		"debug_blueprint":
+			Blueprints.grant_blueprint(_state, _rules, str(cmd.blueprint_id))
 		"debug_build":
-			var building := _item(cmd.type, result.cells, cmd.shape, cmd.rotation, cmd.mirror)
+			var bp_item := Blueprints.find_owned(_state, int(cmd.blueprint_uid)) if cmd.type == "BLUEPRINT" else {}
+			var shape_name := str(bp_item.shape) if cmd.type == "BLUEPRINT" else str(cmd.shape)
+			var building := _item(cmd.type, result.cells, shape_name, cmd.rotation, cmd.mirror, bp_item)
 			building.cost = 0
 			building.progress = building.work
 			if _is_v003() and cmd.type == "MINE":
@@ -304,6 +329,9 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 			for cell in building.cells:
 				_state.dug[cell] = true
 			_state.buildings.append(building)
+			if cmd.type == "BLUEPRINT":
+				Blueprints.set_status(_state, int(bp_item.uid), "built")
+				Blueprints.grant_units(_state, _rules, str(bp_item.bp_id))
 		"debug_date":
 			_log.jump(_state, cmd)
 			if cmd.year != _state.year:
@@ -315,14 +343,20 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 			_state.result = {}
 			_state.ending = ""
 			_state.last = {}
+		"pick_blueprints":
+			Blueprints.commit_pick(_state, _rules, cmd.ids)
 		"dig":
 			for cell in result.cells:
 				_state.orders.append(_item("DIG", [cell], "", 0, false))
 		"build":
-			var order := _item(cmd.type, result.cells, cmd.shape, cmd.rotation, cmd.mirror)
+			var bp_item := Blueprints.find_owned(_state, int(cmd.blueprint_uid)) if cmd.type == "BLUEPRINT" else {}
+			var shape_name := str(bp_item.shape) if cmd.type == "BLUEPRINT" else str(cmd.shape)
+			var order := _item(cmd.type, result.cells, shape_name, cmd.rotation, cmd.mirror, bp_item)
 			if _is_v003() and cmd.type == "MINE":
 				order.labor_target = 0
 				order.deposit_id = str(result.get("deposit_id", ""))
+			if cmd.type == "BLUEPRINT":
+				Blueprints.set_status(_state, int(bp_item.uid), "queued")
 			_state.orders.append(order)
 			_record("build", -order.cost, order.id)
 		"set_labor":
@@ -335,6 +369,8 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 			building.mirror = cmd.mirror
 		"cancel":
 			var order: Dictionary = _state.orders.pop_at(_index(_state.orders, cmd.id))
+			if order.type == "BLUEPRINT":
+				Blueprints.set_status(_state, int(order.blueprint_uid), "available")
 			if order.type != "DIG":
 				_record("cancel", order.cost, order.id)
 		"demolish":
@@ -398,7 +434,7 @@ func _end_month() -> void:
 	_record("income", report.income)
 	_record("upkeep", -report.upkeep)
 	_log.settle(_state, _rules, report)
-	_advance_orders(_state, report)
+	_advance_orders(_state, report, _rules)
 	Army.advance(_state, report, _rules)
 	if not report.lord_hint.is_empty():
 		_state.lord_used = true
@@ -406,7 +442,7 @@ func _end_month() -> void:
 	Campaign.after_settlement(_state, _rules)
 
 
-static func _advance_orders(target: Dictionary, report: Dictionary) -> void:
+static func _advance_orders(target: Dictionary, report: Dictionary, rules: Dictionary) -> void:
 	var pending: Array = []
 	var completed: Array = []
 	for order in target.orders:
@@ -416,6 +452,9 @@ static func _advance_orders(target: Dictionary, report: Dictionary) -> void:
 		elif order.type == "DIG":
 			target.dug[order.cells[0]] = true
 		else:
+			if order.type == "BLUEPRINT":
+				Blueprints.set_status(target, int(order.blueprint_uid), "built")
+				Blueprints.grant_units(target, rules, str(order.bp_id))
 			completed.append(order)
 	completed.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.id < b.id)
 	target.buildings.append_array(completed)

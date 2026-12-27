@@ -120,7 +120,7 @@ func _page_count(count: int, per_page: int) -> int:
 func _clamp_pages() -> void:
 	team_page = clampi(team_page, 0, _page_count(state.squads.size(), TEAMS) - 1)
 	pool_page = clampi(pool_page, 0, _page_count(pool.size(), SLOTS) - 1)
-	queue_page = clampi(queue_page, 0, _page_count(state.recruits.size(), ORDERS) - 1)
+	queue_page = clampi(queue_page, 0, _page_count(state.get("owned_blueprints", state.get("recruits", [])).size(), ORDERS) - 1)
 	recruit_page = clampi(recruit_page, 0, _page_count(rules.monsters.size(), RECRUITS_PER_PAGE) - 1)
 
 
@@ -267,7 +267,9 @@ func _process(dt: float) -> void:
 	var unit: Dictionary = rules.monsters[actors[id]]
 	var team := int(key.get_slice(":", 1))
 	var lines := _stats_and_ability(unit)
-	lines.append("占 %d 点{command} · 提供 %d 点{work}/月" % [unit.command, unit.labor])
+	var cost_val := _command_cost(id)
+	var cost_tag := "人口" if Formation.limits(self).get("metric", "command") == "population" else "{command}"
+	lines.append("占 %d 点%s · 提供 %d 点{work}/月" % [cost_val, cost_tag, unit.labor])
 	if team < 0:
 		lines.append("未编组，不会出战。拖入小队或右键加入。")
 	else:
@@ -405,7 +407,7 @@ func _quick_add_to(teams: Array, id: int) -> void:
 	if dst >= teams.size() or not _can_join(teams, dst, cost):
 		dst = _first_joinable(teams, cost)
 	if dst < 0:
-		hint = "指挥点不足，无法再编入"
+		hint = "%s不足，无法再编入" % Formation.cap_name(self)
 		return
 	if dst == teams.size():
 		teams.append([])
@@ -483,9 +485,9 @@ func _activate(key: String) -> void:
 		"fill":
 			_assign_pool()
 		"less", "more":
-			counts[arg] = clampi(counts[arg] + (-1 if op == "less" else 1), 1, maxi(1, state.capacity))
+			counts[arg] = clampi(counts[arg] + (-1 if op == "less" else 1), 1, maxi(1, int(state.get("capacity", 12))))
 		"order":
-			queue_page = (state.recruits.size() + counts[arg] - 1) / ORDERS
+			queue_page = (state.get("recruits", []).size() + counts[arg] - 1) / ORDERS
 			command.emit({"op": "recruit", "type": arg, "count": counts[arg]})
 		"earlier", "later":
 			var delta := -1 if op == "earlier" else 1

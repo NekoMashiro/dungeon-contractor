@@ -15,7 +15,7 @@ var bounds: Rect2i
 
 
 func _initialize() -> void:
-	rules = JSON.parse_string(FileAccess.get_file_as_string("res://data/rules_v003.json"))
+	rules = JSON.parse_string(FileAccess.get_file_as_string("res://data/rules.json"))
 	bounds = Rect2i(0, 0, int(rules.globals.MAP_W), int(rules.globals.MAP_H))
 	_test_round_robin_extraction_exact()
 	_test_mine_placement_and_no_move()
@@ -268,8 +268,11 @@ func _test_v003_month_no_core_no_lord_no_upkeep_and_hooks() -> void:
 func _test_session_v003_end_to_end() -> void:
 	var session := GameSession.new(rules, 11)
 	var v := session.view()
-	_check(v.gold == 50 and v.mine_shapes.size() == 3 and v.deposits.size() == 4 and v.sites.size() == 11,
-		"GameSession v0.0.3 init: 50 gold, 3 mine shapes, 4 deposits, 11 sites")
+	_check(v.phase == "pick_blueprints" and v.gold == 50 and v.mine_shapes.size() == 3 and v.deposits.size() == 4 and v.sites.size() == 11,
+		"GameSession v0.0.3 init: pick_blueprints, 50 gold, 3 mine shapes, 4 deposits, 11 sites")
+	_check(session.dispatch({"op": "pick_blueprints", "ids": ["BP_WORKSHOP", "BP_BONE_PILE"], "revision": v.revision}).ok,
+		"GameSession v0.0.3 pick initial Y1 blueprints")
+	v = session.view()
 
 	# Build a mine on START_1 (costs 0 gold, 4 work -> finishes in 1 month with 4 goblins!).
 	var bp: String = v.mine_shapes[0]

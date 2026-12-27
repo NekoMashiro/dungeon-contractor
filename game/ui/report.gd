@@ -34,13 +34,17 @@ func _draw() -> void:
 	Draw.box(self, 92, 200, 470, 512, Draw.PANEL, Draw.EDGE)
 	Draw.label(self, 124, 251, "年度收支", 24, Draw.GOLD)
 	var rows := [
-		["生产收入", totals.income], ["怪物维护", totals.upkeep], ["建造支出", totals.build],
-		["招募支出", totals.recruit], ["取消与拆除退款", totals.cancel + totals.cancel_recruit + totals.demolish],
-		["年末金币", host.state.gold], ["工人数量", host.state.units.size()],
-		["人口占用 / 上限", "%d / %d" % [host.state.population, host.state.capacity]],
+		["生产收入", totals.get("income", 0)],
+		["建造支出", totals.get("build", 0)],
+		["取消与拆除退款", totals.get("cancel", 0) + totals.get("cancel_recruit", 0) + totals.get("demolish", 0)],
+		["年末金币", host.state.gold],
+		["怪物总数", host.state.units.size()],
+		["月度总劳动力", host.state.labor],
 	]
+	if int(totals.get("upkeep", 0)) != 0:
+		rows.insert(1, ["怪物维护", totals.upkeep])
 	if totals.has("debug_gold"):
-		rows.insert(5, ["作弊金币", totals.debug_gold])
+		rows.insert(3, ["作弊金币", totals.debug_gold])
 	var row_height: int = 46 if rows.size() > 8 else 52
 	for i in rows.size():
 		Draw.label(self, 124, 306 + i * row_height, rows[i][0], 19, Draw.SUB)

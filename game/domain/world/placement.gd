@@ -4,6 +4,7 @@ extends RefCounted
 const Grid = preload("res://domain/world/grid.gd")
 const Layout = preload("res://domain/world/layout.gd")
 const Mining = preload("res://domain/world/mining.gd")
+const Blueprints = preload("res://domain/world/blueprints.gd")
 
 
 static func is_v003(state: Dictionary, rules: Dictionary) -> bool:
@@ -73,18 +74,38 @@ static func preview_place(state: Dictionary, rules: Dictionary, bounds: Rect2i, 
 	var v3 := is_v003(state, rules)
 	if v3 and cmd.get("op", "") == "move":
 		return result("本版已取消建筑搬迁")
-	if not cmd.get("type") is String or not cmd.get("shape") is String:
+	if not cmd.get("type") is String:
 		return result("缺少建筑类型或形状")
 	var type: String = cmd.type
-	if type == "CORE" or not rules.buildings.has(type):
-		return result("该建筑不可放置")
-	var definition: Dictionary = rules.buildings[type]
-	var shape: String = cmd.shape
-	var allowed_shapes: Array = state.get("shapes", {}).get(type, [])
-	if type == "MINE" and allowed_shapes.is_empty() and state.has("mine_shapes"):
-		allowed_shapes = state.mine_shapes
-	if not allowed_shapes.has(shape) or not cmd.get("anchor") is Vector2i:
-		return result("建筑形状或位置无效")
+	var is_bp := v3 and type == "BLUEPRINT"
+	var shape := ""
+	var cost := 0
+	var bp_item := {}
+	if is_bp:
+		if not cmd.get("blueprint_uid") is int:
+			return result("请选择要建造的怪物蓝图")
+		bp_item = Blueprints.find_owned(state, int(cmd.blueprint_uid))
+		if bp_item.is_empty():
+			return result("怪物蓝图不存在")
+		if str(bp_item.get("status", "")) != "available":
+			return result("该蓝图已使用或正在建造中")
+		shape = str(bp_item.shape)
+		cost = int(bp_item.cost)
+		if not rules.shapes.has(shape) or not cmd.get("anchor") is Vector2i:
+			return result("建筑形状或位置无效")
+	else:
+		if not cmd.get("shape") is String:
+			return result("缺少建筑类型或形状")
+		if type == "CORE" or not rules.buildings.has(type):
+			return result("该建筑不可放置")
+		var definition: Dictionary = rules.buildings[type]
+		shape = cmd.shape
+		cost = int(definition.cost)
+		var allowed_shapes: Array = state.get("shapes", {}).get(type, [])
+		if type == "MINE" and allowed_shapes.is_empty() and state.has("mine_shapes"):
+			allowed_shapes = state.mine_shapes
+		if not allowed_shapes.has(shape) or not cmd.get("anchor") is Vector2i:
+			return result("建筑形状或位置无效")
 	if not cmd.get("rotation") is int or cmd.rotation < 0 or cmd.rotation > 3 or not cmd.get("mirror") is bool:
 		return result("建筑朝向无效")
 	var cells := Grid.footprint(rules.shapes[shape], cmd.anchor, cmd.rotation, cmd.mirror)
@@ -106,7 +127,13 @@ static func preview_place(state: Dictionary, rules: Dictionary, bounds: Rect2i, 
 		if taken.has(cell):
 			return result("地块已占用或预留", cells)
 	var extra := {}
-	if v3 and type == "MINE":
+	if is_bp:
+		extra = {
+			"blueprint_uid": int(bp_item.uid),
+			"bp_id": str(bp_item.bp_id),
+			"shape": shape,
+		}
+	elif v3 and type == "MINE":
 		var mine_check := Mining.validate_mine_cells(state, cells)
 		if not mine_check.ok:
 			return result(mine_check.reason, cells)
@@ -132,6 +159,6 @@ static func preview_place(state: Dictionary, rules: Dictionary, bounds: Rect2i, 
 		return result(reason, cells, affected, extra)
 	if not affected.is_empty():
 		return result("会切断已有建筑的通路", cells, affected, extra)
-	if cmd.op == "build" and int(definition.cost) > maxi(0, state.gold):
+	if cmd.op == "build" and cost > maxi(0, state.gold):
 		return result("可用金币不足", cells, [], extra)
 	return result("", cells, [], extra)

@@ -2,6 +2,7 @@ extends RefCounted
 ## Year warning, annual archive, restore, and campaign ending. Combat stays independent.
 
 const Combat = preload("res://domain/combat/battle.gd")
+const Blueprints = preload("res://domain/world/blueprints.gd")
 
 
 static func lock_hero_lineup(state: Dictionary, rules: Dictionary) -> void:
@@ -45,6 +46,8 @@ static func begin_next_year(state: Dictionary, rules: Dictionary) -> void:
 	state.result = {}
 	state.ending = ""
 	state.last = {}
+	if rules.has("blueprints"):
+		Blueprints.open_year_offer(state, rules)
 
 
 static func after_settlement(state: Dictionary, rules: Dictionary) -> void:

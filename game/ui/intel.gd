@@ -27,8 +27,10 @@ func _draw() -> void:
 	Draw.hud_button(self, host.areas, host.over, "cheats", 1218, 53, 122, 42,
 		"作弊已用  C" if host.state.debug_used else "作弊面板  C", host.state.debug_used, false, 15)
 	Draw.label(self, 100, 160, "年末入侵预警 · %s" % host.state.hero_lineup.name, 40)
-	var limit: Dictionary = ArmyRules.deploy_limit(host.rules, int(host.state.year))
-	var defense_hint: String = "本年最多出战 1 队，指挥点上限 %d。" % limit.command if limit.squads == 1 \
+	var extra_cap := ArmyRules.deploy_cap_bonus(host.state.get("relics", []), host.rules)
+	var limit: Dictionary = ArmyRules.deploy_limit(host.rules, int(host.state.year), extra_cap)
+	var cap_label := "人口容量上限" if limit.get("metric", "command") == "population" else "指挥点上限"
+	var defense_hint: String = "本年最多出战 1 队，%s %d。" % [cap_label, limit.command] if limit.squads == 1 \
 		else "击败一支小队后，勇者保留剩余生命。"
 	Draw.label(self, 100, 210, "普通攻击优先打前排，技能可能改变目标。" + defense_hint, 20, Draw.SUB)
 	var columns: int = clampi(wave.size(), 1, 6)
@@ -70,5 +72,5 @@ func _draw() -> void:
 	if count == 0:
 		note = "没有出战成员，直接迎战将导致防御失败。"
 	Draw.label(self, 100, 664, note + "你仍可经营至 12 月底。", 20, Draw.RED if count == 0 else Draw.SUB)
-	Draw.hud_button(self, host.areas, host.over, "army", 100, 745, 300, 72, "招募与军团", true, false, 22)
+	Draw.hud_button(self, host.areas, host.over, "army", 100, 745, 300, 72, "军团与编队", true, false, 22)
 	Draw.hud_button(self, host.areas, host.over, "close", 1020, 745, 320, 72, "继续经营", false, true, 22)
