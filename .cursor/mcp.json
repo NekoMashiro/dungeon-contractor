@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "dungeon-contractor": {
+      "command": "python3",
+      "args": ["tools/mcp_server.py"],
+      "env": {
+        "DUNGEON_MCP_PORT": "3010"
+      }
+    }
+  }
+}
