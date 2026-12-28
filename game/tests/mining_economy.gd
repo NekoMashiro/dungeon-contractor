@@ -132,15 +132,26 @@ func _test_mine_placement_and_no_move() -> void:
 	_check(ok_prev.ok and ok_prev.deposit_id == "START_1" and int(ok_prev.extractable) > 0,
 		"mine preview succeeds with deposit_id=START_1 and extractable=%d" % int(ok_prev.get("extractable", 0)))
 
-	# 5. Same deposit cannot have a second mine (even while first is still an order!).
+	# 5. Multiple non-overlapping mines ARE allowed on the same deposit; overlapping cells remain blocked!
+	var dep0_cells: Array = s.deposits[0].cells
+	s.orders.append({"id": 10, "type": "MINE", "cells": [dep0_cells[0]], "deposit_id": "START_1", "work": 4, "progress": 0})
+	var second_on_same := Mining.validate_mine_cells(s, [dep0_cells[1]])
+	_check(second_on_same.ok and second_on_same.deposit_id == "START_1",
+		"Mining.validate_mine_cells allows a second non-overlapping mine on the same deposit")
+	# Overlapping a queued mine order's occupied cells is still rejected by Layout/Placement!
+	s.orders.clear()
 	s.orders.append({"id": 10, "type": "MINE", "cells": ok_prev.cells, "deposit_id": "START_1", "work": 4, "progress": 0})
-	var dup_cmd := _find_valid_mine_cmd(s, bp, "START_1")
-	_check(dup_cmd.is_empty(), "cannot queue a second mine on the same deposit START_1")
-
-	# Explicitly test Mining.validate_mine_cells on a cell of START_1 while order exists.
-	var dup_check := Mining.validate_mine_cells(s, [s.deposits[0].cells[0]])
-	_check(not dup_check.ok and dup_check.reason.contains("同一矿床"),
-		"Mining.validate_mine_cells rejects second mine on same deposit")
+	var overlap_prev := Placement.preview_place(s, rules, bounds, valid_cmd, -1)
+	_check(not overlap_prev.ok, "overlapping an already-queued mine on the same deposit is still rejected")
+	# Two completed non-overlapping mines on the same deposit mine simultaneously without interfering!
+	s.orders.clear()
+	s.buildings.append({"id": 11, "type": "MINE", "cells": [dep0_cells[0]], "deposit_id": "START_1", "labor_target": 1})
+	s.buildings.append({"id": 12, "type": "MINE", "cells": [dep0_cells[1]], "deposit_id": "START_1", "labor_target": 1})
+	var dual_rep := Month.resolve(s, rules)
+	_check(dual_rep.mine_reports[11].actual == 1 and dual_rep.mine_reports[12].actual == 1 and dual_rep.income == 6,
+		"two non-overlapping mines on the same deposit both mine simultaneously (income=6)")
+	s.buildings.pop_back()
+	s.buildings.pop_back()
 
 	# 6. Removing the order / demolishing allows rebuilding on remaining ore cells.
 	s.orders.clear()
@@ -222,6 +233,48 @@ func _test_manual_labor_shortfall_and_depletion() -> void:
 	var ore_after := Mining.covered_remaining(s.ore, m2_cells)
 	_check(ore_before - ore_after == r_dep.income,
 		"apply_extractions deducts exact previewed income (%d -> %d, income=%d)" % [ore_before, ore_after, r_dep.income])
+
+	# Dynamic max labor cap by remaining ore & GIFT_PICKAXE:
+	# target=3, yield_per=3, rem_ore=5 -> max_labor=2, actual=2, income=5, freed 1 flows to orders!
+	for u in s.units:
+		u.erase("recover_until")
+	s.ore[m1_cells[0]] = 5
+	s.ore[m1_cells[1]] = 0
+	s.ore[m1_cells[2]] = 0
+	s.buildings[1].labor_target = 3
+	s.buildings[2].labor_target = 0
+	s.orders = [{"id": 99, "type": "MINE", "cells": [], "work": 10, "progress": 0}]
+	var r_cap5 := Month.resolve(s, rules)
+	var rep1: Dictionary = r_cap5.mine_reports[2]
+	_check(rep1.max_labor == 2 and rep1.target == 2 and rep1.actual == 2 and rep1.income == 5 and rep1.depleted_now,
+		"ore cap (rem=5, yield=3): max_labor=2, eff_target=2, actual=2, income=5, depleted_now=true")
+	_check(r_cap5.available == 4 and r_cap5.assigned[99] == 4,
+		"unused 1 labor flows to engineering orders (6 - 2 = 4 available)")
+	_check(s.buildings[1].labor_target == 3, "ore cap NEVER mutates building.labor_target during forecast")
+	_check(r_cap5.mine_notices.size() == 1 and r_cap5.mine_notices[0].depleted_now,
+		"monthly report emits mine_notices on depletion")
+	# After applying extraction, next month rem_ore=0 -> max_labor=0, actual=0, no repeated notice!
+	Month.apply_extractions(s, r_cap5)
+	var r_next := Month.resolve(s, rules)
+	_check(r_next.mine_reports[2].max_labor == 0 and r_next.mine_reports[2].actual == 0 and r_next.mine_notices.is_empty(),
+		"next month after depletion: max_labor=0, actual=0, no duplicate notice")
+
+	# Dynamic max labor with GIFT_PICKAXE in Y1 (yield_per=4): rem=4 -> max_labor=1; rem=5 -> max_labor=2; Y2 rem=4 -> max_labor=2!
+	s.relics = ["GIFT_PICKAXE"]
+	s.year = 1
+	s.ore[m1_cells[0]] = 4
+	var r_pick4 := Month.resolve(s, rules)
+	_check(r_pick4.mine_reports[2].max_labor == 1 and r_pick4.mine_reports[2].actual == 1 and r_pick4.mine_reports[2].income == 4,
+		"pickaxe Y1 (yield=4, rem=4): max_labor=1, actual=1, income=4")
+	s.ore[m1_cells[0]] = 5
+	var r_pick5 := Month.resolve(s, rules)
+	_check(r_pick5.mine_reports[2].max_labor == 2 and r_pick5.mine_reports[2].actual == 2 and r_pick5.mine_reports[2].income == 5,
+		"pickaxe Y1 (yield=4, rem=5): max_labor=2, actual=2, income=5")
+	s.year = 2
+	s.ore[m1_cells[0]] = 4
+	var r_pick_y2 := Month.resolve(s, rules)
+	_check(r_pick_y2.mine_reports[2].max_labor == 2 and r_pick_y2.mine_reports[2].actual == 2 and r_pick_y2.mine_reports[2].income == 4,
+		"pickaxe expired in Y2 (yield=3, rem=4): max_labor=2, actual=2, income=4")
 
 
 func _test_v003_month_no_core_no_lord_no_upkeep_and_hooks() -> void:

@@ -7,6 +7,7 @@ const Resources = preload("res://ui/resources.gd")
 const Mining = preload("res://domain/world/mining.gd")
 const Events = preload("res://domain/world/events.gd")
 const Gifts = preload("res://domain/campaign/gifts.gd")
+const RelicsPanel = preload("res://ui/relics_panel.gd")
 const PAGE := 4
 const BP_PER_PAGE := 4
 const BUILD_KEYS := ["MINE"]
@@ -365,15 +366,22 @@ func _tools() -> void:
         if host.chosen.type == "MINE":
             var rem := Mining.covered_remaining(host.state.get("ore", {}), host.chosen.cells)
             var rep: Dictionary = host.state.forecast.get("mine_reports", {}).get(host.chosen.id, {})
-            var target := int(host.chosen.get("labor_target", 0))
+            var base_max := int(host.rules.buildings.MINE.get("labor", 3))
+            var eff_max := int(rep.get("max_labor", Mining.effective_max_labor(host.state, host.rules, host.chosen.cells)))
+            var eff_target := mini(int(host.chosen.get("labor_target", 0)), eff_max)
             var actual := int(rep.get("actual", 0))
             var out_gold := int(rep.get("income", 0))
             _label(bx, by+28, "金矿", 20, GOLD)
-            _right(rect.position.x + rect.size.x - 12, by+28, "剩 %d 金" % rem, 16, MINT if rem > 0 else RED)
-            _label(bx, by+56, "本月预计产 %d 金（实际 %d/%d 劳力）" % [out_gold, actual, target], 14, SUB)
+            var rem_text := "已采空" if rem <= 0 else ("剩 %d 金 · 最多 %d 劳力" % [rem, eff_max] if eff_max < base_max else "剩 %d 金" % rem)
+            _right(rect.position.x + rect.size.x - 12, by+28, rem_text, 14 if eff_max < base_max and rem > 0 else 16, MINT if rem > 0 else RED)
+            var sub_text := "已采空（不消耗劳力，可拆除）" if rem <= 0 else "本月预计产 %d 金（实际 %d/%d 劳力）" % [out_gold, actual, eff_target]
+            _label(bx, by+56, sub_text, 14, SUB)
             _label(bx, by+84, "分配劳力", 15, PAPER)
-            for lvl in 4:
-                _button("set_labor:%d:%d" % [host.chosen.id, lvl], bx + 78 + lvl * 46, by + 64, 40, 34, str(lvl), target == lvl, false, 16)
+            for lvl in base_max + 1:
+                if lvl <= eff_max:
+                    _button("set_labor:%d:%d" % [host.chosen.id, lvl], bx + 78 + lvl * 46, by + 64, 40, 34, str(lvl), eff_target == lvl, false, 16)
+                else:
+                    _disabled_button(bx + 78 + lvl * 46, by + 64, 40, 34, str(lvl), 16)
             _button("remove", bx, by+124, rect.size.x - 24, 34, "拆除金矿（释放占地）")
         elif host.chosen.type == "BLUEPRINT":
             _label(bx, by+28, item_title(host.chosen), 19, GOLD, rect.size.x - 24)
@@ -520,15 +528,28 @@ func _dialog() -> void:
         _relics_dialog()
         return
     if host.modal == "reminder":
+        var is_final_month: bool = int(host.state.month) >= int(host.rules.globals.MONTHS_YEAR)
         _box(382,272,676,320,PANEL,EDGE)
-        _label(420,330,"结束本月前",26,GOLD)
-        if host.idle_work > 0:
-            Resources.draw_inline(self,FACE,Vector2(420,392),
-                "还有 %d 点{work}可用于挖掘、建造或分配给金矿。" % host.idle_work,20,MINT)
-        _label(420,452,"未用的劳动力不会结转，在途工程进度会保留。",17,SUB)
-        _button("close",420,500,164,54,"返回安排  Esc")
-        _button("silence",598,500,202,54,"结束并本局不再提醒")
-        _button("continue_month",814,500,206,54,"仍然结束  空格",false,true)
+        if is_final_month:
+            _label(420,330,"第 %d 年最后一个经营回合" % int(host.state.year),26,GOLD)
+            _label(420,384,"本年最后一个经营回合，月结后不能购物或施工。",21,RED)
+            if host.idle_work > 0:
+                Resources.draw_inline(self,FACE,Vector2(420,428),
+                    "此外还有 %d 点{work}未分配，可用于挖掘、建造或采金。" % host.idle_work,18,MINT)
+            else:
+                _label(420,428,"月结后将直接进入年末防御准备，请确认购物、事件与施工安排。",17,SUB)
+            _label(420,466,"如需继续购买商店物品或安排工程，请先返回地下城。",16,SUB)
+            _button("close",420,500,264,54,"返回安排  Esc")
+            _button("continue_month",712,500,308,54,"仍然结束并迎战  空格",false,true)
+        else:
+            _label(420,330,"结束本月前",26,GOLD)
+            if host.idle_work > 0:
+                Resources.draw_inline(self,FACE,Vector2(420,392),
+                    "还有 %d 点{work}可用于挖掘、建造或分配给金矿。" % host.idle_work,20,MINT)
+            _label(420,452,"未用的劳动力不会结转，在途工程进度会保留。",17,SUB)
+            _button("close",420,500,164,54,"返回安排  Esc")
+            _button("silence",598,500,202,54,"结束并本局不再提醒")
+            _button("continue_month",814,500,206,54,"仍然结束  空格",false,true)
         return
     if host.modal == "gold_details":
         _gold_details()
@@ -949,37 +970,7 @@ func _ruin_dialog() -> void:
 
 func _relics_dialog() -> void:
     var owned: Array = host.state.get("relics", [])
-    _box(180, 78, 1080, 744, PANEL, EDGE)
-    _label(216, 132, "已获得遗物与赠礼（%d 件）" % owned.size(), 28, GOLD)
-    _button("close", 1128, 100, 96, 42, "关闭")
-    _label(216, 164, "全部遗物自动生效，不设装备槽；同节点按固定编号 #01~#30 从小到大结算。", 15, SUB)
-    _box(216, 182, 1008, 1, EDGE)
-    if owned.is_empty():
-        _label(180, 450, "尚未获得任何遗物", 22, SUB, 1080, HORIZONTAL_ALIGNMENT_CENTER)
-        _label(180, 490, "挖通地图中的商店、遗迹或远古营地即可获取遗物。", 16, SUB, 1080, HORIZONTAL_ALIGNMENT_CENTER)
-        return
-    var cols := 2
-    var cw := 492
-    var ch := 92
-    var pool_cn := {
-        "GIFT": "开局赠礼", "SHOP": "商店遗物", "RUIN": "遗迹遗物",
-        "CAMP": "营地遗物", "CAMP_1": "初级营地", "CAMP_2": "中级营地", "CAMP_3": "高级营地",
-    }
-    for i in mini(12, owned.size()):
-        var rid := str(owned[i])
-        var rdef: Dictionary = host.rules.relics.get(rid, {})
-        var col := i % cols
-        var row := i / cols
-        var x := 216 + col * 516
-        var y := 196 + row * 100
-        var pool := str(rdef.get("pool", ""))
-        var status := Gifts.relic_status_text(host.state, host.rules, rid)
-        var faded := status.contains("已过期") or status == "已消耗"
-        _box(x, y, cw, ch, Color("#1a202d") if faded else CARD, EDGE)
-        _label(x + 14, y + 25, "#%02d  %s" % [int(rdef.get("order", 0)), str(rdef.get("name", rid))], 17, SUB if faded else GOLD, cw - 120)
-        _right(x + cw - 14, y + 24, str(pool_cn.get(pool, pool)), 13, SUB)
-        _wrapped(x + 14, y + 46, str(rdef.get("desc", "")), cw - 28, 13, SUB if faded else PAPER, 2)
-        if pool == "GIFT":
-            _label(x + 14, y + ch - 8, status, 12, SUB if faded else MINT, cw - 28)
-    if owned.size() > 12:
-        _label(216, 804, "共 %d 件遗物（已显示前 12 件，其余同样自动生效）。" % owned.size(), 14, SUB)
+    RelicsPanel.draw_modal(
+        self, owned, host.rules, host.areas, get_local_mouse_position(),
+        host.relics_page, host.state, "", "", "close", "relics_page"
+    )

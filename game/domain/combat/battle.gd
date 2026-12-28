@@ -504,28 +504,34 @@ static func _apply_opening_special(
 					"hp": mirror_hp, "attack": mirror_atk, "armor": mirror.armor, "expire_at": duration,
 				})
 			"SHOP_FIREBALL_TRAP":
-				var target_idx := _first_active(foes)
-				if target_idx < 0:
-					continue
-				var pct := _relic_param(rules, id, 0, 50)
-				var step := _relic_param(rules, id, 1, 10)
+				var target_count := _relic_param(rules, id, 0, 2)
+				var pct := _relic_param(rules, id, 1, 25)
 				var cap := _relic_param(rules, id, 2, 200)
-				var victim: Dictionary = foes[target_idx]
-				var raw := _pct_floor(int(victim.hp), pct)
-				var stepped := (raw / step) * step if step > 0 else raw
-				var dmg := mini(victim.hp, mini(cap, stepped))
-				victim.hp -= dmg
-				if side == 0:
-					encounter.damage += dmg
+				var hits: Array = []
+				var killed_indices: Array[int] = []
+				var remaining_targets := target_count
+				for i in foes.size():
+					if remaining_targets <= 0:
+						break
+					if not _is_active(foes[i]):
+						continue
+					var victim: Dictionary = foes[i]
+					var raw := _pct_floor(int(victim.hp), pct)
+					var dmg := mini(victim.hp, mini(cap, raw))
+					victim.hp -= dmg
+					if side == 0:
+						encounter.damage += dmg
+					if victim.hp == 0:
+						killed_indices.append(i)
+					hits.append({"target": i, "damage": dmg, "hp": victim.hp, "killed": victim.hp == 0})
+					remaining_targets -= 1
 				encounter.remaining = _living_hp(teams[1])
-				log.append({
-					"relic": id, "side": side, "target": target_idx,
-					"damage": dmg, "hp": victim.hp, "killed": victim.hp == 0,
-				})
-				if victim.hp == 0:
+				if not hits.is_empty():
+					log.append({"relic": id, "side": side, "hits": hits})
+				if not killed_indices.is_empty():
 					var front := [_first_active(teams[0]), _first_active(teams[1])]
 					var drum_err := _trigger_death_drums(
-						0, enemy_side, [target_idx], teams, front, next, ctx, encounter, budget, uses_lowest_hp
+						0, enemy_side, killed_indices, teams, front, next, ctx, encounter, budget, uses_lowest_hp
 					)
 					if not drum_err.is_empty():
 						return drum_err

@@ -10,11 +10,11 @@ static func header(host) -> void:
 	var rec_n: int = host.recovering_ids.size()
 	var units_str := "%d 只" % host.state.units.size() if rec_n == 0 else "%d 只 (%d疗)" % [host.state.units.size(), rec_n]
 	var summary := [
-		[216, "金币", str(host.state.gold), Draw.GOLD, "gold"],
-		[380, "月度总劳动力", "%d 点 / 月" % host.state.labor, Draw.MINT, "labor"],
-		[606, "怪物总数", units_str, Draw.PAPER, "population"],
-		[796, "已编入出战", "%d / %d" % [host.state.units.size() - host.pool.size(), host.state.units.size()], Draw.MINT, ""],
-		[991, "经营日历", "第 %d 年   %02d 月" % [host.state.year, host.state.month], Draw.PAPER, ""],
+		[206, "金币", str(host.state.gold), Draw.GOLD, "gold"],
+		[354, "月度总劳动力", "%d 点 / 月" % host.state.labor, Draw.MINT, "labor"],
+		[558, "怪物总数", units_str, Draw.PAPER, "population"],
+		[748, "已编入出战", "%d / %d" % [host.state.units.size() - host.pool.size(), host.state.units.size()], Draw.MINT, ""],
+		[906, "经营日历", "第 %d 年   %02d 月" % [host.state.year, host.state.month], Draw.PAPER, ""],
 	]
 	for item in summary:
 		host._box(item[0] - 18, 18, 1, 44, Draw.EDGE)
@@ -24,6 +24,7 @@ static func header(host) -> void:
 			text_x += 32
 		host._label(text_x, 29, item[1], 15, Draw.SUB)
 		host._label(text_x, 60, item[2], 22, item[3])
+	host._button("relics", 1084, 17, 140, 46, "遗物 (%d)" % host.state.get("relics", []).size(), false, 17)
 	host._button("close", 1238, 17, 178, 46, "返回地下城", true, 18)
 
 

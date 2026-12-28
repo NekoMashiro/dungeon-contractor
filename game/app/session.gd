@@ -3,6 +3,7 @@ extends RefCounted
 const Grid = preload("res://domain/world/grid.gd")
 const Layout = preload("res://domain/world/layout.gd")
 const MapGen = preload("res://domain/world/map_gen.gd")
+const Mining = preload("res://domain/world/mining.gd")
 const Events = preload("res://domain/world/events.gd")
 const Blueprints = preload("res://domain/world/blueprints.gd")
 const Placement = preload("res://domain/world/placement.gd")
@@ -276,9 +277,11 @@ func preview(cmd: Dictionary) -> Dictionary:
 			var b: Dictionary = _state.buildings[b_idx]
 			if b.type != "MINE":
 				return _result("该建筑无需手动分配劳力")
-			var max_labor := int(_rules.buildings[b.type].get("labor", 3))
+			var max_labor := Mining.effective_max_labor(_state, _rules, b.cells)
 			if not cmd.get("labor") is int or cmd.labor < 0 or cmd.labor > max_labor:
-				return _result("劳力须为 0 至 %d 之间的整数" % max_labor)
+				if max_labor == 0:
+					return _result("该金矿已采空，无法分配劳力")
+				return _result("当前余矿最多分配 %d 点劳力" % max_labor)
 		"recruit":
 			if _is_v003():
 				return _result("本版已取消招募站，请通过怪物蓝图建造获取怪物")

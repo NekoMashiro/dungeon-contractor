@@ -9,6 +9,7 @@ signal camp_fight_requested(site_id: String, oracle_key: String)
 const ArmyRules = preload("res://domain/army/army.gd")
 const Draw = preload("res://ui/draw.gd")
 const HoverDetail = preload("res://ui/hover_detail.gd")
+const RelicsPanel = preload("res://ui/relics_panel.gd")
 const Recruit = preload("res://ui/army/recruit.gd")
 const Formation = preload("res://ui/army/formation.gd")
 const Prepare = preload("res://ui/army/prepare.gd")
@@ -53,6 +54,16 @@ var detail := HoverDetail.new()
 var oracle := {}
 var oracle_pending := false
 var oracle_token := 0
+var relics_open := false
+var relics_page := 0
+
+
+func close_relics_modal() -> bool:
+	if not relics_open:
+		return false
+	relics_open = false
+	queue_redraw()
+	return true
 
 
 func is_camp_mode() -> bool:
@@ -254,11 +265,18 @@ func _draw() -> void:
 		Recruit.queue(self)
 	Formation.draw(self)
 	_footer()
-	if dragging and picked != -1:
+	if dragging and picked != -1 and not relics_open:
 		var span := _command_cost(picked)
 		var width := roundi(span * _formation_slot_width()) - 5
 		var x := clampi(roundi(pointer.x - width * 0.5), 0, int(size.x) - width)
 		Formation.unit_card(self, x, maxi(0, int(pointer.y) - 82), width, picked, span, true, true)
+	if relics_open:
+		areas.clear()
+		detail_areas.clear()
+		RelicsPanel.draw_modal(
+			self, state.get("relics", []), rules, areas, pointer,
+			relics_page, state, "", "", "close_relics", "relics_page"
+		)
 
 
 func _command_cost(id: int) -> int:
@@ -322,7 +340,7 @@ func _footer() -> void:
 
 
 func _process(dt: float) -> void:
-	if picked >= 0 or not right_targets.is_empty() or Input.get_mouse_button_mask() != 0:
+	if relics_open or picked >= 0 or not right_targets.is_empty() or Input.get_mouse_button_mask() != 0:
 		detail.clear()
 		return
 	var mouse := get_local_mouse_position()
@@ -407,6 +425,13 @@ func _gui_input(event: InputEvent) -> void:
 	if not event is InputEventMouseButton:
 		return
 	var key := _hit(pointer)
+	if relics_open:
+		if event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			_activate(key)
+		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			var step_dir := -1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1
+			relics_page = clampi(relics_page + step_dir, 0, RelicsPanel.page_count(state.get("relics", []).size()) - 1)
+		return
 	var slot := key.begins_with("slot:")
 	var id := int(key.get_slice(":", 3)) if slot else -1
 	if event.button_index == MOUSE_BUTTON_RIGHT:
@@ -555,6 +580,16 @@ func _activate(key: String) -> void:
 		_clear_pick()
 		hint = ""
 	match op:
+		"relics":
+			_clear_pick()
+			_clear_right_targets()
+			relics_page = 0
+			relics_open = true
+			detail.clear()
+		"close_relics":
+			relics_open = false
+		"relics_page":
+			relics_page = clampi(relics_page + i, 0, RelicsPanel.page_count(state.get("relics", []).size()) - 1)
 		"close": closed.emit()
 		"fight": fight_requested.emit()
 		"camp_fight": camp_fight_requested.emit(str(camp_site.get("id", "")), str(oracle.get("key", "")))

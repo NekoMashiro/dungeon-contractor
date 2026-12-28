@@ -67,17 +67,17 @@ func _test_twin_mirror_copy_war_cry_and_expiry() -> void:
 	# Original Goblin:
 	# - HP: 220 + floor(30%) 66 = 286 -> Mirror HP = floor(286 * 25%) = 71
 	# - Armor: 0 + 10 (Steel Shield) = 10 -> Mirror Armor = 10
-	# - Attack: 50 + 12 (Whetstone) = 62, plus War Cry +20 at t=0 = 82 -> Mirror Attack = floor(82 * 25%) = 20
+	# - Attack: 50 + 25 (Whetstone) = 75, plus War Cry +20 at t=0 = 95 -> Mirror Attack = floor(95 * 25%) = 23
 	_check(mirror.get("is_mirror", false) and not orig.get("is_mirror", false), "mirror inserted at index 0 in front of original")
-	_check(mirror.max_hp == 71 and mirror.attack == 20 and mirror.armor == 10 and mirror.interval == 1000,
-		"mirror inherits 25% post-opening HP (71), 25% post-War-Cry atk (20), full armor (10) & interval (1000)")
-	# Mirror ignores Boulder Toss stun -> attacks at 1000ms for 20 (NOT 40! War Cry not double-applied).
+	_check(mirror.max_hp == 71 and mirror.attack == 23 and mirror.armor == 10 and mirror.interval == 1000,
+		"mirror inherits 25% post-opening HP (71), 25% post-War-Cry atk (23), full armor (10) & interval (1000)")
+	# Mirror ignores Boulder Toss stun -> attacks at 1000ms for 23 (NOT 43! War Cry not double-applied).
 	# Original WAS stunned +3000ms -> first attacks at 4000ms!
 	# At 2000ms, Mirror expires FIRST so it does NOT swing at 2000ms and does NOT trigger Death Drum!
 	var mirror_hits: Array = enc.events.filter(func(e): return e.side == 0 and e.actor == 0)
 	var orig_hits: Array = enc.events.filter(func(e): return e.side == 0 and e.actor == 1)
-	_check(mirror_hits.size() == 1 and mirror_hits[0].time == 1000 and mirror_hits[0].damage == 20,
-		"mirror swings once at 1000ms for 20 (no double war cry) and expires before 2000ms attack")
+	_check(mirror_hits.size() == 1 and mirror_hits[0].time == 1000 and mirror_hits[0].damage == 23,
+		"mirror swings once at 1000ms for 23 (no double war cry) and expires before 2000ms attack")
 	_check(orig_hits[0].time == 4000, "original goblin keeps +3000ms boulder stun (acts at 4000ms)")
 	var mirror_drums: Array = enc.events.filter(func(e): return e.side == 0 and e.actor == 0 and e.get("death_drum", false))
 	_check(mirror_drums.is_empty(), "mirror expiry never triggers death drum")
@@ -140,22 +140,34 @@ func _test_opening_sequence_fireball_banish_ash_haste() -> void:
 	var names: Array = opens.map(func(e): return e.relic)
 	_check(names == ["SHOP_FIREBALL_TRAP", "RUIN_BANISH_SEAL", "RUIN_ASH_BATTERY", "SHOP_HASTE_CHARM"],
 		"exact opening order: Fireball -> Banish -> Ash Battery -> Haste Charm")
-	_check(opens[0].target == 0 and opens[0].damage == 160 and opens[0].hp == 170,
-		"fireball deals 160 to 330-HP Rogue before Banish")
+	# Fireball hits front 2 active: Rogue 330 -> floor(330*25/100)=82 (248 HP), Guard 420 -> floor(420*25/100)=105 (315 HP).
+	var fb_targets: Array = opens[0].hits.map(func(h): return [h.target, h.damage, h.hp])
+	_check(fb_targets == [[0, 82, 248], [1, 105, 315]],
+		"fireball deals independent 25% integer-floor dmg to front 2: Rogue 82 (248), Guard 105 (315)")
 	_check(opens[1].target == 0 and opens[1].duration_ms == 6000, "banish removes front Rogue for 6000ms")
 	var ash_targets: Array = opens[2].hits.map(func(h): return [h.target, h.damage, h.hp])
-	_check(ash_targets == [[1, 30, 390], [2, 60, 220]],
-		"ash battery skips banished Rogue, hits Guard for 30 (390) and Archer for 60 (220)")
+	_check(ash_targets == [[1, 30, 285], [2, 60, 220]],
+		"ash battery skips banished Rogue, hits Guard for 30 (285) and Archer for 60 (220)")
 	var haste_ev: Array = res.encounters[0].events.filter(func(e): return e.time == 0 and e.get("haste_charm", false))
 	_check(haste_ev.size() == 1 and haste_ev[0].target == 1 and haste_ev[0].damage == 90,
 		"haste charm at 0ms hits Guard (index 1, current front) for 120-30=90")
 
-	# Verify Fireball cap at 200 on 700-HP Knight (50% = 350 -> capped at 200).
-	var cap_res := Battle.simulate_battle(_state(["TROLL"], ["SHOP_FIREBALL_TRAP"]), rules, {
+	# Verify solo target (only 1 enemy -> hits once) and 200 cap per target on >=800 HP enemies!
+	var solo_res := Battle.simulate_battle(_state(["TROLL"], ["SHOP_FIREBALL_TRAP"]), rules, {
 		"mode": "invasion", "enemies": ["KNIGHT"],
 	})
-	_check(cap_res.encounters[0].opening_events[0].damage == 200 and cap_res.encounters[0].opening_events[0].hp == 500,
-		"fireball caps at 200 damage on 700-HP Knight")
+	var solo_hits: Array = solo_res.encounters[0].opening_events[0].hits
+	_check(solo_hits.size() == 1 and solo_hits[0].damage == 175 and solo_hits[0].hp == 525,
+		"fireball with 1 enemy hits once: 700-HP Knight takes 175 -> 525")
+
+	var custom := rules.duplicate(true)
+	custom.heroes["GIANT_BOSS"] = {"hp": 900, "attack": 20, "armor": 50, "interval_ms": 2000}
+	var cap_res := Battle.simulate_battle(_state(["TROLL"], ["SHOP_FIREBALL_TRAP"]), custom, {
+		"mode": "invasion", "enemies": ["GIANT_BOSS", "GIANT_BOSS", "SCOUT"],
+	})
+	var cap_hits: Array = cap_res.encounters[0].opening_events[0].hits.map(func(h): return [h.target, h.damage, h.hp])
+	_check(cap_hits == [[0, 200, 700], [1, 200, 700]],
+		"fireball caps at 200 dmg per target (25% of 900 = 225 -> 200) and leaves 3rd enemy untouched")
 
 
 func _test_banish_lifecycle_no_early_win_and_timer_pause() -> void:
@@ -271,10 +283,11 @@ func _test_opening_direct_damage_bypasses_ethereal() -> void:
 	)
 	var opens: Array = res.encounters[0].opening_events
 	# Ghost: 280 HP, 0 armor.
-	# Fireball: floor(280*0.5/10)*10 = 140 -> Ghost[0] 280->140 (NOT blocked!).
-	# Ash Battery: 60 to all 10 Ghosts -> Ghost[0] 140->80, Ghost[1..9] 280->220 (NOT blocked!).
-	_check(opens[0].relic == "SHOP_FIREBALL_TRAP" and opens[0].damage == 140 and opens[0].hp == 140,
-		"fireball ignores Ethereal and deals 140 to Ghost[0]")
+	# Fireball: front 2 Ghosts each take floor(280*25/100) = 70 -> Ghost[0..1] 280->210 (NOT blocked!).
+	# Ash Battery: 60 to all 10 Ghosts -> Ghost[0..1] 210->150, Ghost[2..9] 280->220 (NOT blocked!).
+	var fb_eth: Array = opens[0].hits.map(func(h): return [h.target, h.damage, h.hp])
+	_check(opens[0].relic == "SHOP_FIREBALL_TRAP" and fb_eth == [[0, 70, 210], [1, 70, 210]],
+		"fireball ignores Ethereal and deals 70 each to Ghost[0] & Ghost[1]")
 	_check(opens[1].relic == "RUIN_ASH_BATTERY" and opens[1].hits.size() == 10 and opens[1].hits[0].damage == 60,
 		"ash battery ignores Ethereal and hits all 10 Ghosts for 60")
 	# Haste Charm at 0ms IS blocked by Ethereal (#1 of 4 charges), so subsequent 3 normal attacks are blocked and 4th normal attack deals full dmg!

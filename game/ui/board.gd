@@ -422,7 +422,7 @@ func _mine_labor_badge(cells: Array, building: Dictionary) -> void:
             corner = cell
     var rep: Dictionary = _state.get("forecast", {}).get("mine_reports", {}).get(building.id, {})
     var depleted: bool = int(rep.get("remaining_before", Mining.covered_remaining(_state.get("ore", {}), cells))) <= 0
-    var target := int(building.get("labor_target", 0))
+    var target := int(rep.get("target", int(building.get("labor_target", 0))))
     var actual := int(rep.get("actual", 0))
     var text := "空" if depleted else ("%d" % actual if actual == target else "%d/%d" % [actual, target])
     var tint := Color("#ff9089") if depleted else (Color("#79efc1") if actual > 0 else Color("#acbbd0"))

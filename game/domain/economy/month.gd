@@ -73,48 +73,59 @@ static func _resolve_v003(state: Dictionary, rules: Dictionary) -> Dictionary:
 			temp_labor = _relic_param(rules, "GIFT_TEMP_LABOR", 0, 2)
 			labor += temp_labor
 
-	var pickaxe_bonus := 0
-	if relics.has("GIFT_PICKAXE"):
-		var max_year := _relic_param(rules, "GIFT_PICKAXE", 1, 1)
-		if year <= max_year:
-			pickaxe_bonus = _relic_param(rules, "GIFT_PICKAXE", 0, 1)
+	var base_yield := int(rules.get("buildings", {}).get("MINE", {}).get("yield_per_work", 3))
+	var yield_per := Mining.yield_per_labor(state, rules)
+	var pickaxe_bonus := maxi(0, yield_per - base_yield)
 
 	var ore: Dictionary = state.get("ore", {})
 	var remaining := labor
 	var income := 0
 	var assigned := {}
 	var mine_reports := {}
+	var mine_notices: Array = []
 
 	# Completed buildings receive labor in completion order (tie-broken by original order ID).
-	# Never mutates building.labor_target on shortfall or depletion!
+	# Never mutates building.labor_target on shortfall, ore cap, or depletion!
 	for building in state.buildings:
 		var definition: Dictionary = rules.buildings.get(building.type, {})
 		if building.type != "MINE":
 			assigned[building.id] = 0
 			continue
 		var max_labor := int(definition.get("labor", 3))
-		var yield_per := int(definition.get("yield_per_work", 3)) + pickaxe_bonus
-		var target := clampi(int(building.get("labor_target", 0)), 0, max_labor)
 		var rem_ore := Mining.covered_remaining(ore, building.cells)
+		var eff_max := Mining.effective_max_labor(state, rules, building.cells)
+		var raw_target := clampi(int(building.get("labor_target", 0)), 0, max_labor)
+		var eff_target := mini(raw_target, eff_max)
 		var actual := 0
 		var extraction: Dictionary
 		if rem_ore <= 0:
 			extraction = Mining.preview_extraction(ore, building.cells, 0)
 		else:
-			actual = mini(remaining, target)
+			actual = mini(remaining, eff_target)
 			remaining -= actual
 			extraction = Mining.preview_extraction(ore, building.cells, actual * yield_per)
 			income += int(extraction.extracted)
+		var depleted_now := rem_ore > 0 and actual > 0 and bool(extraction.depleted)
 		assigned[building.id] = actual
 		mine_reports[building.id] = {
-			"target": target,
+			"max_labor": eff_max,
+			"target": eff_target,
 			"actual": actual,
 			"income": int(extraction.extracted),
 			"deductions": extraction.deductions,
 			"remaining_before": int(extraction.remaining_before),
 			"remaining_after": int(extraction.remaining_after),
 			"depleted": bool(extraction.depleted),
+			"depleted_now": depleted_now,
 		}
+		if depleted_now:
+			mine_notices.append({
+				"building_id": int(building.id),
+				"income": int(extraction.extracted),
+				"actual": actual,
+				"target": eff_target,
+				"depleted_now": true,
+			})
 
 	var production := labor - remaining
 	# v0.0.3 removes core fixed income, monster upkeep, and the 1-point lord fallback labor.
@@ -197,7 +208,8 @@ static func _resolve_v003(state: Dictionary, rules: Dictionary) -> Dictionary:
 		"lord": 0, "lord_hint": "", "blocked": waiting.front() if not waiting.is_empty() else -1,
 		"waiting_for_access": waiting,
 		"production": production, "available": available, "spent": available - remaining,
-		"completed": completed, "granted": granted, "assigned": assigned, "mine_reports": mine_reports,
+		"completed": completed, "granted": granted, "assigned": assigned,
+		"mine_reports": mine_reports, "mine_notices": mine_notices,
 		"population": population, "capacity": 0, "labor": labor,
 		"temp_labor": temp_labor, "pickaxe_bonus": pickaxe_bonus,
 		"recruit": 0, "recruited": [],
@@ -291,6 +303,6 @@ static func _resolve_legacy(state: Dictionary, rules: Dictionary) -> Dictionary:
 		"lord": lord, "lord_hint": lord_hint, "blocked": waiting.front() if not waiting.is_empty() else -1,
 		"waiting_for_access": waiting,
 		"production": production, "available": available, "spent": available - remaining,
-		"completed": completed, "assigned": assigned, "population": population,
+		"completed": completed, "assigned": assigned, "mine_notices": [], "population": population,
 		"capacity": capacity, "labor": labor, "recruit": recruit, "recruited": recruited
 	}

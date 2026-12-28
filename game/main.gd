@@ -47,6 +47,7 @@ var active_site_id := ""
 var gift_pick := ""
 var blueprint_picks: Array = []
 var bp_page := 0
+var relics_page := 0
 var notice := ""
 var preview_error := ""
 var preview_meta := {}
@@ -339,12 +340,18 @@ func _building_detail(building: Dictionary) -> Array:
 	if building.type == "MINE":
 		var rem := Mining.covered_remaining(state.get("ore", {}), building.cells)
 		var rep: Dictionary = state.forecast.get("mine_reports", {}).get(building.id, {})
-		var target := int(building.get("labor_target", 0))
+		var eff_max := int(rep.get("max_labor", Mining.effective_max_labor(state, rules, building.cells)))
+		var eff_target := int(rep.get("target", mini(int(building.get("labor_target", 0)), eff_max)))
 		var actual := int(rep.get("actual", 0))
 		var gold := int(rep.get("income", 0))
+		if rem <= 0:
+			return [
+				"压矿已采空 · 不再消耗劳力，可拆除释放占地。",
+				"本月实分 0 点{work} · 产 0 {coin}。",
+			]
 		return [
-			"压矿剩余 %d 金 · 选中可调整 0~3 点劳力。" % rem,
-			"目标 %d 点{work} · 本月实分 %d 点 · 产 %d {coin}。" % [target, actual, gold],
+			"压矿剩余 %d 金 · 选中可分配 0~%d 点{work}。" % [rem, eff_max],
+			"目标 %d 点{work} · 本月实分 %d 点 · 产 %d {coin}。" % [eff_target, actual, gold],
 		]
 	if building.type == "BLUEPRINT":
 		var bp_def: Dictionary = rules.get("blueprints", {}).get(str(building.get("bp_id", "")), {})
@@ -470,9 +477,13 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if overlay != null:
-		if modal in ["army", "camp"] and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-			_return_to_game()
-			get_viewport().set_input_as_handled()
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+			if overlay.has_method("close_relics_modal") and overlay.close_relics_modal():
+				get_viewport().set_input_as_handled()
+				return
+			if modal in ["army", "camp"]:
+				_return_to_game()
+				get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_ESCAPE:
@@ -658,7 +669,13 @@ func _action(key: String) -> void:
 		"yes": _reset()
 		"close": _cancel()
 		"gold_details": _modal("gold_details")
-		"relics": _modal("relics")
+		"relics":
+			relics_page = 0
+			_modal("relics")
+		"relics_page":
+			var owned_n: int = state.get("relics", []).size()
+			var max_p := maxi(0, ceili(float(owned_n) / 12.0) - 1)
+			relics_page = clampi(relics_page + int(arg), 0, max_p)
 		"shop_buy":
 			var item_kind := parts[1] if parts.size() > 1 else ""
 			var item_id := parts[2] if parts.size() > 2 else ""
@@ -705,10 +722,11 @@ func _action(key: String) -> void:
 			_tool("select")
 			_locate(int(arg))
 		"end", "continue_month", "silence":
-			if parts[0] == "end" and not skip_reminders:
+			var is_final_month: bool = int(state.month) >= int(rules.globals.MONTHS_YEAR)
+			if parts[0] == "end":
 				var f: Dictionary = state.forecast
 				idle_work = int(f.available) - int(f.spent)
-				if idle_work > 0:
+				if is_final_month or (not skip_reminders and idle_work > 0):
 					_modal("reminder")
 					return
 			if parts[0] == "silence":
@@ -722,9 +740,13 @@ func _action(key: String) -> void:
 				elif state.month == int(rules.globals.WARNING_MONTH):
 					_modal("intel")
 				var granted_n: int = f.get("granted", []).size()
-				_notice("%d 年 %d 月已结算    净收入 %+d    完工 %d 项    新怪 %d 名    剩余金币 %d" % [
+				var msg := "%d 年 %d 月已结算    净收入 %+d    完工 %d 项    新怪 %d 名    剩余金币 %d" % [
 					f.year, f.month, f.net, f.completed.size(), granted_n, state.gold
-				])
+				]
+				var mine_summary := _format_mine_notices(f.get("mine_notices", []))
+				if not mine_summary.is_empty():
+					msg += "    |    " + mine_summary
+				_notice(msg)
 		"prev": page = maxi(0, page - 1)
 		"next":
 			if (page + 1) * PAGE < state.orders.size():
@@ -757,6 +779,20 @@ func _action(key: String) -> void:
 				_notice("已拆除兵营，驻扎怪物已离队。" if was_bp else "已拆除建筑，占地已释放。")
 	_preview()
 	_redraw()
+
+
+func _format_mine_notices(notices: Array) -> String:
+	if notices.is_empty():
+		return ""
+	var depleted_count := 0
+	for n in notices:
+		if bool(n.get("depleted_now", false)):
+			depleted_count += 1
+	if depleted_count == 1:
+		return "金矿已采空"
+	if depleted_count > 1:
+		return "%d 座金矿已采空" % depleted_count
+	return ""
 
 
 func _clear_defense() -> void:

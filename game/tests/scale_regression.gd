@@ -144,19 +144,17 @@ func _check_tenfold_battles() -> void:
 
 
 func _check_fireball_rounding_scale() -> void:
-	# §4.1 & §5.2: old scale floor(hp/2) capped at 20 <-> new scale floor(hp/20)*10 capped at 200.
+	# v0.0.3 first-playtest balance: front 2 enemies, 25% independent integer floor, capped at 200 per target.
 	var params: Array = v003.relics.SHOP_FIREBALL_TRAP.params
-	var pct := int(params[0])
-	var step := int(params[1])
+	var count := int(params[0])
+	var pct := int(params[1])
 	var cap := int(params[2])
-	_check(pct == 50 and step == 10 and cap == 200, "fireball params from workbook")
-	for old_hp_v in [27, 33, 40, 42, 70, 75]:
-		var old_hp := int(old_hp_v)
-		var old_dmg := mini(20, int(floor(old_hp / 2.0)))
-		var new_hp: int = old_hp * 10
-		var raw := int(floor(new_hp * pct / 100.0))
-		var new_dmg := mini(cap, (raw / step) * step)
-		_check(new_dmg == old_dmg * 10, "fireball hp %d -> %d vs %d" % [old_hp, old_dmg, new_dmg])
+	_check(count == 2 and pct == 25 and cap == 200, "fireball params from workbook: [2, 25, 200]")
+	for pair in [[270, 67], [330, 82], [420, 105], [700, 175], [800, 200], [900, 200]]:
+		var hp := int(pair[0])
+		var expected := int(pair[1])
+		var dmg := mini(cap, (hp * pct) / 100)
+		_check(dmg == expected, "fireball hp %d -> %d (expected %d)" % [hp, dmg, expected])
 
 
 func _check_v003_deploy_population_cap() -> void:

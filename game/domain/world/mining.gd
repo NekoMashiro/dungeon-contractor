@@ -66,14 +66,6 @@ static func validate_mine_cells(state: Dictionary, cells: Array, except_id: int 
 			"deposit_id": deposit_id, "ore_cells": [], "extractable": 0,
 		}
 
-	if not deposit_id.is_empty():
-		var active := active_mine_deposits(state, except_id)
-		if active.has(deposit_id):
-			return {
-				"ok": false, "reason": "同一矿床同时最多只能有一座金矿",
-				"deposit_id": deposit_id, "ore_cells": covered_ore, "extractable": total_ore,
-			}
-
 	return {
 		"ok": true, "reason": "",
 		"deposit_id": deposit_id, "ore_cells": covered_ore, "extractable": total_ore,
@@ -85,6 +77,32 @@ static func covered_remaining(ore: Dictionary, cells: Array) -> int:
 	for cell in cells:
 		total += maxi(0, int(ore.get(cell, 0)))
 	return total
+
+
+## Current gold yield per 1 actual mining labor (accounts for Year-1 GIFT_PICKAXE +1 bonus).
+static func yield_per_labor(state: Dictionary, rules: Dictionary) -> int:
+	var definition: Dictionary = rules.get("buildings", {}).get("MINE", {})
+	var base_yield := int(definition.get("yield_per_work", 3))
+	var bonus := 0
+	var relics: Array = state.get("relics", [])
+	if relics.has("GIFT_PICKAXE"):
+		var params: Array = rules.get("relics", {}).get("GIFT_PICKAXE", {}).get("params", [])
+		var max_year := int(params[1]) if params.size() > 1 else 1
+		if int(state.get("year", 1)) <= max_year:
+			bonus = int(params[0]) if params.size() > 0 else 1
+	return maxi(1, base_yield + bonus)
+
+
+## Dynamic maximum assignable labor (0..3) for a mine given remaining covered ore and current yield per labor.
+static func effective_max_labor(state: Dictionary, rules: Dictionary, cells: Array) -> int:
+	var definition: Dictionary = rules.get("buildings", {}).get("MINE", {})
+	var base_max := int(definition.get("labor", 3))
+	var rem_ore := covered_remaining(state.get("ore", {}), cells)
+	if rem_ore <= 0:
+		return 0
+	var ypl := yield_per_labor(state, rules)
+	var ore_cap := (rem_ore + ypl - 1) / ypl
+	return mini(base_max, ore_cap)
 
 
 ## Round-robin extraction across covered cells with remaining ore in top-to-bottom, left-to-right order.

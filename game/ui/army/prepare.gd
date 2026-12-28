@@ -8,9 +8,10 @@ const Draw = preload("res://ui/draw.gd")
 static func header(host) -> void:
 	host._label(32, 51, "年末 · 防御准备", 28, Draw.GOLD)
 	host._label(298, 50, "第 %d 年   /   勇者已抵达地下城" % host.state.year, 21)
-	host._label(1000, 50, "%d 名出战   /   %d 名未编组" % [
+	host._label(860, 50, "%d 名出战   /   %d 名未编组" % [
 		host.state.units.size() - host.pool.size(), host.pool.size(),
-	], 19, Draw.MINT, 392, HORIZONTAL_ALIGNMENT_RIGHT)
+	], 19, Draw.MINT, 366, HORIZONTAL_ALIGNMENT_RIGHT)
+	host._button("relics", 1244, 17, 172, 46, "已持遗物 (%d)" % host.state.get("relics", []).size(), false, 17)
 
 
 static func invaders(host) -> void:
@@ -71,7 +72,8 @@ static func camp_header(host) -> void:
 	host._label(32, 51, "远古营地 · %s" % str(site.get("name", "营地")), 26, Draw.GOLD)
 	host._label(384, 50, "%s营地   /   第 %d 年 %02d 月" % [tier_cn, int(host.state.year), int(host.state.month)], 19, Draw.SUB)
 	var deployed_n: int = host.state.units.size() - host.pool.size()
-	host._label(860, 50, "%d 名出战 · %d 名疗养" % [deployed_n, host.recovering_ids.size()], 18, Draw.MINT, 350, HORIZONTAL_ALIGNMENT_RIGHT)
+	host._label(708, 50, "%d 名出战 · %d 名疗养" % [deployed_n, host.recovering_ids.size()], 18, Draw.MINT, 344, HORIZONTAL_ALIGNMENT_RIGHT)
+	host._button("relics", 1068, 17, 156, 46, "遗物 (%d)" % host.state.get("relics", []).size(), false, 17)
 	host._button("close", 1238, 17, 178, 46, "返回地下城", false, 18)
 
 
