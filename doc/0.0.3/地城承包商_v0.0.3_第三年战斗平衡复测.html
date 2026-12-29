@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第三年战斗平衡复测 · 地城承包商</title>
+<style>
+  :root { color-scheme: light; --bg:#f4f3ef; --paper:#fff; --ink:#242822; --quiet:#545e53; --line:#dce1d8; --accent:#285841; --soft:#eaf1ea; --minus:#923f2f; }
+  * { box-sizing:border-box; }
+  body { margin:0; color:var(--ink); background:var(--bg); font:15px/1.6 system-ui,sans-serif; }
+  main { width:min(1130px,100%); margin:auto; padding:3rem clamp(1rem,4vw,2.5rem); }
+  p { margin:.5em 0; }
+  h1,h2 { line-height:1.2; margin:.2em 0 .45em; }
+  h1 { font-size:clamp(2rem,4vw,3rem); }
+  h2 { font-size:1.35rem; }
+  .eyebrow { color:var(--accent); font-weight:700; letter-spacing:.09em; }
+  .muted, small { color:var(--quiet); }
+  .summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(9rem,1fr)); gap:1px; border:1px solid var(--line); background:var(--line); border-radius:12px; overflow:hidden; margin:1.5rem 0; }
+  .summary > div { background:var(--paper); padding:.9rem 1rem; }
+  .summary > div:first-child { background:var(--soft); }
+  .summary b { display:block; font-size:1.65rem; line-height:1.35; font-variant-numeric:tabular-nums; }
+  section { background:var(--paper); border:1px solid var(--line); border-radius:12px; padding:clamp(.65rem,2vw,1.3rem); margin:1rem 0; }
+  .scroll { overflow:auto; margin-top:.8rem; }
+  table { width:100%; min-width:max-content; border-collapse:collapse; text-align:right; font-variant-numeric:tabular-nums; }
+  th,td { padding:.53rem clamp(.54rem,1.15vw,.9rem); border-bottom:1px solid var(--line); white-space:nowrap; }
+  thead th { background:var(--soft); color:var(--accent); }
+  td:first-child, th[scope="row"], .left { text-align:left; }
+  tbody tr:nth-child(even) { background:#f8f9f6; }
+  tbody tr:last-child > * { border-bottom:0; }
+  th button { background:none; border:0; cursor:pointer; padding:0; color:inherit; font:inherit; }
+  th button::after { content:" ↕"; }
+  th[aria-sort="descending"] button::after { content:" ↓"; }
+  th[aria-sort="ascending"] button::after { content:" ↑"; }
+  a { color:var(--accent); }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+  .rate { font-weight:700; }
+  .delta { display:block; font-size:.8rem; }
+  .pos { color:var(--accent); }
+  .neg { color:var(--minus); }
+  summary { cursor:pointer; font-weight:650; }
+  footer { margin-top:1.4rem; }
+  @media print { main { padding:0; } section { break-inside:avoid; } .scroll { overflow:visible; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">地城承包商 v0.0.3 · 战斗报告</p>
+    <h1>第三年战斗平衡复测</h1>
+    <p class="muted">五弓齐射基线 · 14 种站位 × 3,402 组七遗物 × 3 套勇者 · 所有胜率均为玩家侧</p>
+    <div class="summary" aria-label="总体胜率与分对手胜率">
+      <div>总胜率<b>39.05%</b><small>55,798 / 142,884 胜</small></div>
+      <div>双盗贼<b>51.61%</b><small>24,579 / 47,628 胜</small></div>
+      <div>均衡<b>34.75%</b><small>16,551 / 47,628 胜</small></div>
+      <div>重甲与齐射<b>30.80%</b><small>14,668 / 47,628 胜</small></div>
+    </div>
+  </header>
+  <section id="relics">
+    <h2>遗物胜率榜</h2>
+    <p>默认按随队胜率从高到低。点击表头可按不同对手的胜率或总同池差排序。</p>
+    <p class="muted">随队胜率不是遗物的独立贡献。同池差固定其余六件、站位和对手，只替换同来源且尚未装备的遗物；各对手胜率下方的小字也是同池差，单位为百分点。</p>
+    <div class="scroll" role="region" aria-label="可横向滚动的遗物胜率表" tabindex="0">
+      <table aria-label="遗物胜率与同池互换差" data-sortable>
+<thead><tr><th scope="col">遗物</th><th scope="col">来源</th><th scope="col">随队场次</th><th scope="col" aria-sort="descending"><button type="button">随队胜率</button></th><th scope="col"><button type="button">总同池差（点）</button></th><th scope="col"><button type="button">均衡</button></th><th scope="col"><button type="button">双盗贼</button></th><th scope="col"><button type="button">重甲与齐射</button></th></tr></thead>
+<tbody>
+<tr><th scope="row">磨刃石</th><td>商店</td><td>40,824</td><td class="rate" data-value="49.483147">49.48%</td><td data-value="14.604644">+14.60</td><td data-value="51.3301">51.33%<small class="delta pos">+23.21 点</small></td><td data-value="62.55144">62.55%<small class="delta pos">+15.32 点</small></td><td data-value="34.567901">34.57%<small class="delta pos">+5.28 点</small></td></tr>
+<tr><th scope="row">加速护符</th><td>商店</td><td>40,824</td><td class="rate" data-value="49.123065">49.12%</td><td data-value="14.100529">+14.10</td><td data-value="40.895062">40.90%<small class="delta pos">+8.60 点</small></td><td data-value="63.977072">63.98%<small class="delta pos">+17.32 点</small></td><td data-value="42.497061">42.50%<small class="delta pos">+16.38 点</small></td></tr>
+<tr><th scope="row">深海斩击</th><td>中级营地</td><td>95,256</td><td class="rate" data-value="47.195977">47.20%</td><td data-value="24.434156">+24.43</td><td data-value="40.838372">40.84%<small class="delta pos">+18.26 点</small></td><td data-value="63.410179">63.41%<small class="delta pos">+35.41 点</small></td><td data-value="37.33938">37.34%<small class="delta pos">+19.63 点</small></td></tr>
+<tr><th scope="row">陶俑军令</th><td>遗迹</td><td>23,814</td><td class="rate" data-value="46.947174">46.95%</td><td data-value="9.475099">+9.48</td><td data-value="43.272865">43.27%<small class="delta pos">+10.23 点</small></td><td data-value="62.081129">62.08%<small class="delta pos">+12.57 点</small></td><td data-value="35.487528">35.49%<small class="delta pos">+5.63 点</small></td></tr>
+<tr><th scope="row">灰烬炮阵</th><td>遗迹</td><td>23,814</td><td class="rate" data-value="45.893172">45.89%</td><td data-value="8.210296">+8.21</td><td data-value="40.400605">40.40%<small class="delta pos">+6.78 点</small></td><td data-value="58.503401">58.50%<small class="delta pos">+8.28 点</small></td><td data-value="38.77551">38.78%<small class="delta pos">+9.57 点</small></td></tr>
+<tr><th scope="row">战争怒吼</th><td>初级营地</td><td>47,628</td><td class="rate" data-value="45.628622">45.63%</td><td data-value="9.866045">+9.87</td><td data-value="40.230537">40.23%<small class="delta pos">+8.22 点</small></td><td data-value="59.303351">59.30%<small class="delta pos">+11.55 点</small></td><td data-value="37.351978">37.35%<small class="delta pos">+9.83 点</small></td></tr>
+<tr><th scope="row">蚀力瘴毒</th><td>高级营地</td><td>47,628</td><td class="rate" data-value="43.839758">43.84%</td><td data-value="7.18275">+7.18</td><td data-value="35.644999">35.64%<small class="delta pos">+1.34 点</small></td><td data-value="57.275132">57.28%<small class="delta pos">+8.50 点</small></td><td data-value="38.599143">38.60%<small class="delta pos">+11.70 点</small></td></tr>
+<tr><th scope="row">沙尘陷阱</th><td>商店</td><td>40,824</td><td class="rate" data-value="40.809328">40.81%</td><td data-value="2.461297">+2.46</td><td data-value="37.522046">37.52%<small class="delta pos">+3.88 点</small></td><td data-value="52.116402">52.12%<small class="delta pos">+0.71 点</small></td><td data-value="32.789536">32.79%<small class="delta pos">+2.79 点</small></td></tr>
+<tr><th scope="row">绝响战鼓</th><td>遗迹</td><td>23,814</td><td class="rate" data-value="40.53078">40.53%</td><td data-value="1.775426">+1.78</td><td data-value="33.119174">33.12%<small class="delta neg">−1.96 点</small></td><td data-value="54.57294">54.57%<small class="delta pos">+3.56 点</small></td><td data-value="33.900227">33.90%<small class="delta pos">+3.72 点</small></td></tr>
+<tr><th scope="row">火球陷阱</th><td>商店</td><td>40,824</td><td class="rate" data-value="38.940329">38.94%</td><td data-value="-0.155301">−0.16</td><td data-value="35.405644">35.41%<small class="delta pos">+0.92 点</small></td><td data-value="54.901529">54.90%<small class="delta pos">+4.61 点</small></td><td data-value="26.513815">26.51%<small class="delta neg">−6.00 点</small></td></tr>
+<tr><th scope="row">腐肉回涌</th><td>高级营地</td><td>47,628</td><td class="rate" data-value="37.899975">37.90%</td><td data-value="-1.726925">−1.73</td><td data-value="33.478206">33.48%<small class="delta neg">−1.91 点</small></td><td data-value="51.669186">51.67%<small class="delta pos">+0.09 点</small></td><td data-value="28.552532">28.55%<small class="delta neg">−3.37 点</small></td></tr>
+<tr><th scope="row">钝刃咒</th><td>商店</td><td>40,824</td><td class="rate" data-value="36.581423">36.58%</td><td data-value="-3.45777">−3.46</td><td data-value="27.123751">27.12%<small class="delta neg">−10.68 点</small></td><td data-value="46.083186">46.08%<small class="delta neg">−7.73 点</small></td><td data-value="36.537331">36.54%<small class="delta pos">+8.04 点</small></td></tr>
+<tr><th scope="row">暗处偷袭</th><td>初级营地</td><td>47,628</td><td class="rate" data-value="36.533132">36.53%</td><td data-value="-3.77719">−3.78</td><td data-value="31.890905">31.89%<small class="delta neg">−4.29 点</small></td><td data-value="49.370118">49.37%<small class="delta neg">−3.35 点</small></td><td data-value="28.338372">28.34%<small class="delta neg">−3.69 点</small></td></tr>
+<tr><th scope="row">飘渺形态</th><td>中级营地</td><td>95,256</td><td class="rate" data-value="36.148904">36.15%</td><td data-value="-8.707063">−8.71</td><td data-value="33.223104">33.22%<small class="delta neg">−4.58 点</small></td><td data-value="45.323129">45.32%<small class="delta neg">−18.85 点</small></td><td data-value="29.900479">29.90%<small class="delta neg">−2.69 点</small></td></tr>
+<tr><th scope="row">放逐门印</th><td>遗迹</td><td>23,814</td><td class="rate" data-value="35.928445">35.93%</td><td data-value="-3.747375">−3.75</td><td data-value="34.89544">34.90%<small class="delta pos">+0.17 点</small></td><td data-value="47.871">47.87%<small class="delta neg">−4.48 点</small></td><td data-value="25.018896">25.02%<small class="delta neg">−6.93 点</small></td></tr>
+<tr><th scope="row">叠壳催鸣</th><td>高级营地</td><td>47,628</td><td class="rate" data-value="35.414042">35.41%</td><td data-value="-5.455824">−5.46</td><td data-value="35.128496">35.13%<small class="delta pos">+0.57 点</small></td><td data-value="45.874276">45.87%<small class="delta neg">−8.60 点</small></td><td data-value="25.239355">25.24%<small class="delta neg">−8.34 点</small></td></tr>
+<tr><th scope="row">巨石投掷</th><td>初级营地</td><td>47,628</td><td class="rate" data-value="34.992021">34.99%</td><td data-value="-6.088855">−6.09</td><td data-value="32.13026">32.13%<small class="delta neg">−3.93 点</small></td><td data-value="46.145125">46.15%<small class="delta neg">−8.19 点</small></td><td data-value="26.70068">26.70%<small class="delta neg">−6.14 点</small></td></tr>
+<tr><th scope="row">碎甲炮</th><td>中级营地</td><td>95,256</td><td class="rate" data-value="33.808894">33.81%</td><td data-value="-15.727093">−15.73</td><td data-value="30.190224">30.19%<small class="delta neg">−13.68 点</small></td><td data-value="46.085286">46.09%<small class="delta neg">−16.56 点</small></td><td data-value="25.151172">25.15%<small class="delta neg">−16.94 点</small></td></tr>
+<tr><th scope="row">双生镜</th><td>遗迹</td><td>23,814</td><td class="rate" data-value="33.198959">33.20%</td><td data-value="-7.02276">−7.02</td><td data-value="28.432855">28.43%<small class="delta neg">−7.58 点</small></td><td data-value="46.233308">46.23%<small class="delta neg">−6.45 点</small></td><td data-value="24.930713">24.93%<small class="delta neg">−7.04 点</small></td></tr>
+<tr><th scope="row">回声钟</th><td>遗迹</td><td>23,814</td><td class="rate" data-value="31.80902">31.81%</td><td data-value="-8.690686">−8.69</td><td data-value="28.382464">28.38%<small class="delta neg">−7.64 点</small></td><td data-value="40.375409">40.38%<small class="delta neg">−13.48 点</small></td><td data-value="26.669186">26.67%<small class="delta neg">−4.95 点</small></td></tr>
+<tr><th scope="row">巨大钢盾</th><td>商店</td><td>40,824</td><td class="rate" data-value="30.3204">30.32%</td><td data-value="-12.223202">−12.22</td><td data-value="26.344797">26.34%<small class="delta neg">−11.77 点</small></td><td data-value="43.158436">43.16%<small class="delta neg">−11.83 点</small></td><td data-value="21.457966">21.46%<small class="delta neg">−13.07 点</small></td></tr>
+<tr><th scope="row">破甲楔</th><td>商店</td><td>40,824</td><td class="rate" data-value="28.101117">28.10%</td><td data-value="-15.330198">−15.33</td><td data-value="24.632569">24.63%<small class="delta neg">−14.17 点</small></td><td data-value="38.45532">38.46%<small class="delta neg">−18.41 点</small></td><td data-value="21.215461">21.22%<small class="delta neg">−13.41 点</small></td></tr>
+</tbody></table>
+    </div>
+  </section>
+  <section id="units">
+    <h2>怪物数量胜率榜</h2>
+    <p class="muted">按开战前的上阵只数分组，不计镜像。同一场战斗会计入多个兵种分组，组间差值不代表增减一只的收益。</p>
+    <div class="scroll" role="region" aria-label="可横向滚动的怪物数量胜率表" tabindex="0">
+      <table aria-label="怪物数量分组胜率" data-sortable>
+<thead><tr><th scope="col">怪物</th><th scope="col">上阵只数</th><th scope="col">站位数</th><th scope="col">场次</th><th scope="col" aria-sort="descending"><button type="button">总胜率</button></th><th scope="col"><button type="button">均衡</button></th><th scope="col"><button type="button">双盗贼</button></th><th scope="col"><button type="button">重甲与齐射</button></th></tr></thead>
+<tbody>
+<tr><th scope="row">蝙蝠群</th><td>2</td><td>5</td><td>51,030</td><td class="rate" data-value="61.47">61.47%</td><td data-value="63.68">63.68%</td><td data-value="77.81">77.81%</td><td data-value="42.92">42.92%</td></tr>
+<tr><th scope="row">巨魔</th><td>0</td><td>5</td><td>51,030</td><td class="rate" data-value="60.11">60.11%</td><td data-value="61.7">61.70%</td><td data-value="64.13">64.13%</td><td data-value="54.51">54.51%</td></tr>
+<tr><th scope="row">兽人</th><td>3</td><td>3</td><td>30,618</td><td class="rate" data-value="54.71">54.71%</td><td data-value="53.17">53.17%</td><td data-value="54.05">54.05%</td><td data-value="56.9">56.90%</td></tr>
+<tr><th scope="row">兽人</th><td>4</td><td>1</td><td>10,206</td><td class="rate" data-value="53.68">53.68%</td><td data-value="56.32">56.32%</td><td data-value="76.16">76.16%</td><td data-value="28.57">28.57%</td></tr>
+<tr><th scope="row">史莱姆</th><td>0</td><td>6</td><td>61,236</td><td class="rate" data-value="52.43">52.43%</td><td data-value="44.31">44.31%</td><td data-value="74.01">74.01%</td><td data-value="38.97">38.97%</td></tr>
+<tr><th scope="row">兽人</th><td>2</td><td>3</td><td>30,618</td><td class="rate" data-value="51.33">51.33%</td><td data-value="37.02">37.02%</td><td data-value="66.58">66.58%</td><td data-value="50.4">50.40%</td></tr>
+<tr><th scope="row">骷髅战士</th><td>4</td><td>14</td><td>142,884</td><td class="rate" data-value="39.05">39.05%</td><td data-value="34.75">34.75%</td><td data-value="51.61">51.61%</td><td data-value="30.8">30.80%</td></tr>
+<tr><th scope="row">哥布林</th><td>0</td><td>14</td><td>142,884</td><td class="rate" data-value="39.05">39.05%</td><td data-value="34.75">34.75%</td><td data-value="51.61">51.61%</td><td data-value="30.8">30.80%</td></tr>
+<tr><th scope="row">兽人</th><td>0</td><td>1</td><td>10,206</td><td class="rate" data-value="34.92">34.92%</td><td data-value="34.6">34.60%</td><td data-value="56.17">56.17%</td><td data-value="13.99">13.99%</td></tr>
+<tr><th scope="row">史莱姆</th><td>2</td><td>5</td><td>51,030</td><td class="rate" data-value="32.62">32.62%</td><td data-value="30.97">30.97%</td><td data-value="42.47">42.47%</td><td data-value="24.41">24.41%</td></tr>
+<tr><th scope="row">蝙蝠群</th><td>0</td><td>6</td><td>61,236</td><td class="rate" data-value="28.39">28.39%</td><td data-value="17.05">17.05%</td><td data-value="44.56">44.56%</td><td data-value="23.54">23.54%</td></tr>
+<tr><th scope="row">巨魔</th><td>1</td><td>9</td><td>91,854</td><td class="rate" data-value="27.35">27.35%</td><td data-value="19.78">19.78%</td><td data-value="44.65">44.65%</td><td data-value="17.62">17.62%</td></tr>
+<tr><th scope="row">兽人</th><td>1</td><td>6</td><td>61,236</td><td class="rate" data-value="23.33">23.33%</td><td data-value="20.84">20.84%</td><td data-value="38.05">38.05%</td><td data-value="11.12">11.12%</td></tr>
+<tr><th scope="row">史莱姆</th><td>1</td><td>3</td><td>30,618</td><td class="rate" data-value="23.02">23.02%</td><td data-value="21.93">21.93%</td><td data-value="22.04">22.04%</td><td data-value="25.09">25.09%</td></tr>
+<tr><th scope="row">蝙蝠群</th><td>1</td><td>3</td><td>30,618</td><td class="rate" data-value="23.02">23.02%</td><td data-value="21.93">21.93%</td><td data-value="22.04">22.04%</td><td data-value="25.09">25.09%</td></tr>
+</tbody></table>
+    </div>
+  </section>
+  <section>
+    <h2>调参线索</h2>
+    <ul>
+      <li><strong>深海斩击</strong>同池互换领先 24.43 点，对双盗贼领先 35.41 点，对五弓齐射也领先 19.63 点。</li>
+      <li><strong>破甲楔、碎甲炮</strong>即使不带史莱姆，也仍比同池替代品落后 15.96、18.53 点。</li>
+      <li><strong>钝刃咒</strong>总同池差为 −3.46 点，但对五弓齐射是 +8.04 点。</li>
+    </ul>
+  </section>
+  <section>
+    <details>
+      <summary>样本与规则</summary>
+      <p>每队 12 容量，4 只骷髅固定在最前；同兵种连续，史莱姆上阵时紧随骷髅。无哥布林、无双巨魔站位。兽人 1800 ms、巨魔 260 攻。</p>
+      <p>每组遗物固定为商店 2、遗迹 1、初级营地 1、中级营地 2、高级营地 1；不含怪物兵法和开局赠礼。理论组合不一定能在同一张地图凑齐。</p>
+      <p>重甲与齐射：1 骑士 → 4 盾卫 → 1 处刑人 → 5 弓箭手。本队弓箭手 40 攻、1100 ms，优先攻击当前护甲 ≤20 的在场目标，最多 3 名，不足时按前排顺序补齐，不重复命中。</p>
+      <p>另有 42 场无遗物对照，全部落败，不计入报告胜率。单场胜率不等于通关率，也不代表游戏配置已经同步。</p>
+    </details>
+  </section>
+  <footer class="muted"><a href="地城承包商_v0.0.3_第三年战斗平衡复测.md">Markdown 版本</a></footer>
+</main>
+<script>
+  document.querySelectorAll("table[data-sortable]").forEach((table) => {
+    const body = table.tBodies[0];
+    const buttons = Array.from(table.querySelectorAll("th button"));
+    buttons.forEach((button) => {
+      button.addEventListener("click", () => {
+        const header = button.parentElement;
+        const index = header.cellIndex;
+        const direction = header.getAttribute("aria-sort") === "descending" ? "ascending" : "descending";
+        const sign = direction === "ascending" ? 1 : -1;
+        const rows = Array.from(body.rows).sort((a, b) => {
+          return sign * (Number(a.cells[index].dataset.value) - Number(b.cells[index].dataset.value));
+        });
+        buttons.forEach((b) => b.parentElement.removeAttribute("aria-sort"));
+        header.setAttribute("aria-sort", direction);
+        body.replaceChildren(...rows);
+      });
+    });
+  });
+</script>
+</body>
+</html>
