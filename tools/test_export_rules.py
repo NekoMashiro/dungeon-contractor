@@ -252,22 +252,46 @@ class V003RulesTests(unittest.TestCase):
 
     def test_v003_tenfold_combat_scale_and_y1_rush(self):
         result = rules.convert(self.tables)
+        tuned_overrides = {
+            ("monsters", "ORC", "interval_ms"): 1800,
+            ("monsters", "TROLL", "attack"): 260,
+            ("heroes", "ARCHER", "interval_ms"): 1200,
+            ("heroes", "ARCHER", "ability"): "priority_armor_le",
+            ("heroes", "ARCHER", "effect"): 20,
+        }
         for group in ("monsters", "heroes"):
             self.assertEqual(set(result[group]), set(self.v002[group]))
             for key, old in self.v002[group].items():
                 new = result[group][key]
                 self.assertEqual(new["hp"], old["hp"] * 10, f"{group}.{key}.hp")
-                self.assertEqual(new["attack"], old["attack"] * 10, f"{group}.{key}.attack")
+                expected_attack = tuned_overrides.get((group, key, "attack"), old["attack"] * 10)
+                self.assertEqual(new["attack"], expected_attack, f"{group}.{key}.attack")
                 self.assertEqual(new["armor"], old["armor"] * 10, f"{group}.{key}.armor")
-                self.assertEqual(new["interval_ms"], old["interval_ms"], f"{group}.{key}.interval_ms")
-                self.assertEqual(new.get("ability"), old.get("ability"), f"{group}.{key}.ability")
+                expected_interval = tuned_overrides.get((group, key, "interval_ms"), old["interval_ms"])
+                self.assertEqual(new["interval_ms"], expected_interval, f"{group}.{key}.interval_ms")
+                expected_ability = tuned_overrides.get((group, key, "ability"), old.get("ability"))
+                self.assertEqual(new.get("ability"), expected_ability, f"{group}.{key}.ability")
                 self.assertEqual(new.get("target_count"), old.get("target_count"), f"{group}.{key}.target_count")
-                if old.get("ability") == "corrode":
+                if (group, key, "effect") in tuned_overrides:
+                    self.assertEqual(new.get("effect"), tuned_overrides[(group, key, "effect")])
+                elif old.get("ability") == "corrode":
                     self.assertEqual(new["effect"], old["effect"] * 10)
                 else:
                     self.assertEqual(new.get("effect"), old.get("effect"))
         y1_rush = next(w for w in result["wave_pools"]["1"] if w["id"] == "Y1_RUSH")
         self.assertEqual(y1_rush["heroes"], ["KNIGHT", "SCOUT", "SCOUT", "SCOUT"])
+        y3_volley = next(w for w in result["wave_pools"]["3"] if w["id"] == "Y3_VOLLEY")
+        self.assertEqual(len(y3_volley["heroes"]), 11)
+        self.assertEqual(y3_volley["heroes"].count("ARCHER"), 5)
+        self.assertEqual(result["relics"]["SHOP_STEEL_SHIELD"]["params"], [1, 20])
+        self.assertEqual(result["relics"]["SHOP_WHETSTONE"]["params"], [2, 20])
+        self.assertEqual(result["relics"]["SHOP_ARMOR_WEDGE"]["name"], "破甲锥")
+        self.assertEqual(result["relics"]["SHOP_ARMOR_WEDGE"]["params"], [1, 30, 50])
+        self.assertEqual(result["relics"]["CAMP_SHATTER_CANNON"]["params"], [2, 10, 30])
+        self.assertEqual(result["relics"]["CAMP_BOULDER_TOSS"]["params"], [3, 5000])
+        self.assertEqual(result["relics"]["CAMP_DEEP_SLASH"]["params"], [4, 180])
+        self.assertEqual(result["relics"]["RUIN_TWIN_MIRROR"]["params"], [4000, 25])
+        self.assertEqual(result["relics"]["SHOP_HASTE_CHARM"]["params"], [2, 80])
 
     def test_v003_blueprints_relics_and_events(self):
         result = rules.convert(self.tables)

@@ -14,33 +14,42 @@ static func header(host) -> void:
 	host._button("relics", 1244, 17, 172, 46, "已持遗物 (%d)" % host.state.get("relics", []).size(), false, 17)
 
 
+static func _hero_row_h(host, count: int) -> int:
+	if count > 10:
+		return 42
+	if count > 8:
+		return 46
+	return int(host.HERO_ROW_H)
+
+
 static func invaders(host) -> void:
 	var wave: Array = host.state.hero_lineup.heroes
 	host._box(24, 100, 480, 710, Draw.PANEL, Draw.EDGE)
 	host._label(42, 137, "勇者阵容 · %s" % host.state.hero_lineup.name, 21)
 	host._label(374, 136, "%d 名勇者" % wave.size(), 16, Draw.SUB)
 	host._label(42, 167, "悬停查看选敌方式和技能。", 16, Draw.SUB)
-	var row_h: int = 46 if wave.size() > 8 else host.HERO_ROW_H
+	var row_h := _hero_row_h(host, wave.size())
+	var dense := row_h <= 42
+	var compact := row_h < int(host.HERO_ROW_H)
 	for i in wave.size():
 		var kind: String = wave[i]
 		var hero: Dictionary = host.rules.heroes[kind]
 		var y: int = 180 + i * row_h
 		host._box(36, y, 456, row_h - 4, Draw.CARD)
 		host.detail_areas["hero:%d" % i] = Rect2(36, y, 456, row_h - 4)
-		var compact: bool = row_h < int(host.HERO_ROW_H)
-		host._label(43, y + (34 if compact else 30), "%02d" % (i + 1), 17, Draw.GOLD)
-		host._portrait(kind, 74, y + (2 if compact else 3), 36 if compact else 40)
-		host._label(119, y + (16 if compact else 18), hero.name, 17)
-		host._label(212, y + (16 if compact else 18), HoverDetail.ability_target(hero), 15, Draw.MINT)
-		host._label(119, y + (34 if compact else 38), "生命 %d     攻击 %d     护甲 %d     间隔 %s 秒" % [
+		host._label(43, y + (25 if dense else (34 if compact else 30)), "%02d" % (i + 1), 16 if dense else 17, Draw.GOLD)
+		host._portrait(kind, 74, y + (3 if dense else (2 if compact else 3)), 32 if dense else (36 if compact else 40))
+		host._label(119, y + (15 if dense else (16 if compact else 18)), hero.name, 15 if dense else 17)
+		host._label(208 if dense else 212, y + (15 if dense else (16 if compact else 18)), HoverDetail.ability_target(hero), 14 if dense else 15, Draw.MINT)
+		host._label(119, y + (32 if dense else (34 if compact else 38)), "生命 %d     攻击 %d     护甲 %d     间隔 %s 秒" % [
 			hero.hp, hero.attack, hero.armor, str(hero.interval_ms / 1000.0),
-		], 15, Draw.SUB)
+		], 14 if dense else 15, Draw.SUB)
 	crystal(host)
 
 
 static func crystal(host) -> void:
 	var wave: Array = host.state.hero_lineup.heroes
-	var row_h: int = 46 if wave.size() > 8 else host.HERO_ROW_H
+	var row_h := _hero_row_h(host, wave.size())
 	var y: int = 180 + wave.size() * row_h + 8
 	var h: int = mini(146, 810 - y - 8)
 	host._box(36, y, 456, h, Draw.CARD, Draw.GOLD)

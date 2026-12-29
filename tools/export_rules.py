@@ -19,10 +19,10 @@ OUTPUT = ROOT / "game/data/rules.json"
 NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 RID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 UNIT_FIELDS = ("ability", "target_count", "effect")
-MULTI_TARGET = {"front", "lowest_armor", "front_armor_break"}
-EFFECT_ABILITIES = {"corrode", "stun", "front_armor_break"}
+MULTI_TARGET = {"front", "lowest_armor", "front_armor_break", "priority_armor_le"}
+EFFECT_ABILITIES = {"corrode", "stun", "front_armor_break", "priority_armor_le"}
 ABILITIES_V002 = {"front", "lowest_armor", "corrode", "stun", "lowest_hp"}
-ABILITIES_V003 = ABILITIES_V002 | {"rightmost", "front_armor_break"}
+ABILITIES_V003 = ABILITIES_V002 | {"rightmost", "front_armor_break", "priority_armor_le"}
 RELIC_POOLS = {"GIFT": 7, "SHOP": 8, "RUIN": 6, "CAMP_1": 3, "CAMP_2": 3, "CAMP_3": 3}
 ALLOWED_SHEETS = (
     "全局参数", "建筑", "占地形状", "怪物蓝图", "怪物", "勇者",
@@ -340,7 +340,7 @@ def convert(tables):
             if ability == "stun":
                 r.check("effect", values["effect"] % 100 == 0, "眩晕时长必须是 100ms 的整数倍")
         elif r.value("effect"):
-            r.check("effect", False, "仅 corrode / stun / front_armor_break 可填写 effect")
+            r.check("effect", False, "仅 corrode / stun / front_armor_break / priority_armor_le 可填写 effect")
         return values
 
     monsters = {}

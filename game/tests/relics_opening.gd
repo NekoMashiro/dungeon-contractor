@@ -49,88 +49,121 @@ func _state(squad: Array, relics: Array = [], year: int = 1) -> Dictionary:
 
 
 func _test_steel_shield() -> void:
-	# #09: frontmost ally gains +10 armor; does not transfer on death.
+	# #09: frontmost ally gains +20 armor; does not transfer on death.
 	var res := Battle.simulate_battle(_state(["GOBLIN", "GOBLIN"], ["SHOP_STEEL_SHIELD"]), rules, {
 		"mode": "invasion", "enemies": ["SCOUT"],
 	})
 	_check(res.ok, "steel shield: sim ok")
 	var enc: Dictionary = res.encounters[0]
-	_check(enc.monsters[0].armor == 10 and enc.monsters[1].armor == 0,
-		"steel shield: only frontmost goblin gets +10 armor")
-	# Scout atk=70: vs front goblin (10 armor) deals 60; after death, vs second goblin (0 armor) deals 70.
+	_check(enc.monsters[0].armor == 20 and enc.monsters[1].armor == 0,
+		"steel shield: only frontmost goblin gets +20 armor")
+	# Scout atk=70: vs front goblin (20 armor) deals 50; after death, vs second goblin (0 armor) deals 70.
 	var scout_hits: Array = enc.events.filter(func(e): return e.side == 1)
-	_check(scout_hits[0].target == 0 and scout_hits[0].damage == 60, "steel shield: front hit reduced to 60")
+	_check(scout_hits[0].target == 0 and scout_hits[0].damage == 50, "steel shield: front hit reduced to 50")
 
 
 func _test_whetstone() -> void:
-	# #10: rear 2 allies gain +25 attack; single unit gets it once; slime still only corrodes.
+	# #10: rear 2 allies gain +20 attack; single unit gets it once; slime still only corrodes.
 	var res := Battle.simulate_battle(_state(["GOBLIN", "SKELETON", "SLIME"], ["SHOP_WHETSTONE"]), rules, {
 		"mode": "invasion", "enemies": ["GUARD"],
 	})
 	_check(res.ok, "whetstone: sim ok")
 	var enc: Dictionary = res.encounters[0]
 	_check(enc.monsters[0].attack == 50, "whetstone: frontmost goblin unchanged (50)")
-	_check(enc.monsters[1].attack == 75, "whetstone: second-to-last skeleton +25 (75)")
-	_check(enc.monsters[2].attack == 25, "whetstone: last slime attack +25 (25)")
+	_check(enc.monsters[1].attack == 70, "whetstone: second-to-last skeleton +20 (70)")
+	_check(enc.monsters[2].attack == 20, "whetstone: last slime attack +20 (20)")
 	# Verify slime still deals 0 HP damage and only corrodes 10 armor!
 	var slime_hits: Array = enc.events.filter(func(e): return e.side == 0 and e.actor == 2)
 	_check(not slime_hits.is_empty() and slime_hits[0].damage == 0 and slime_hits[0].get("armor_lost", 0) == 10,
-		"whetstone: slime still corrodes with 0 HP damage despite +25 attack")
+		"whetstone: slime still corrodes with 0 HP damage despite +20 attack")
 
-	# Only 1 unit in squad: receives +25 only once, never +50.
+	# Only 1 unit in squad: receives +20 only once, never +40.
 	var solo := Battle.simulate_battle(_state(["GOBLIN"], ["SHOP_WHETSTONE"]), rules, {
 		"mode": "invasion", "enemies": ["SCOUT"],
 	})
-	_check(solo.ok and solo.encounters[0].monsters[0].attack == 75,
-		"whetstone: single ally gets +25 once")
+	_check(solo.ok and solo.encounters[0].monsters[0].attack == 70,
+		"whetstone: single ally gets +20 once")
 
 
 func _test_armor_wedge_and_shatter_cannon() -> void:
-	# #11 Armor Wedge: frontmost enemy -15 armor (min 0).
-	var res1 := Battle.simulate_battle(_state(["GOBLIN"], ["SHOP_ARMOR_WEDGE"]), rules, {
+	# #11 Armor Awl (破甲锥, SHOP_ARMOR_WEDGE): frontmost enemy -30 armor (min 0) AND frontmost ally +50 attack.
+	var res1 := Battle.simulate_battle(_state(["GOBLIN", "ORC"], ["SHOP_ARMOR_WEDGE"]), rules, {
 		"mode": "invasion", "enemies": ["SCOUT", "GUARD"],
 	})
 	_check(res1.ok and res1.encounters[0].heroes[0].armor == 0 and res1.encounters[0].heroes[1].armor == 30,
-		"armor wedge: front scout 10->0 (clamped), guard unchanged (30)")
+		"armor awl: front scout 10->0 (clamped), guard unchanged (30)")
+	_check(res1.encounters[0].monsters[0].attack == 100 and res1.encounters[0].monsters[1].attack == 120,
+		"armor awl: front goblin +50 attack (50->100), second orc unchanged (120)")
+
 	var res_k := Battle.simulate_battle(_state(["TROLL"], ["SHOP_ARMOR_WEDGE"]), rules, {
 		"mode": "invasion", "enemies": ["KNIGHT", "GUARD"],
 	})
-	_check(res_k.ok and res_k.encounters[0].heroes[0].armor == 25 and res_k.encounters[0].heroes[1].armor == 30,
-		"armor wedge: front knight 40->25 (-15), guard unchanged (30)")
+	_check(res_k.ok and res_k.encounters[0].heroes[0].armor == 10 and res_k.encounters[0].heroes[1].armor == 30
+		and res_k.encounters[0].monsters[0].attack == 310,
+		"armor awl: front knight 40->10 (-30), guard unchanged (30), front troll 260->310 (+50)")
 
-	# #16 Shatter Cannon (player side): front 2 enemies -10 armor (min 0), 3rd unchanged.
+	# Front Slime still only corrodes with 0 HP damage despite +50 attack!
+	var res_slime := Battle.simulate_battle(_state(["SLIME", "ORC"], ["SHOP_ARMOR_WEDGE"]), rules, {
+		"mode": "invasion", "enemies": ["KNIGHT"],
+	})
+	var slime_ev: Array = res_slime.encounters[0].events.filter(func(e): return e.side == 0 and e.actor == 0)
+	_check(res_slime.encounters[0].monsters[0].attack == 50 and not slime_ev.is_empty()
+		and slime_ev[0].damage == 0 and slime_ev[0].get("armor_lost", 0) == 10,
+		"armor awl: front slime gets +50 attack stat but still deals 0 HP dmg and corrodes 10 armor")
+
+	# #11 before #25 Twin Mirror: mirror inherits 25% of front ally's +50 attack!
+	var res_mir := Battle.simulate_battle(_state(["GOBLIN"], ["SHOP_ARMOR_WEDGE", "RUIN_TWIN_MIRROR"]), rules, {
+		"mode": "invasion", "enemies": ["SCOUT"],
+	})
+	_check(res_mir.encounters[0].monsters[0].get("is_mirror", false) and res_mir.encounters[0].monsters[0].attack == 25,
+		"armor awl + twin mirror: mirror inherits floor((50+50)*25%) = 25 attack")
+
+	# #16 Shatter Cannon (player side): front 2 enemies -10 armor (min 0) AND 30 direct HP damage (ignores armor), 3rd unchanged.
 	var res2 := Battle.simulate_battle(_state(["TROLL"], ["CAMP_SHATTER_CANNON"]), rules, {
 		"mode": "invasion", "enemies": ["KNIGHT", "SCOUT", "GUARD"],
 	})
 	var h2: Array = res2.encounters[0].heroes
+	var sc_ev: Dictionary = res2.encounters[0].opening_events[0]
 	_check(h2[0].armor == 30 and h2[1].armor == 0 and h2[2].armor == 30,
 		"shatter cannon (player): front 2 stripped (40->30, 10->0), 3rd untouched (30)")
+	_check(sc_ev.hits.size() == 2 and sc_ev.hits[0].damage == 30 and sc_ev.hits[0].hp == 670
+		and sc_ev.hits[1].damage == 30 and sc_ev.hits[1].hp == 240,
+		"shatter cannon (player): deals 30 direct HP dmg ignoring armor to Knight (700->670) and Scout (270->240)")
 
-	# Stack #11 (-15) + #16 (-10): frontmost loses 25, second loses 10.
+	# Stack #11 (-30) + #16 (-10 + 30 direct dmg): frontmost Knight 40->0, Guard1 30->20, Guard2 30.
 	var stacked := Battle.simulate_battle(_state(["TROLL"], ["CAMP_SHATTER_CANNON", "SHOP_ARMOR_WEDGE"]), rules, {
 		"mode": "invasion", "enemies": ["KNIGHT", "GUARD", "GUARD"],
 	})
 	var hs: Array = stacked.encounters[0].heroes
-	_check(hs[0].armor == 15 and hs[1].armor == 20 and hs[2].armor == 30,
-		"wedge + shatter cannon stack: knight 40->15, guard1 30->20, guard2 30")
+	_check(hs[0].armor == 0 and hs[1].armor == 20 and hs[2].armor == 30,
+		"awl + shatter cannon stack: knight 40->0, guard1 30->20, guard2 30")
 	_check(stacked.encounters[0].opening_events[0].relic == "SHOP_ARMOR_WEDGE"
 		and stacked.encounters[0].opening_events[1].relic == "CAMP_SHATTER_CANNON",
-		"wedge (#11) resolves before shatter cannon (#16)")
+		"awl (#11) resolves before shatter cannon (#16)")
 
-	# #16 Shatter Cannon (camp garrison side: CAMP_DWARVES).
+	# #16 Shatter Cannon kill triggers #30 RUIN_DEATH_DRUM even though #16 runs in opening_static!
+	var custom_sc := rules.duplicate(true)
+	custom_sc.heroes["FRAGILE"] = {"hp": 25, "attack": 100, "armor": 50, "interval_ms": 2000}
+	var sc_drum := Battle.simulate_battle(_state(["TROLL"], ["CAMP_SHATTER_CANNON"]), custom_sc, {
+		"mode": "invasion", "enemies": ["FRAGILE"], "enemy_relics": ["RUIN_DEATH_DRUM"],
+	})
+	var sc_drum_ev: Array = sc_drum.encounters[0].events.filter(func(e): return e.get("death_drum", false))
+	_check(sc_drum.ok and sc_drum.won and sc_drum_ev.size() == 1 and int(sc_drum_ev[0].damage) == 48,
+		"shatter cannon opening kill triggers enemy Death Drum (floor((100-40)*80%) = 48 dmg)")
+
+	# #16 Shatter Cannon (camp garrison side: CAMP_DWARVES): front 2 player units -10 armor AND 30 direct HP dmg.
 	var camp := Battle.simulate_battle(_state(["SKELETON", "ORC", "TROLL"], []), rules, {
 		"mode": "camp", "camp_id": "CAMP_DWARVES",
 	})
-	# Opening shatter strips Skeleton 30->20 and Orc 20->10 before Blast Miners even act (at 1800ms).
-	# First Dwarf hits Skeleton at 1600ms: 70 - 20 = 50 dmg (would be 40 without shatter cannon).
 	var first_dwarf: Array = camp.encounters[0].events.filter(func(e): return e.side == 1 and e.time == 1600)
 	_check(camp.encounters[0].opening_events[0].relic == "CAMP_SHATTER_CANNON"
 		and camp.encounters[0].opening_events[0].side == 1
-		and camp.encounters[0].opening_events[0].targets == [0, 1],
-		"shatter cannon (camp enemy): logs opening shatter on player front 2")
+		and camp.encounters[0].opening_events[0].targets == [0, 1]
+		and camp.encounters[0].opening_events[0].hits[0].damage == 30
+		and camp.encounters[0].opening_events[0].hits[1].damage == 30,
+		"shatter cannon (camp enemy): logs -10 armor & 30 direct dmg on player front 2")
 	_check(not first_dwarf.is_empty() and first_dwarf[0].damage == 50,
 		"shatter cannon (camp enemy): dwarf at 1600ms deals 70-20=50 to front skeleton")
-	# Also verify exact post-opening armor on a non-armor-breaking enemy.
 	var camp_pure := Battle.simulate_battle(_state(["SKELETON", "ORC", "TROLL"], []), rules, {
 		"mode": "camp", "camp_id": "TEST_SHATTER", "enemies": ["DWARF"], "enemy_relics": ["CAMP_SHATTER_CANNON"],
 	})
@@ -253,30 +286,32 @@ func _test_dust_trap_and_boulder_toss() -> void:
 	_check(s_hits[0].time == 2000 and s_hits[1].time == 3000,
 		"dust trap: scout acts at 2000ms then 3000ms (normal 1000ms interval)")
 
-	# #18 Boulder Toss (player side): front 3 enemies delayed +3000ms, 4th normal.
-	# Use 4 Guards (420 HP, 2000ms) vs 1 Troll so all 4 Guards survive to take their first action.
-	var boulder := Battle.simulate_battle(_state(["TROLL"], ["CAMP_BOULDER_TOSS"]), rules, {
+	# #18 Boulder Toss (player side): front 3 enemies delayed +5000ms, 4th normal.
+	# Use 4 Guards (420 HP, 2000ms) vs 1 slow tank so all 4 Guards survive to take their first action.
+	var custom_b := rules.duplicate(true)
+	custom_b.monsters["SLOW_WALL"] = {"hp": 3000, "attack": 10, "armor": 40, "interval_ms": 9000, "population": 1}
+	var boulder := Battle.simulate_battle(_state(["SLOW_WALL"], ["CAMP_BOULDER_TOSS"]), custom_b, {
 		"mode": "invasion", "enemies": ["GUARD", "GUARD", "GUARD", "GUARD"],
 	})
 	var first_times := {}
 	for e in boulder.encounters[0].events:
 		if e.side == 1 and not first_times.has(e.actor):
 			first_times[e.actor] = e.time
-	_check(first_times.get(0) == 5000 and first_times.get(1) == 5000 and first_times.get(2) == 5000 and first_times.get(3) == 2000,
-		"boulder toss (player): front 3 guards delayed to 5000ms, 4th acts at 2000ms")
+	_check(first_times.get(0) == 7000 and first_times.get(1) == 7000 and first_times.get(2) == 7000 and first_times.get(3) == 2000,
+		"boulder toss (player): front 3 guards delayed to 7000ms, 4th acts at 2000ms")
 
-	# #17 + #18 combined: front 3 delayed +4000ms (6000ms), 4th delayed +1000ms (3000ms).
-	var both := Battle.simulate_battle(_state(["TROLL"], ["CAMP_BOULDER_TOSS", "SHOP_DUST_TRAP"]), rules, {
+	# #17 + #18 combined: front 3 delayed +6000ms (8000ms), 4th delayed +1000ms (3000ms).
+	var both := Battle.simulate_battle(_state(["SLOW_WALL"], ["CAMP_BOULDER_TOSS", "SHOP_DUST_TRAP"]), custom_b, {
 		"mode": "invasion", "enemies": ["GUARD", "GUARD", "GUARD", "GUARD"],
 	})
 	var both_times := {}
 	for e in both.encounters[0].events:
 		if e.side == 1 and not both_times.has(e.actor):
 			both_times[e.actor] = e.time
-	_check(both_times.get(0) == 6000 and both_times.get(1) == 6000 and both_times.get(2) == 6000 and both_times.get(3) == 3000,
-		"dust trap + boulder toss stack: front 3 guards at 6000ms, 4th at 3000ms")
+	_check(both_times.get(0) == 8000 and both_times.get(1) == 8000 and both_times.get(2) == 8000 and both_times.get(3) == 3000,
+		"dust trap + boulder toss stack: front 3 guards at 8000ms, 4th at 3000ms")
 
-	# #18 Boulder Toss (enemy camp side: CAMP_ROCKS). Use tanky front so all 4 survive past 4000ms.
+	# #18 Boulder Toss (enemy camp side: CAMP_ROCKS). Use tanky front so all 4 survive past 8000ms.
 	var rocks := Battle.simulate_battle(_state(["TROLL", "SKELETON", "SKELETON", "GOBLIN"], []), rules, {
 		"mode": "camp", "camp_id": "CAMP_ROCKS",
 	})
@@ -284,9 +319,9 @@ func _test_dust_trap_and_boulder_toss() -> void:
 	for e in rocks.encounters[0].events:
 		if e.side == 0 and not p_first.has(e.actor):
 			p_first[e.actor] = e.time
-	# Troll (3000+3000=6000), Skeleton (2000+3000=5000), Skeleton (5000), 4th Goblin unstunned (1000).
-	_check(p_first.get(0) == 6000 and p_first.get(1) == 5000 and p_first.get(2) == 5000 and p_first.get(3) == 1000,
-		"boulder toss (camp enemy): front 3 stunned +3000ms (6000/5000/5000), 4th goblin acts at 1000ms")
+	# Troll (3000+5000=8000), Skeleton (2000+5000=7000), Skeleton (7000), 4th Goblin unstunned (1000).
+	_check(p_first.get(0) == 8000 and p_first.get(1) == 7000 and p_first.get(2) == 7000 and p_first.get(3) == 1000,
+		"boulder toss (camp enemy): front 3 stunned +5000ms (8000/7000/7000), 4th goblin acts at 1000ms")
 
 
 func _test_acquisition_order_independence() -> void:

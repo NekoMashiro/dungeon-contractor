@@ -216,7 +216,7 @@
       "hp": 550,
       "attack": 120,
       "armor": 20,
-      "interval_ms": 2000,
+      "interval_ms": 1800,
       "population": 2,
       "labor": 1,
       "maintenance": 0
@@ -224,7 +224,7 @@
     "TROLL": {
       "name": "巨魔",
       "hp": 1250,
-      "attack": 200,
+      "attack": 260,
       "armor": 40,
       "interval_ms": 3000,
       "population": 4,
@@ -303,9 +303,10 @@
       "hp": 280,
       "attack": 40,
       "armor": 0,
-      "interval_ms": 1100,
-      "ability": "front",
-      "target_count": 3
+      "interval_ms": 1200,
+      "ability": "priority_armor_le",
+      "target_count": 3,
+      "effect": 20
     },
     "EXECUTIONER": {
       "name": "处刑人",
@@ -459,6 +460,7 @@
           "GUARD",
           "GUARD",
           "EXECUTIONER",
+          "ARCHER",
           "ARCHER",
           "ARCHER",
           "ARCHER",
@@ -931,9 +933,9 @@
       "pool": "SHOP",
       "params": [
         1,
-        10
+        20
       ],
-      "desc": "开场时我方最前1名怪物本场+10护甲"
+      "desc": "开场时我方最前1名怪物本场+20护甲"
     },
     "SHOP_WHETSTONE": {
       "order": 10,
@@ -941,19 +943,20 @@
       "pool": "SHOP",
       "params": [
         2,
-        25
+        20
       ],
-      "desc": "开场时我方最后2名怪物本场各+25攻击"
+      "desc": "开场时我方最后2名怪物本场各+20攻击"
     },
     "SHOP_ARMOR_WEDGE": {
       "order": 11,
-      "name": "破甲楔",
+      "name": "破甲锥",
       "pool": "SHOP",
       "params": [
         1,
-        15
+        30,
+        50
       ],
-      "desc": "开场时最前1名敌方单位本场-15护甲，最低为0"
+      "desc": "开场时敌方最前1名单位本场-30护甲（最低为0），同时我方最前1名怪物本场+50攻击"
     },
     "SHOP_DULL_CURSE": {
       "order": 12,
@@ -999,9 +1002,10 @@
       "pool": "CAMP_2",
       "params": [
         2,
-        10
+        10,
+        30
       ],
-      "desc": "开场时摧毁敌方最前2名单位10点护甲，最低为0"
+      "desc": "开场时摧毁敌方最前2名单位10点护甲（最低为0），并各造成30点直接生命伤害（无视护甲与飘渺）"
     },
     "SHOP_DUST_TRAP": {
       "order": 17,
@@ -1018,9 +1022,9 @@
       "pool": "CAMP_1",
       "params": [
         3,
-        3000
+        5000
       ],
-      "desc": "开场时眩晕敌方最前3名单位3000ms"
+      "desc": "开场时眩晕敌方最前3名单位5000ms"
     },
     "CAMP_AMBUSH": {
       "order": 19,
@@ -1037,9 +1041,9 @@
       "pool": "CAMP_2",
       "params": [
         4,
-        200
+        180
       ],
-      "desc": "本队前4次造成生命伤害的攻击暴击（攻击提升至200%再减甲，腐蚀不计）"
+      "desc": "本队前4次造成生命伤害的攻击暴击（攻击提升至180%再减甲，腐蚀不计）"
     },
     "CAMP_ETHEREAL": {
       "order": 21,
@@ -1085,10 +1089,10 @@
       "name": "双生镜",
       "pool": "RUIN",
       "params": [
-        2000,
+        4000,
         25
       ],
-      "desc": "开场在首位身前召出镜像存在2000ms，25%攻/最大生命（向下取整），完整继承甲/间隔/技能"
+      "desc": "开场在首位身前召出镜像存在4000ms，25%攻/最大生命（向下取整），完整继承甲/间隔/技能"
     },
     "SHOP_FIREBALL_TRAP": {
       "order": 26,
@@ -1124,9 +1128,10 @@
       "name": "加速护符",
       "pool": "SHOP",
       "params": [
-        2
+        2,
+        80
       ],
-      "desc": "开场初始化后选我方最后2名在场单位0ms立即出手1次（无视眩晕）"
+      "desc": "开场初始化后选我方最后2名在场单位0ms立即出手1次（无视眩晕，最终生命伤害×80%向下取整）"
     },
     "RUIN_DEATH_DRUM": {
       "order": 30,
@@ -1337,5 +1342,5 @@
       ]
     }
   },
-  "digest": "7a4ab3ef68e3563aba6305097c8a51183e23572aa77d3f915de3a509e4b436b7"
+  "digest": "18a783c1a471a6c011ac7c8d67a90888c631f15074dee6483e4cc5c73824cd71"
 }

@@ -46,10 +46,14 @@ func _ints(arr: Array) -> Array:
 
 
 func _test_item6_workbook_values() -> void:
-	_check(_ints(rules.relics.SHOP_WHETSTONE.params) == [2, 25], "Item 6: SHOP_WHETSTONE params == [2, 25]")
-	_check(_ints(rules.relics.SHOP_ARMOR_WEDGE.params) == [1, 15], "Item 6: SHOP_ARMOR_WEDGE params == [1, 15]")
+	_check(_ints(rules.relics.SHOP_STEEL_SHIELD.params) == [1, 20], "Round 2: SHOP_STEEL_SHIELD params == [1, 20]")
+	_check(_ints(rules.relics.SHOP_WHETSTONE.params) == [2, 20], "Round 2: SHOP_WHETSTONE params == [2, 20]")
+	_check(str(rules.relics.SHOP_ARMOR_WEDGE.name) == "破甲锥" and _ints(rules.relics.SHOP_ARMOR_WEDGE.params) == [1, 30, 50],
+		"Round 2: SHOP_ARMOR_WEDGE (破甲锥) params == [1, 30, 50]")
+	_check(_ints(rules.relics.CAMP_SHATTER_CANNON.params) == [2, 10, 30], "Round 2: CAMP_SHATTER_CANNON params == [2, 10, 30]")
 	_check(_ints(rules.relics.SHOP_DUST_TRAP.params) == [1000], "Item 6: SHOP_DUST_TRAP params == [1000]")
 	_check(_ints(rules.relics.SHOP_FIREBALL_TRAP.params) == [2, 25, 200], "Item 6: SHOP_FIREBALL_TRAP params == [2, 25, 200]")
+	_check(_ints(rules.relics.SHOP_HASTE_CHARM.params) == [2, 80], "Round 2: SHOP_HASTE_CHARM params == [2, 80]")
 
 
 func _test_item3_month12_reminder_and_item2_notice() -> void:
@@ -230,8 +234,9 @@ func _test_item5_battle_replay_relic_targets() -> void:
 	root.add_child(ui1)
 	ui1.setup(dwarves, rules)
 	var shatter_logs: Array = ui1.log_entries.filter(func(r): return str(r.actor).contains("碎甲炮"))
-	_check(shatter_logs.size() == 1 and str(shatter_logs[0].target) == "我方骷髅战士等 2 名",
-		"Item 5: enemy CAMP_SHATTER_CANNON target is '我方骷髅战士等 2 名' (got: %s)" % str(shatter_logs[0].target if not shatter_logs.is_empty() else "NONE"))
+	_check(shatter_logs.size() == 1 and str(shatter_logs[0].target) == "我方骷髅战士等 2 名"
+		and str(shatter_logs[0].dmg) == "60" and str(shatter_logs[0].note).contains("直伤 30"),
+		"Item 5: enemy CAMP_SHATTER_CANNON target is '我方骷髅战士等 2 名', dmg=60, direct dmg 30 (got: %s)" % str(shatter_logs[0] if not shatter_logs.is_empty() else {}))
 	ui1.queue_free()
 
 	# 2. Enemy CAMP_ROCKS casts CAMP_BOULDER_TOSS on player's Troll + Skeleton + Skeleton + Goblin -> "我方巨魔等 3 名"
@@ -249,22 +254,26 @@ func _test_item5_battle_replay_relic_targets() -> void:
 		"Item 5: enemy CAMP_BOULDER_TOSS target is '我方巨魔等 3 名' (got: %s)" % str(boulder_logs[0].target if not boulder_logs.is_empty() else "NONE"))
 	ui2.queue_free()
 
-	# 3. Player casts SHOP_FIREBALL_TRAP (new 2-target 25%) + SHOP_ARMOR_WEDGE on Rogue + Guard + Archer
+	# 3. Player casts SHOP_FIREBALL_TRAP (new 2-target 25%) + SHOP_ARMOR_WEDGE (破甲锥) + SHOP_HASTE_CHARM on Rogue + Guard + Archer
 	var player_fx := Battle.simulate_battle({
 		"year": 1,
 		"units": [{"id": 1, "type": "ORC"}],
 		"squads": [[1]],
-		"relics": ["SHOP_ARMOR_WEDGE", "SHOP_FIREBALL_TRAP"],
+		"relics": ["SHOP_ARMOR_WEDGE", "SHOP_FIREBALL_TRAP", "SHOP_HASTE_CHARM"],
 	}, rules, {"mode": "invasion", "enemies": ["ROGUE", "GUARD", "ARCHER"]})
 	var ui3 := BattleUI.new()
 	root.add_child(ui3)
 	ui3.setup(player_fx, rules)
-	var wedge_logs: Array = ui3.log_entries.filter(func(r): return str(r.actor).contains("破甲楔"))
+	var wedge_logs: Array = ui3.log_entries.filter(func(r): return str(r.actor).contains("破甲锥"))
 	var fb_logs: Array = ui3.log_entries.filter(func(r): return str(r.actor).contains("火球陷阱"))
-	_check(wedge_logs.size() == 1 and str(wedge_logs[0].target) == "敌方盗贼",
-		"Item 5: player SHOP_ARMOR_WEDGE single target is '敌方盗贼' (got: %s)" % str(wedge_logs[0].target if not wedge_logs.is_empty() else "NONE"))
+	var haste_logs: Array = ui3.log_entries.filter(func(r): return str(r.actor).contains("加速护符"))
+	_check(wedge_logs.size() == 1 and str(wedge_logs[0].target) == "敌方盗贼" and str(wedge_logs[0].note).contains("+50"),
+		"Item 5: player SHOP_ARMOR_WEDGE (破甲锥) single target is '敌方盗贼' with +50 ally attack (got: %s)" % str(wedge_logs[0] if not wedge_logs.is_empty() else {}))
+	_check(int(ui3.attack[1]) == 170, "Item 5: BattleUI applies +50 ally attack from 破甲锥 to front Orc (120->170)")
 	_check(fb_logs.size() == 1 and str(fb_logs[0].target) == "敌方盗贼等 2 名" and str(fb_logs[0].dmg) == "187" and str(fb_logs[0].note).contains("82/105"),
 		"Item 5: player SHOP_FIREBALL_TRAP multi-target log is '敌方盗贼等 2 名', dmg=187 (82/105) (got: %s)" % str(fb_logs[0] if not fb_logs.is_empty() else {}))
+	_check(haste_logs.size() == 1 and str(haste_logs[0].note).contains("80%"),
+		"Item 5: player SHOP_HASTE_CHARM log notes 80% HP damage (got: %s)" % str(haste_logs[0] if not haste_logs.is_empty() else {}))
 	ui3.queue_free()
 
 	# 4. Enemy casts periodic CAMP_MIASMA on player -> target starts with "我方" (never "敌方全体"!)

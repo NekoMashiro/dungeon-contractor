@@ -97,6 +97,8 @@ static func ability_target(unit: Dictionary) -> String:
 			return "攻击护甲最低的敌人" if targets == 1 else "最多打 %d 名最低护甲敌人" % targets
 		"lowest_hp":
 			return "攻击剩余生命最低的敌人" if targets == 1 else "攻击剩余生命最低的 %d 名敌人" % targets
+		"priority_armor_le":
+			return "优先打护甲≤%d的%d名敌人" % [int(unit.get("effect", 0)), targets]
 		"rightmost":
 			return "优先攻击最右侧存活敌人"
 	if targets > 1:
@@ -129,6 +131,8 @@ static func ability_tiebreak(unit: Dictionary) -> String:
 			return "护甲相同则打更靠前的。"
 		"lowest_hp":
 			return "看当前生命值，不看比例。生命值相同则打更靠前的。"
+		"priority_armor_le":
+			return "先按前排选护甲≤%d的存活敌人。" % int(unit.get("effect", 0))
 	if targets > 1:
 		return "人数不够只打现有目标，不补位、不重复命中。"
 	return "只打存活目标。"
@@ -144,6 +148,8 @@ static func ability_lines(unit: Dictionary) -> Array:
 			lines.append("护甲降低只在本场战斗中有效。")
 		"stun":
 			lines.append("只延后仍存活目标的下次攻击，多次命中会叠加。")
+		"priority_armor_le":
+			lines.append("不足 %d 名时从前排补齐，不重复命中。" % maxi(1, int(unit.get("target_count", 1))))
 	if is_executioner(unit):
 		lines.append("首击也要等满间隔，伤害仍先扣护甲。")
 	return lines

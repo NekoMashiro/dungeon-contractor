@@ -78,8 +78,8 @@ func _test_ambush_both_sides_and_slime() -> void:
 
 
 func _test_deep_slash_both_sides_and_multi_target() -> void:
-	# #20 Deep Slash: first 4 HP-damaging attacks double attack (200% floor) BEFORE armor.
-	# Multi-target (Bat Swarm, 40 atk -> 80 crit vs 3 enemies) consumes only 1 charge for all 3 targets!
+	# #20 Deep Slash: first 4 HP-damaging attacks boost attack to 180% floor BEFORE armor.
+	# Multi-target (Bat Swarm, 40 atk -> floor(40*1.8)=72 crit vs 3 enemies) consumes only 1 charge for all 3 targets!
 	# Put a slow pacifist tank in front so Bat Swarm survives past 1000ms to fire its 1300ms volley.
 	var custom_t := rules.duplicate(true)
 	custom_t.monsters["SHIELD_WALL"] = {"hp": 2000, "attack": 1, "armor": 0, "interval_ms": 9000, "population": 1}
@@ -87,10 +87,10 @@ func _test_deep_slash_both_sides_and_multi_target() -> void:
 		"mode": "invasion", "enemies": ["SCOUT", "SCOUT", "SCOUT"],
 	})
 	var evs: Array = res.encounters[0].events.filter(func(e): return e.side == 0 and e.actor == 1)
-	# Volley 1 at 1300ms: all 3 scouts (10 armor) take 40*2 - 10 = 70 each, all marked crit, only 1 charge used.
-	_check(evs.size() >= 3 and evs[0].time == 1300 and evs[0].damage == 70 and evs[0].get("crit", false), "deep slash multi-target hit 1")
-	_check(evs.size() >= 3 and evs[1].time == 1300 and evs[1].damage == 70 and evs[1].get("crit", false), "deep slash multi-target hit 2")
-	_check(evs.size() >= 3 and evs[2].time == 1300 and evs[2].damage == 70 and evs[2].get("crit", false), "deep slash multi-target hit 3")
+	# Volley 1 at 1300ms: all 3 scouts (10 armor) take 72 - 10 = 62 each, all marked crit, only 1 charge used.
+	_check(evs.size() >= 3 and evs[0].time == 1300 and evs[0].damage == 62 and evs[0].get("crit", false), "deep slash multi-target hit 1")
+	_check(evs.size() >= 3 and evs[1].time == 1300 and evs[1].damage == 62 and evs[1].get("crit", false), "deep slash multi-target hit 2")
+	_check(evs.size() >= 3 and evs[2].time == 1300 and evs[2].damage == 62 and evs[2].get("crit", false), "deep slash multi-target hit 3")
 	# Check exact 4 volleys crit and 5th volley normal using tanky dummies.
 	var custom := rules.duplicate(true)
 	custom.heroes["DUMMY"] = {"hp": 2000, "attack": 1, "armor": 10, "interval_ms": 5000}
@@ -99,17 +99,17 @@ func _test_deep_slash_both_sides_and_multi_target() -> void:
 	})
 	var bat_hits: Array = res2.encounters[0].events.filter(func(e): return e.side == 0 and e.actor == 0)
 	# 4 volleys × 3 targets = 12 crit events; Slime corrodes all three 10-armor dummies by 4500ms!
-	# So at 5200ms (4th volley), dummies have 0 armor -> 80 crit dmg; at 6500ms (5th volley) -> 40 normal dmg!
-	_check(bat_hits[11].damage == 80 and bat_hits[11].get("crit", false), "deep slash: 4th volley still crits (80 vs 0 armor)")
+	# So at 5200ms (4th volley), dummies have 0 armor -> 72 crit dmg; at 6500ms (5th volley) -> 40 normal dmg!
+	_check(bat_hits[11].damage == 72 and bat_hits[11].get("crit", false), "deep slash: 4th volley still crits (72 vs 0 armor)")
 	_check(bat_hits[12].damage == 40 and not bat_hits[12].get("crit", false), "deep slash: 5th volley normal (40, slime did not spend charge)")
 
-	# Camp enemy side (CAMP_MURLOCS): first 4 attacks crit (90*2 = 180 before armor).
+	# Camp enemy side (CAMP_MURLOCS): first 4 attacks crit (floor(90*1.8) = 162 before armor).
 	var murlocs := Battle.simulate_battle(_state(["TROLL", "TROLL"], []), rules, {
 		"mode": "camp", "camp_id": "CAMP_MURLOCS",
 	})
 	var m_hits: Array = murlocs.encounters[0].events.filter(func(e): return e.side == 1)
-	# 5 sword murlocs swing at 1200ms vs Troll (40 armor): first 4 deal 180-40=140, 5th deals 90-40=50!
-	_check(m_hits[0].damage == 140 and m_hits[3].damage == 140, "camp murlocs: first 4 attacks crit (140 dmg)")
+	# 5 sword murlocs swing at 1200ms vs Troll (40 armor): first 4 deal 162-40=122, 5th deals 90-40=50!
+	_check(m_hits[0].damage == 122 and m_hits[3].damage == 122, "camp murlocs: first 4 attacks crit (122 dmg)")
 	_check(m_hits[4].damage == 50 and not m_hits[4].get("crit", false), "camp murlocs: 5th attack normal (50 dmg)")
 
 
@@ -137,13 +137,13 @@ func _test_ambush_plus_deep_slash_plus_ethereal() -> void:
 	_check(hits[6].damage == 80 and not hits[6].get("ambush", false),
 		"combo hit 7: normal armor applies -> 80 dmg")
 
-	# Without Ethereal: Ambush + Deep Slash = armor-ignoring 200% crit (120*2 = 240 dmg)!
+	# Without Ethereal: Ambush + Deep Slash = armor-ignoring 180% crit (floor(120*1.8) = 216 dmg)!
 	var no_eth := Battle.simulate_battle(_state(["ORC"], ["CAMP_AMBUSH", "CAMP_DEEP_SLASH"]), custom, {
 		"mode": "camp", "camp_id": "T_COMBO2", "enemies": ["SPIRIT"], "enemy_relics": [],
 	})
 	var h2: Array = no_eth.encounters[0].events.filter(func(e): return e.side == 0)
-	_check(h2[0].damage == 240 and h2[0].get("ambush", false) and h2[0].get("crit", false),
-		"ambush + deep slash without ethereal: 120*2 = 240 armor-ignoring crit")
+	_check(h2[0].damage == 216 and h2[0].get("ambush", false) and h2[0].get("crit", false),
+		"ambush + deep slash without ethereal: floor(120*1.8) = 216 armor-ignoring crit")
 	_check(h2[4].damage == 120 and h2[4].get("ambush", false) and not h2[4].get("crit", false),
 		"after 4 crits spent, 5th hit still has ambush (120)")
 

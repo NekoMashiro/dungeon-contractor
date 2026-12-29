@@ -297,7 +297,7 @@ static func _init_ctx() -> Dictionary:
 		"war_cry_bonus": [0, 0],
 		"ambush": [0, 0],
 		"deep_slash": [0, 0],
-		"deep_slash_pct": [200, 200],
+		"deep_slash_pct": [180, 180],
 		"ethereal": [0, 0],
 		"shell_chime_step": [0, 0],
 		"shell_chime_min": [100, 100],
@@ -311,7 +311,46 @@ static func _init_ctx() -> Dictionary:
 	}
 
 
-static func _apply_opening_static(teams: Array, ordered_relics: Array, rules: Dictionary, ctx: Dictionary, log: Array) -> void:
+static func _register_runtime_relics(ordered_relics: Array, rules: Dictionary, ctx: Dictionary) -> void:
+	for entry in ordered_relics:
+		var id: String = entry.id
+		var side: int = entry.side
+		match id:
+			"CAMP_AMBUSH":
+				ctx.ambush[side] += _relic_param(rules, id, 0, 6)
+			"CAMP_DEEP_SLASH":
+				ctx.deep_slash[side] += _relic_param(rules, id, 0, 4)
+				ctx.deep_slash_pct[side] = _relic_param(rules, id, 1, 180)
+			"CAMP_ETHEREAL":
+				ctx.ethereal[side] += _relic_param(rules, id, 0, 4)
+			"CAMP_SHELL_CHIME":
+				ctx.shell_chime_step[side] += _relic_param(rules, id, 0, 20)
+				ctx.shell_chime_min[side] = _relic_param(rules, id, 1, 100)
+			"CAMP_FLESH_SURGE":
+				var period := _relic_param(rules, id, 0, 1000)
+				ctx.flesh_period[side] = period
+				ctx.flesh_pct[side] = _relic_param(rules, id, 1, 1)
+				ctx.flesh_next[side] = period
+			"CAMP_MIASMA":
+				var period := _relic_param(rules, id, 0, 2500)
+				ctx.miasma_period[side] = period
+				ctx.miasma_delta[side] = _relic_param(rules, id, 1, 1)
+				ctx.miasma_next[side] = period
+			"RUIN_DEATH_DRUM":
+				ctx.death_drum_pct[side] = _relic_param(rules, id, 0, 80)
+
+
+static func _apply_opening_static(
+	teams: Array,
+	ordered_relics: Array,
+	rules: Dictionary,
+	next: Dictionary,
+	ctx: Dictionary,
+	encounter: Dictionary,
+	budget: int,
+	uses_lowest_hp: bool
+) -> String:
+	var log: Array = encounter.opening_events
 	for entry in ordered_relics:
 		var id: String = entry.id
 		var side: int = entry.side
@@ -321,7 +360,7 @@ static func _apply_opening_static(teams: Array, ordered_relics: Array, rules: Di
 		match id:
 			"SHOP_STEEL_SHIELD":
 				var count := _relic_param(rules, id, 0, 1)
-				var bonus := _relic_param(rules, id, 1, 10)
+				var bonus := _relic_param(rules, id, 1, 20)
 				var targets := _front_indices(allies, count)
 				for idx in targets:
 					allies[idx].armor += bonus
@@ -329,7 +368,7 @@ static func _apply_opening_static(teams: Array, ordered_relics: Array, rules: Di
 					log.append({"relic": id, "side": side, "targets": targets, "armor_delta": bonus})
 			"SHOP_WHETSTONE":
 				var count := _relic_param(rules, id, 0, 2)
-				var bonus := _relic_param(rules, id, 1, 12)
+				var bonus := _relic_param(rules, id, 1, 20)
 				var targets := _rear_indices(allies, count)
 				for idx in targets:
 					allies[idx].attack += bonus
@@ -337,12 +376,20 @@ static func _apply_opening_static(teams: Array, ordered_relics: Array, rules: Di
 					log.append({"relic": id, "side": side, "targets": targets, "attack_delta": bonus})
 			"SHOP_ARMOR_WEDGE":
 				var count := _relic_param(rules, id, 0, 1)
-				var amount := _relic_param(rules, id, 1, 10)
+				var amount := _relic_param(rules, id, 1, 30)
+				var ally_bonus := _relic_param(rules, id, 2, 0)
 				var targets := _front_indices(foes, count)
 				for idx in targets:
 					foes[idx].armor = maxi(0, foes[idx].armor - amount)
-				if not targets.is_empty():
-					log.append({"relic": id, "side": side, "targets": targets, "armor_delta": -amount})
+				var ally_targets: Array[int] = _front_indices(allies, 1) if ally_bonus > 0 else []
+				for idx in ally_targets:
+					allies[idx].attack += ally_bonus
+				if not targets.is_empty() or not ally_targets.is_empty():
+					var ev := {"relic": id, "side": side, "targets": targets, "armor_delta": -amount}
+					if ally_bonus > 0 and not ally_targets.is_empty():
+						ev["ally_targets"] = ally_targets
+						ev["attack_delta"] = ally_bonus
+					log.append(ev)
 			"SHOP_DULL_CURSE":
 				var count := _relic_param(rules, id, 0, 2)
 				var amount := _relic_param(rules, id, 1, 8)
@@ -405,14 +452,43 @@ static func _apply_opening_static(teams: Array, ordered_relics: Array, rules: Di
 			"CAMP_SHATTER_CANNON":
 				var count := _relic_param(rules, id, 0, 2)
 				var amount := _relic_param(rules, id, 1, 10)
+				var direct_dmg := _relic_param(rules, id, 2, 0)
 				var targets := _front_indices(foes, count)
+				var hits: Array = []
+				var killed_indices: Array[int] = []
 				for idx in targets:
-					foes[idx].armor = maxi(0, foes[idx].armor - amount)
+					var victim: Dictionary = foes[idx]
+					var armor_lost := mini(victim.armor, amount)
+					victim.armor -= armor_lost
+					var dmg := mini(victim.hp, direct_dmg) if direct_dmg > 0 else 0
+					victim.hp -= dmg
+					if side == 0:
+						encounter.damage += dmg
+					if victim.hp == 0:
+						killed_indices.append(idx)
+					if direct_dmg > 0:
+						hits.append({
+							"target": idx, "damage": dmg, "armor_lost": armor_lost,
+							"hp": victim.hp, "killed": victim.hp == 0,
+						})
+				encounter.remaining = _living_hp(teams[1])
 				if not targets.is_empty():
-					log.append({"relic": id, "side": side, "targets": targets, "armor_delta": -amount})
+					var ev := {"relic": id, "side": side, "targets": targets, "armor_delta": -amount}
+					if direct_dmg > 0:
+						ev["direct_damage"] = direct_dmg
+						ev["hits"] = hits
+					log.append(ev)
+				if not killed_indices.is_empty():
+					var front := [_first_active(teams[0]), _first_active(teams[1])]
+					var drum_err := _trigger_death_drums(
+						0, enemy_side, killed_indices, teams, front, next, ctx, encounter, budget, uses_lowest_hp
+					)
+					if not drum_err.is_empty():
+						return drum_err
+	return ""
 
 
-static func _apply_opening_timing_and_runtime(teams: Array, ordered_relics: Array, rules: Dictionary, next: Dictionary, ctx: Dictionary, log: Array) -> void:
+static func _apply_opening_timing(teams: Array, ordered_relics: Array, rules: Dictionary, next: Dictionary, log: Array) -> void:
 	for entry in ordered_relics:
 		var id: String = entry.id
 		var side: int = entry.side
@@ -420,7 +496,7 @@ static func _apply_opening_timing_and_runtime(teams: Array, ordered_relics: Arra
 		var foes: Array = teams[enemy_side]
 		match id:
 			"SHOP_DUST_TRAP":
-				var delay := _relic_param(rules, id, 0, 500)
+				var delay := _relic_param(rules, id, 0, 1000)
 				var targets := _active_indices(foes)
 				for idx in targets:
 					next[foes[idx].id] += delay
@@ -428,34 +504,12 @@ static func _apply_opening_timing_and_runtime(teams: Array, ordered_relics: Arra
 					log.append({"relic": id, "side": side, "targets": targets, "delay_ms": delay})
 			"CAMP_BOULDER_TOSS":
 				var count := _relic_param(rules, id, 0, 3)
-				var delay := _relic_param(rules, id, 1, 3000)
+				var delay := _relic_param(rules, id, 1, 5000)
 				var targets := _front_indices(foes, count)
 				for idx in targets:
 					next[foes[idx].id] += delay
 				if not targets.is_empty():
 					log.append({"relic": id, "side": side, "targets": targets, "delay_ms": delay})
-			"CAMP_AMBUSH":
-				ctx.ambush[side] += _relic_param(rules, id, 0, 6)
-			"CAMP_DEEP_SLASH":
-				ctx.deep_slash[side] += _relic_param(rules, id, 0, 4)
-				ctx.deep_slash_pct[side] = _relic_param(rules, id, 1, 200)
-			"CAMP_ETHEREAL":
-				ctx.ethereal[side] += _relic_param(rules, id, 0, 4)
-			"CAMP_SHELL_CHIME":
-				ctx.shell_chime_step[side] += _relic_param(rules, id, 0, 20)
-				ctx.shell_chime_min[side] = _relic_param(rules, id, 1, 100)
-			"CAMP_FLESH_SURGE":
-				var period := _relic_param(rules, id, 0, 1000)
-				ctx.flesh_period[side] = period
-				ctx.flesh_pct[side] = _relic_param(rules, id, 1, 1)
-				ctx.flesh_next[side] = period
-			"CAMP_MIASMA":
-				var period := _relic_param(rules, id, 0, 2500)
-				ctx.miasma_period[side] = period
-				ctx.miasma_delta[side] = _relic_param(rules, id, 1, 1)
-				ctx.miasma_next[side] = period
-			"RUIN_DEATH_DRUM":
-				ctx.death_drum_pct[side] = _relic_param(rules, id, 0, 80)
 
 
 static func _apply_opening_special(
@@ -471,6 +525,8 @@ static func _apply_opening_special(
 	# Fixed sequence per §4.2: #25 Twin Mirror -> #26 Fireball -> #27 Banish -> #28 Ash Battery -> #29 Haste Charm.
 	var log: Array = encounter.opening_events
 	for entry in ordered_relics:
+		if not _has_any_living(teams[0]) or not _has_any_living(teams[1]):
+			break
 		var id: String = entry.id
 		var side: int = entry.side
 		var enemy_side := 1 - side
@@ -481,7 +537,7 @@ static func _apply_opening_special(
 				var first_idx := _first_active(allies)
 				if first_idx < 0:
 					continue
-				var duration := _relic_param(rules, id, 0, 2000)
+				var duration := _relic_param(rules, id, 0, 4000)
 				var pct := _relic_param(rules, id, 1, 25)
 				var orig: Dictionary = allies[first_idx]
 				# Copy post-opening stats INCLUDING War Cry (at t=0), then mark skip_war_cry so it never double-counts.
@@ -573,10 +629,11 @@ static func _apply_opening_special(
 						return drum_err
 			"SHOP_HASTE_CHARM":
 				var count := _relic_param(rules, id, 0, 2)
+				var dmg_pct := _relic_param(rules, id, 1, 100)
 				var actors := _rear_indices(allies, count)
 				if actors.is_empty():
 					continue
-				log.append({"relic": id, "side": side, "actors": actors.duplicate()})
+				log.append({"relic": id, "side": side, "actors": actors.duplicate(), "damage_pct": dmg_pct})
 				var front := [_first_active(teams[0]), _first_active(teams[1])]
 				for actor_idx in actors:
 					if not _has_any_living(teams[0]) or not _has_any_living(teams[1]):
@@ -586,7 +643,7 @@ static func _apply_opening_special(
 					var unit: Dictionary = allies[actor_idx]
 					var old_interval: int = unit.interval
 					var atk_res := _resolve_attack(
-						0, side, actor_idx, teams, front, next, ctx, encounter, budget, uses_lowest_hp, 100, {"haste_charm": true}
+						0, side, actor_idx, teams, front, next, ctx, encounter, budget, uses_lowest_hp, dmg_pct, {"haste_charm": true}
 					)
 					if not atk_res.error.is_empty():
 						return atk_res.error
@@ -646,6 +703,21 @@ static func _targets(source: Dictionary, enemies: Array, front: int) -> Array[in
 					targets.insert(slot, i)
 					if targets.size() > source.target_count:
 						targets.pop_back()
+		"priority_armor_le":
+			# Pass 1: active enemies with armor <= effect, front-to-back without re-sorting.
+			var threshold: int = source.effect
+			for i in range(front, enemies.size()):
+				if _is_active(enemies[i]) and enemies[i].armor <= threshold:
+					targets.append(i)
+					if targets.size() == source.target_count:
+						break
+			# Pass 2: if fewer than target_count, fill remaining slots front-to-back from armor > threshold.
+			if targets.size() < source.target_count:
+				for i in range(front, enemies.size()):
+					if _is_active(enemies[i]) and enemies[i].armor > threshold:
+						targets.append(i)
+						if targets.size() == source.target_count:
+							break
 		_:
 			for i in range(front, enemies.size()):
 				if _is_active(enemies[i]):
@@ -941,12 +1013,16 @@ static func _fight(encounter: Dictionary, budget: int, rules: Dictionary, player
 
 	var ctx := _init_ctx()
 	var ordered_relics := _merged_relics(player_relics, enemy_relics, rules)
-	_apply_opening_static(teams, ordered_relics, rules, ctx, encounter.opening_events)
+	_register_runtime_relics(ordered_relics, rules, ctx)
+	var static_err := _apply_opening_static(teams, ordered_relics, rules, next, ctx, encounter, budget, uses_lowest_hp)
+	if not static_err.is_empty():
+		return static_err
 	encounter.remaining = _living_hp(teams[1])
-	_apply_opening_timing_and_runtime(teams, ordered_relics, rules, next, ctx, encounter.opening_events)
-	var special_err := _apply_opening_special(teams, ordered_relics, rules, next, ctx, encounter, budget, uses_lowest_hp)
-	if not special_err.is_empty():
-		return special_err
+	if _has_any_living(teams[0]) and _has_any_living(teams[1]):
+		_apply_opening_timing(teams, ordered_relics, rules, next, encounter.opening_events)
+		var special_err := _apply_opening_special(teams, ordered_relics, rules, next, ctx, encounter, budget, uses_lowest_hp)
+		if not special_err.is_empty():
+			return special_err
 
 	var front := [_first_active(teams[0]), _first_active(teams[1])]
 	var check_progress := true

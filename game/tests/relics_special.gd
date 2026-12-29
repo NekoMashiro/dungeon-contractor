@@ -66,19 +66,19 @@ func _test_twin_mirror_copy_war_cry_and_expiry() -> void:
 	var orig: Dictionary = enc.monsters[1]
 	# Original Goblin:
 	# - HP: 220 + floor(30%) 66 = 286 -> Mirror HP = floor(286 * 25%) = 71
-	# - Armor: 0 + 10 (Steel Shield) = 10 -> Mirror Armor = 10
-	# - Attack: 50 + 25 (Whetstone) = 75, plus War Cry +20 at t=0 = 95 -> Mirror Attack = floor(95 * 25%) = 23
+	# - Armor: 0 + 20 (Steel Shield) = 20 -> Mirror Armor = 20
+	# - Attack: 50 + 20 (Whetstone) = 70, plus War Cry +20 at t=0 = 90 -> Mirror Attack = floor(90 * 25%) = 22
 	_check(mirror.get("is_mirror", false) and not orig.get("is_mirror", false), "mirror inserted at index 0 in front of original")
-	_check(mirror.max_hp == 71 and mirror.attack == 23 and mirror.armor == 10 and mirror.interval == 1000,
-		"mirror inherits 25% post-opening HP (71), 25% post-War-Cry atk (23), full armor (10) & interval (1000)")
-	# Mirror ignores Boulder Toss stun -> attacks at 1000ms for 23 (NOT 43! War Cry not double-applied).
-	# Original WAS stunned +3000ms -> first attacks at 4000ms!
-	# At 2000ms, Mirror expires FIRST so it does NOT swing at 2000ms and does NOT trigger Death Drum!
+	_check(mirror.max_hp == 71 and mirror.attack == 22 and mirror.armor == 20 and mirror.interval == 1000,
+		"mirror inherits 25% post-opening HP (71), 25% post-War-Cry atk (22), full armor (20) & interval (1000)")
+	# Mirror ignores Boulder Toss stun -> attacks at 1000/2000/3000ms for 22 (NOT 42! War Cry not double-applied).
+	# Original WAS stunned +5000ms -> first attacks at 6000ms!
+	# At 4000ms, Mirror expires FIRST so it does NOT swing at 4000ms and does NOT trigger Death Drum!
 	var mirror_hits: Array = enc.events.filter(func(e): return e.side == 0 and e.actor == 0)
 	var orig_hits: Array = enc.events.filter(func(e): return e.side == 0 and e.actor == 1)
-	_check(mirror_hits.size() == 1 and mirror_hits[0].time == 1000 and mirror_hits[0].damage == 23,
-		"mirror swings once at 1000ms for 23 (no double war cry) and expires before 2000ms attack")
-	_check(orig_hits[0].time == 4000, "original goblin keeps +3000ms boulder stun (acts at 4000ms)")
+	_check(mirror_hits.size() == 3 and mirror_hits[0].time == 1000 and mirror_hits[2].time == 3000 and mirror_hits[0].damage == 22,
+		"mirror swings at 1000/2000/3000ms for 22 (no double war cry) and expires before 4000ms attack")
+	_check(orig_hits[0].time == 6000, "original goblin keeps +5000ms boulder stun (acts at 6000ms)")
 	var mirror_drums: Array = enc.events.filter(func(e): return e.side == 0 and e.actor == 0 and e.get("death_drum", false))
 	_check(mirror_drums.is_empty(), "mirror expiry never triggers death drum")
 
@@ -108,13 +108,13 @@ func _test_twin_mirror_shared_charges_heal_and_shell_chime() -> void:
 	# t=500: Chipper hits Mirror (55 -> 35 HP).
 	# t=1000: Flesh Surge heals Mirror FIRST (ceil(55*1%) = +1 -> 36 HP), then Mirror attacks with Ambush (#1 of 6, 12 dmg ignoring 50 armor),
 	#         then Original attacks with Ambush (#2 of 6, 50 dmg), then Chipper hits Mirror (36 -> 16 HP).
-	# Shell Chime: Mirror interval becomes 980ms -> next attack at 1980ms (< 2000ms expiry!), consuming Ambush #3!
+	# Shell Chime: Mirror interval becomes 980ms -> 1980ms -> 2940ms (mirror lasts 4000ms, dies at 3000ms to Chipper).
 	var p_events: Array = res.encounters[0].periodic_events.filter(func(e): return e.relic == "CAMP_FLESH_SURGE" and e.time == 1000)
 	_check(not p_events.is_empty() and p_events[0].heals[0].index == 0 and p_events[0].heals[0].amount == 1,
 		"mirror receives Flesh Surge heal (+1 HP at 1000ms)")
 	var m_hits: Array = res.encounters[0].events.filter(func(e): return e.side == 0 and e.actor == 0)
-	_check(m_hits.size() == 2 and m_hits[0].time == 1000 and m_hits[1].time == 1980,
-		"mirror accelerates independently via Shell Chime (1000ms -> 1980ms before 2000ms expiry)")
+	_check(m_hits.size() == 3 and m_hits[0].time == 1000 and m_hits[1].time == 1980 and m_hits[2].time == 2940,
+		"mirror accelerates independently via Shell Chime (1000ms -> 1980ms -> 2940ms within 4000ms lifetime)")
 	# Total Ambush attacks across Mirror + Original must be exactly 6 (shared pool)!
 	var ambush_hits: Array = res.encounters[0].events.filter(func(e): return e.side == 0 and e.get("ambush", false))
 	_check(ambush_hits.size() == 6, "mirror and original share the exact 6-charge Ambush pool")
@@ -149,8 +149,8 @@ func _test_opening_sequence_fireball_banish_ash_haste() -> void:
 	_check(ash_targets == [[1, 30, 285], [2, 60, 220]],
 		"ash battery skips banished Rogue, hits Guard for 30 (285) and Archer for 60 (220)")
 	var haste_ev: Array = res.encounters[0].events.filter(func(e): return e.time == 0 and e.get("haste_charm", false))
-	_check(haste_ev.size() == 1 and haste_ev[0].target == 1 and haste_ev[0].damage == 90,
-		"haste charm at 0ms hits Guard (index 1, current front) for 120-30=90")
+	_check(haste_ev.size() == 1 and haste_ev[0].target == 1 and haste_ev[0].damage == 72,
+		"haste charm at 0ms hits Guard (index 1, current front) for floor((120-30)*80%) = 72")
 
 	# Verify solo target (only 1 enemy -> hits once) and 200 cap per target on >=800 HP enemies!
 	var solo_res := Battle.simulate_battle(_state(["TROLL"], ["SHOP_FIREBALL_TRAP"]), rules, {
@@ -232,15 +232,28 @@ func _test_haste_charm_mirror_boulder_and_shell_chime() -> void:
 	_check(h0_two.size() == 2 and h0_two[0].actor == 1 and h0_two[1].actor == 2,
 		"haste charm + mirror (>=2 originals): mirror (0) excluded; rear 2 originals (1, 2) act at 0ms")
 
-	# Boulder Toss (+3000ms) + Haste Charm (0ms) + Shell Chime (-20ms) on Goblin (1000ms).
+	# Boulder Toss (+5000ms) + Haste Charm (0ms, 80% dmg) + Shell Chime (-20ms) on Goblin (1000ms).
 	var stunned := Battle.simulate_battle(
 		_state(["GOBLIN"], ["SHOP_HASTE_CHARM", "CAMP_SHELL_CHIME"]),
 		custom,
 		{"mode": "invasion", "enemies": ["DUM"], "enemy_relics": ["CAMP_BOULDER_TOSS"]}
 	)
 	var g_times: Array = stunned.encounters[0].events.filter(func(e): return e.side == 0).map(func(e): return e.time)
-	_check(g_times.slice(0, 3) == [0, 3980, 4940],
-		"haste charm bypasses boulder stun at 0ms, next normal attack at 3980ms (980+3000), then 4940ms (+960)")
+	_check(g_times.slice(0, 3) == [0, 5980, 6940],
+		"haste charm bypasses boulder stun at 0ms, next normal attack at 5980ms (980+5000), then 6940ms (+960)")
+
+	# Haste Charm 80% floor stacks after Deep Slash 180% crit & armor, and does NOT reduce Slime corrosion!
+	var crit_haste := Battle.simulate_battle(
+		_state(["ORC", "SLIME"], ["CAMP_DEEP_SLASH", "SHOP_HASTE_CHARM"]),
+		rules,
+		{"mode": "invasion", "enemies": ["KNIGHT"]}
+	)
+	var ch0: Array = crit_haste.encounters[0].events.filter(func(e): return e.time == 0 and e.get("haste_charm", false))
+	# Orc: floor(120*180/100) = 216, vs Knight 40 armor = 176 -> floor(176*80/100) = 140!
+	# Slime: full 10 armor corroded, 0 HP dmg!
+	_check(ch0.size() == 2 and ch0[0].actor == 0 and ch0[0].damage == 140
+		and ch0[1].actor == 1 and ch0[1].damage == 0 and ch0[1].get("armor_lost", 0) == 10,
+		"haste charm 80% applies after crit & armor (140) and leaves slime corrosion at full 10")
 
 
 func _test_death_drum_stunned_multikill_mirror_and_effects() -> void:
@@ -274,21 +287,25 @@ func _test_death_drum_stunned_multikill_mirror_and_effects() -> void:
 
 
 func _test_opening_direct_damage_bypasses_ethereal() -> void:
-	# §4.2: Fireball & Ash Battery are opening direct damage -> NOT blocked by Ethereal AND do NOT spend Ethereal charges!
+	# §4.2: Shatter Cannon, Fireball & Ash Battery are opening direct damage -> NOT blocked by Ethereal AND do NOT spend Ethereal charges!
 	# Haste Charm IS an attack action -> blocked by Ethereal and spends 1 charge!
 	var res := Battle.simulate_battle(
-		_state(["ORC"], ["SHOP_FIREBALL_TRAP", "RUIN_ASH_BATTERY", "SHOP_HASTE_CHARM"]),
+		_state(["ORC"], ["CAMP_SHATTER_CANNON", "SHOP_FIREBALL_TRAP", "RUIN_ASH_BATTERY", "SHOP_HASTE_CHARM"]),
 		rules,
 		{"mode": "camp", "camp_id": "CAMP_GHOSTS"}
 	)
 	var opens: Array = res.encounters[0].opening_events
 	# Ghost: 280 HP, 0 armor.
-	# Fireball: front 2 Ghosts each take floor(280*25/100) = 70 -> Ghost[0..1] 280->210 (NOT blocked!).
-	# Ash Battery: 60 to all 10 Ghosts -> Ghost[0..1] 210->150, Ghost[2..9] 280->220 (NOT blocked!).
-	var fb_eth: Array = opens[0].hits.map(func(h): return [h.target, h.damage, h.hp])
-	_check(opens[0].relic == "SHOP_FIREBALL_TRAP" and fb_eth == [[0, 70, 210], [1, 70, 210]],
-		"fireball ignores Ethereal and deals 70 each to Ghost[0] & Ghost[1]")
-	_check(opens[1].relic == "RUIN_ASH_BATTERY" and opens[1].hits.size() == 10 and opens[1].hits[0].damage == 60,
+	# 1. Shatter Cannon (#16): front 2 Ghosts each take 30 direct HP dmg -> Ghost[0..1] 280->250 (NOT blocked!).
+	# 2. Fireball (#26): front 2 Ghosts each take floor(250*25/100) = 62 -> Ghost[0..1] 250->188 (NOT blocked!).
+	# 3. Ash Battery (#28): 60 to all 10 Ghosts -> Ghost[0..1] 188->128, Ghost[2..9] 280->220 (NOT blocked!).
+	var sc_eth: Array = opens[0].hits.map(func(h): return [h.target, h.damage, h.hp])
+	_check(opens[0].relic == "CAMP_SHATTER_CANNON" and sc_eth == [[0, 30, 250], [1, 30, 250]],
+		"shatter cannon ignores Ethereal and deals 30 direct dmg each to Ghost[0] & Ghost[1]")
+	var fb_eth: Array = opens[1].hits.map(func(h): return [h.target, h.damage, h.hp])
+	_check(opens[1].relic == "SHOP_FIREBALL_TRAP" and fb_eth == [[0, 62, 188], [1, 62, 188]],
+		"fireball ignores Ethereal and deals 62 each to Ghost[0] & Ghost[1] after Shatter Cannon")
+	_check(opens[2].relic == "RUIN_ASH_BATTERY" and opens[2].hits.size() == 10 and opens[2].hits[0].damage == 60,
 		"ash battery ignores Ethereal and hits all 10 Ghosts for 60")
 	# Haste Charm at 0ms IS blocked by Ethereal (#1 of 4 charges), so subsequent 3 normal attacks are blocked and 4th normal attack deals full dmg!
 	var p_hits: Array = res.encounters[0].events.filter(func(e): return e.side == 0)

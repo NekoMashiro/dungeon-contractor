@@ -33,8 +33,8 @@ func _derive_1x_baseline(src: Dictionary) -> Dictionary:
 			u.hp = int(u.hp) / 10
 			u.attack = int(u.attack) / 10
 			u.armor = int(u.armor) / 10
-			if str(u.get("ability", "")) == "corrode":
-				_check(int(u.effect) % 10 == 0, "%s.%s corrode effect is multiple of 10" % [group, key])
+			if str(u.get("ability", "")) in ["corrode", "priority_armor_le"]:
+				_check(int(u.effect) % 10 == 0, "%s.%s %s effect is multiple of 10" % [group, key, u.ability])
 				u.effect = int(u.effect) / 10
 	return base
 
@@ -56,8 +56,8 @@ func _check_tables() -> void:
 			_check(int(cur.attack) == int(old.attack) * 10, "%s.%s attack 10x" % [group, key])
 			_check(int(cur.armor) == int(old.armor) * 10, "%s.%s armor 10x" % [group, key])
 			_check(int(cur.interval_ms) == int(old.interval_ms), "%s.%s interval unchanged" % [group, key])
-			if str(old.get("ability", "")) == "corrode":
-				_check(int(cur.effect) == int(old.effect) * 10, "%s.%s corrode effect 10x" % [group, key])
+			if str(old.get("ability", "")) in ["corrode", "priority_armor_le"]:
+				_check(int(cur.effect) == int(old.effect) * 10, "%s.%s %s effect 10x" % [group, key, old.ability])
 			else:
 				_check(int(cur.get("effect", 0)) == int(old.get("effect", 0)), "%s.%s effect unchanged" % [group, key])
 

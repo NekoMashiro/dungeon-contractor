@@ -13,6 +13,7 @@ var rules: Dictionary
 func _initialize() -> void:
 	rules = JSON.parse_string(FileAccess.get_file_as_string("res://data/rules.json"))
 	_test_rightmost_targeting()
+	_test_archer_priority_armor_le()
 	_test_front_armor_break_order_and_floor()
 	_test_front_armor_break_unlocks_damage()
 	_test_pulsing_flesh_front_three()
@@ -73,6 +74,58 @@ func _test_rightmost_targeting() -> void:
 	_check(hook_hits[1] == [2000, 1, 90, false], "rightmost: second hit retargets index 1")
 	_check(hook_hits[2] == [3000, 1, 60, true], "rightmost: third hit kills index 1")
 	_check(hook_hits[3] == [4000, 0, 90, false], "rightmost: fourth hit retargets index 0")
+
+
+func _test_archer_priority_armor_le() -> void:
+	# Global Archer rule (Round 2): 1200ms interval, priority_armor_le (<=20 armor front-to-back, no re-sort, fallback front-to-back, no duplicates).
+	_check(int(rules.heroes.ARCHER.interval_ms) == 1200 and str(rules.heroes.ARCHER.ability) == "priority_armor_le"
+		and int(rules.heroes.ARCHER.target_count) == 3 and int(rules.heroes.ARCHER.effect) == 20,
+		"archer global config: 1200ms, priority_armor_le, target_count=3, effect=20")
+	# 1. Mixed armor [40 (TROLL), 20 (ORC), 0 (GOBLIN), 10 (M10), 0 (GOBLIN)]:
+	#    Must pick indices 1 (20), 2 (0), 3 (10) in front-to-back order (NOT re-sorted to 2,4,3; includes ==20!).
+	var custom_a := rules.duplicate(true)
+	custom_a.monsters["M10"] = {"hp": 300, "attack": 10, "armor": 10, "interval_ms": 5000, "population": 1}
+	var res1 := Battle.simulate_battle(_make_state(["TROLL", "ORC", "GOBLIN", "M10", "GOBLIN"]), custom_a, {
+		"mode": "invasion", "enemies": ["ARCHER"],
+	})
+	var a1: Array = res1.encounters[0].events.filter(func(e): return e.side == 1 and e.time == 1200)
+	_check(a1.size() == 3 and a1.map(func(e): return e.target) == [1, 2, 3],
+		"archer priority_armor_le: picks <=20 front-to-back [1(20), 2(0), 3(10)] without re-sorting")
+	_check(a1[0].damage == 20 and a1[1].damage == 40 and a1[2].damage == 30,
+		"archer priority_armor_le damages: 40-20=20, 40-0=40, 40-10=30")
+
+	# 2. Fewer than 3 low-armor units [40 (TROLL), 30 (SKELETON), 10 (BAT_SWARM), 40 (TROLL)]:
+	#    Pass 1 picks [2 (armor 10)]; Pass 2 fills front-to-back from >20 -> [0, 1] => final [2, 0, 1].
+	var res2 := Battle.simulate_battle(_make_state(["TROLL", "SKELETON", "BAT_SWARM", "TROLL"]), rules, {
+		"mode": "invasion", "enemies": ["ARCHER"],
+	})
+	var a2: Array = res2.encounters[0].events.filter(func(e): return e.side == 1 and e.time == 1200)
+	_check(a2.size() == 3 and a2.map(func(e): return e.target) == [2, 0, 1],
+		"archer priority_armor_le fallback: picks [2] then fills front-to-back [0, 1] without duplicates")
+
+	# 3. Fewer than 3 total enemies [40 (TROLL), 30 (SKELETON)]: only 2 distinct hits, no double-hit.
+	var res3 := Battle.simulate_battle(_make_state(["TROLL", "SKELETON"]), rules, {
+		"mode": "invasion", "enemies": ["ARCHER"],
+	})
+	var a3: Array = res3.encounters[0].events.filter(func(e): return e.side == 1 and e.time == 1200)
+	_check(a3.size() == 2 and a3.map(func(e): return e.target) == [0, 1],
+		"archer priority_armor_le with 2 enemies: hits [0, 1] once each")
+
+	# 4. Dynamic armor drop: enemy Shatter Cannon strips front Skeleton (30->20) -> now <=20 so Archer prioritizes index 0!
+	var res4 := Battle.simulate_battle(_make_state(["SKELETON", "GOBLIN", "GOBLIN", "GOBLIN"]), rules, {
+		"mode": "invasion", "enemies": ["ARCHER"], "enemy_relics": ["CAMP_SHATTER_CANNON"],
+	})
+	var a4: Array = res4.encounters[0].events.filter(func(e): return e.side == 1 and e.time == 1200)
+	_check(a4.size() == 3 and a4.map(func(e): return e.target) == [0, 1, 2],
+		"archer priority_armor_le reacts dynamically after armor drops to 20")
+
+	# 5. Y3_VOLLEY wave has 11 heroes with 5 archers.
+	var y3_volley := {}
+	for w in rules.wave_pools["3"]:
+		if w.id == "Y3_VOLLEY":
+			y3_volley = w
+	_check(y3_volley.get("heroes", []).size() == 11 and y3_volley.get("heroes", []).count("ARCHER") == 5,
+		"Y3_VOLLEY has 11 heroes including 5 ARCHER units")
 
 
 func _test_front_armor_break_order_and_floor() -> void:

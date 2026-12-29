@@ -222,7 +222,35 @@ func _apply_opening(e: Dictionary) -> void:
 				if ti < teams[side].size():
 					var uid: int = teams[side][ti].id
 					armor[uid] = int(armor[uid]) + delta
-		"SHOP_ARMOR_WEDGE", "CAMP_SHATTER_CANNON":
+		"SHOP_ARMOR_WEDGE":
+			var sh := _mirror_shift(foe)
+			var delta := int(e.get("armor_delta", 0))
+			var hit_indices: Array = []
+			for idx in e.get("targets", []):
+				var ti := int(idx) + sh
+				if ti < teams[foe].size():
+					var uid: int = teams[foe][ti].id
+					var lost := mini(int(armor[uid]), maxi(0, -delta))
+					armor[uid] = maxi(0, int(armor[uid]) + delta)
+					if lost > 0:
+						_flash_unit(uid, 0, "破甲", 0, 0, lost)
+					hit_indices.append(ti)
+			var ally_sh := _mirror_shift(side)
+			var atk_delta := int(e.get("attack_delta", 0))
+			var ally_indices: Array = []
+			for idx in e.get("ally_targets", []):
+				var ti := int(idx) + ally_sh
+				if ti < teams[side].size():
+					var uid: int = teams[side][ti].id
+					attack[uid] = int(attack[uid]) + atk_delta
+					ally_indices.append(ti)
+			var note := "敌护甲 %d · %s攻 +%d" % [delta, _format_targets(side, ally_indices, false), atk_delta] if (atk_delta > 0 and not ally_indices.is_empty()) else "开场护甲 %d" % delta
+			log_entries.append({
+				"time": 0, "side": side, "actor": "%s【%s】" % [side_label, rname],
+				"target": _format_targets(foe, hit_indices, false),
+				"dmg": "-", "hp": "-", "note": note, "killed": false,
+			})
+		"CAMP_SHATTER_CANNON":
 			var sh := _mirror_shift(foe)
 			var delta := int(e.get("armor_delta", 0))
 			var hit_indices: Array = []
@@ -232,10 +260,30 @@ func _apply_opening(e: Dictionary) -> void:
 					var uid: int = teams[foe][ti].id
 					armor[uid] = maxi(0, int(armor[uid]) + delta)
 					hit_indices.append(ti)
+			var cannon_hits: Array = e.get("hits", [])
+			var total_dmg := 0
+			var kills := 0
+			for h in cannon_hits:
+				var ti := int(h.get("target", 0)) + sh
+				if ti < teams[foe].size():
+					var uid: int = teams[foe][ti].id
+					var dmg := int(h.get("damage", 0))
+					var alost := int(h.get("armor_lost", 0))
+					if side == 0:
+						dealt_damage += dmg
+					hp[uid] = int(h.get("hp", hp[uid]))
+					total_dmg += dmg
+					if bool(h.get("killed", false)):
+						kills += 1
+					_flash_unit(uid, 0, "碎甲", dmg, 0, alost)
+			var direct_dmg := int(e.get("direct_damage", 0))
 			log_entries.append({
 				"time": 0, "side": side, "actor": "%s【%s】" % [side_label, rname],
 				"target": _format_targets(foe, hit_indices, false),
-				"dmg": "-", "hp": "-", "note": "开场护甲 %d" % delta, "killed": false,
+				"dmg": str(total_dmg) if not cannon_hits.is_empty() else "-",
+				"hp": "-",
+				"note": "护甲 %d · 直伤 %d" % [delta, direct_dmg] if direct_dmg > 0 else "开场护甲 %d" % delta,
+				"killed": kills > 0,
 			})
 		"SHOP_WHETSTONE", "RUIN_ECHO_BELL":
 			var sh := _mirror_shift(side)
@@ -363,10 +411,12 @@ func _apply_opening(e: Dictionary) -> void:
 			})
 		"SHOP_HASTE_CHARM":
 			var haste_actors: Array = e.get("actors", [])
+			var dmg_pct := int(e.get("damage_pct", 100))
+			var haste_note := "0 秒首击（生命伤害 %d%%）" % dmg_pct if dmg_pct != 100 else "0 秒立即触发首击"
 			log_entries.append({
 				"time": 0, "side": side, "actor": "%s【%s】" % [side_label, rname],
 				"target": _format_targets(side, haste_actors, false),
-				"dmg": "-", "hp": "-", "note": "0 秒立即触发首击", "killed": false,
+				"dmg": "-", "hp": "-", "note": haste_note, "killed": false,
 			})
 
 
