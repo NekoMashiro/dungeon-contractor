@@ -19,6 +19,7 @@ func _initialize() -> void:
 	_session_flow()
 	_third_year_limit()
 	_backup_squad()
+	_detail_and_cache()
 	print("Oracle checks: %d, failures: %d" % [checks, failures])
 	quit(0 if failures == 0 else 1)
 
@@ -181,3 +182,31 @@ func _backup_squad() -> void:
 		"unused backup squad is excluded from the win-band denominator")
 	_check(predicted.won == fought.won and predicted.remaining == fought.remaining,
 		"backup-squad prediction still matches official combat")
+
+
+func _detail_and_cache() -> void:
+	game = Session.new(rules, SEED)
+	_submit({"op": "debug_date", "year": 3, "month": 12})
+	_submit({"op": "debug_units", "type": "GOBLIN", "count": 10})
+	_submit({"op": "end"})
+	_submit({"op": "formation", "squads": [Array(range(1, 13))]})
+	var plain := game.predict()
+	_check(not plain.has("detail") and not plain.has("_detail"),
+		"predict without detail keeps the payload small")
+	var detailed := game.predict({"detail": true})
+	_check(detailed.won == plain.won and detailed.remaining == plain.remaining,
+		"detail does not change the verdict")
+	var detail: Array = detailed.get("detail", [])
+	_check(detail.size() == 1 and detail[0].get("kills", []).size() > 0,
+		"detail reports the kill order of the single encounter")
+	var first_hit: Dictionary = detail[0].hits[0] if detail[0].hits.size() > 0 else {}
+	_check(str(first_hit.get("by", "")) != "" and str(first_hit.get("on", "")) != "",
+		"detail resolves attacker and target names")
+	var again := game.predict({"detail": true})
+	_check(again.get("detail", []) == detail, "cached prediction replays the same detail")
+	var squads: Array = game.view().squads.duplicate(true)
+	squads[0] = squads[0].duplicate()
+	squads[0].reverse()
+	_submit({"op": "formation", "squads": squads})
+	var reordered := game.predict()
+	_check(reordered.key != plain.key, "reordering the squad produces a different snapshot key")

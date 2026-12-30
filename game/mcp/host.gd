@@ -140,11 +140,12 @@ func _command(req: Dictionary, params: Dictionary, commit: bool) -> Dictionary:
 
 func _predict(req: Dictionary, params: Dictionary) -> Dictionary:
 	var site_id := str(params.get("site_id", ""))
+	var opts := {"detail": bool(params.get("detail", false))}
 	var pred: Dictionary
 	if site_id.is_empty():
-		pred = _session.predict()
+		pred = _session.predict(opts)
 	else:
-		pred = _session.predict_camp(site_id)
+		pred = _session.predict_camp(site_id, opts)
 	return _ok(req, JsonUtil.to_json(pred))
 
 

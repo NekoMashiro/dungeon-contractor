@@ -316,10 +316,14 @@ static func _orders(view: Dictionary, rules: Dictionary) -> Array:
 	var forecast: Dictionary = view.get("forecast", {})
 	for order in view.get("orders", []):
 		var title := _order_title(order, rules)
+		var cells: Array = []
+		for cell in order.get("cells", []):
+			cells.append([int(cell.x), int(cell.y)])
 		out.append({
 			"id": int(order.id),
 			"title": title,
 			"status": "%d/%d +%d" % [int(order.progress), int(order.work), int(forecast.get("assigned", {}).get(order.id, 0))],
+			"cells": cells,
 		})
 	return out
 

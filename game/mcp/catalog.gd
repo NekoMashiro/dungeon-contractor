@@ -162,7 +162,7 @@ static func command_help() -> Array:
 		{"op": "shop_buy", "when": "在已接通商店限购 1 件", "fields": {"site_id": "商店 ID", "item_kind": "relic 或 blueprint", "item_id": "商品 ID"}, "example": {"op": "shop_buy", "site_id": "S1", "item_kind": "relic", "item_id": "SHOP_WHETSTONE"}},
 		{"op": "ruin_start", "when": "在已接通遗迹开工", "fields": {"site_id": "遗迹 ID", "mode": "explore 探险得遗物，dismantle 拆除得小型蓝图"}, "example": {"op": "ruin_start", "site_id": "R1", "mode": "explore"}},
 		{"op": "ruin_pause", "when": "暂停或继续遗迹工程", "fields": {"id": "遗迹订单 ID", "paused": "true 暂停，false 继续"}, "example": {"op": "ruin_pause", "id": 8, "paused": true}},
-		{"op": "formation", "when": "经营或战前调整编队。营地战与年防共用一份编队", "fields": {"squads": "二维数组，元素为单位 ID。本版每年通常 1 队"}, "example": {"op": "formation", "squads": [[1, 2, 3, 4]]}},
+		{"op": "formation", "when": "经营或战前调整编队。营地战与年防共用一份编队", "fields": {"squads": "二维数组，元素为单位 ID。外层每个数组是一队（本版每年通常 1 队），内层数组的顺序就是站位：从前排到后排，双方都按前排优先互相攻击，所以谁放前面谁先挨打"}, "example": {"op": "formation", "squads": [[1, 2, 3, 4]]}},
 		{"op": "camp_fight", "when": "1～10 月对已接通营地出征。必须先 predict 且预测获胜，并带上 oracle_key", "fields": {"site_id": "营地 ID", "oracle_key": "predict 返回的 key"}, "example": {"op": "camp_fight", "site_id": "C1", "oracle_key": "..."}},
 		{"op": "end", "when": "结束本月经营并月结", "fields": {}, "example": {"op": "end"}},
 		{"op": "fight", "when": "战前确认后开始年末防御", "fields": {}, "example": {"op": "fight"}},
@@ -190,6 +190,8 @@ static func play_guide() -> Dictionary:
 			"1～10 月可对已接通远古营地出征；须水晶球预测获胜。战后参战怪物疗养。",
 			"未揭示事件只显示问号。挖到四邻接一边并连回核心后才揭示类型和内容。",
 			"经营阶段观察里的 places 给出当前合法落位；更多位置用 inspect kind=places。",
+			"predict 可带 detail=true，额外返回每一击的出手方/目标/伤害和阵亡顺序，用来复盘为什么输。",
+			"predict 结果按快照缓存：编队、遗物、年月都没变时重复调用直接复用，不再重算。",
 			"卡住或需要布置局面时可用 debug_ 作弊指令。",
 		],
 		"hidden_information": [

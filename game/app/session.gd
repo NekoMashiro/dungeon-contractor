@@ -129,17 +129,20 @@ func _refresh_sites() -> Array:
 	return Events.refresh_connectivity_and_reveals(_state, roads)
 
 
-func predict() -> Dictionary:
-	return Oracle.predict(_state, _rules)
+func predict(options: Dictionary = {}) -> Dictionary:
+	return Oracle.predict_battle(_state, _rules, options)
 
 
-func predict_camp(site_id: String) -> Dictionary:
+func predict_camp(site_id: String, options: Dictionary = {}) -> Dictionary:
 	if not _is_v003():
 		return {"status": "error", "won": false, "title": "无法预测", "reason": "当前版本不支持远古营地", "key": ""}
 	var site := Events.find_site(_state, site_id)
 	if site.is_empty() or str(site.get("kind", "")) != "CAMP" or bool(site.get("resolved", false)):
 		return {"status": "error", "won": false, "title": "无法预测", "reason": "远古营地不存在或已清理", "key": ""}
-	return Oracle.predict_battle(_state, _rules, {"mode": "camp", "camp_id": str(site.payload.camp_id)})
+	var camp_opts := options.duplicate()
+	camp_opts.mode = "camp"
+	camp_opts.camp_id = str(site.payload.camp_id)
+	return Oracle.predict_battle(_state, _rules, camp_opts)
 
 
 func _roads() -> Dictionary:
