@@ -6,6 +6,8 @@ const Session = preload("res://app/session.gd")
 const LogUpload = preload("res://app/log_upload.gd")
 const Mining = preload("res://domain/world/mining.gd")
 const Events = preload("res://domain/world/events.gd")
+const Month = preload("res://domain/economy/month.gd")
+const ArmyRules = preload("res://domain/army/army.gd")
 const Board = preload("res://ui/board.gd")
 const Army = preload("res://ui/army.gd")
 const Replay = preload("res://ui/battle.gd")
@@ -320,14 +322,15 @@ func _site_detail(site: Dictionary) -> Dictionary:
 			for rid in payload.get("relics", []):
 				rnames.append(str(rules.relics.get(str(rid), {}).get("name", str(rid))))
 			var bp_name := str(rules.blueprints.get(str(payload.get("blueprint_id", "")), {}).get("name", ""))
-			lines.append(Copy.t(Copy.MAIN_SHOP_RELICS_HEADER) + "、".join(rnames))
-			lines.append(Copy.t(Copy.MAIN_SHOP_BLUEPRINT_HEADER) + bp_name)
+			lines.append(Copy.t(Copy.MAIN_SHOP_RELICS_HEADER) % int(rules.globals.get("SHOP_RELIC_COST", 80)) + "、".join(rnames))
+			lines.append(Copy.t(Copy.MAIN_SHOP_BLUEPRINT_HEADER) % int(rules.globals.get("SHOP_BLUEPRINT_COST", 40)) + bp_name)
 			lines.append(Copy.t(Copy.MAIN_SHOP_LIMIT_ONE))
 		"RUIN":
 			var relic_name := str(rules.relics.get(str(payload.get("relic_id", "")), {}).get("name", ""))
 			var bp_name := str(rules.blueprints.get(str(payload.get("blueprint_id", "")), {}).get("name", ""))
-			lines.append(Copy.t(Copy.MAIN_RUIN_EXPLORE_OFFER) % relic_name)
-			lines.append(Copy.t(Copy.MAIN_RUIN_DISMANTLE_OFFER) % bp_name)
+			var ruin_work := int(rules.globals.get("RUIN_WORK", 10))
+			lines.append(Copy.t(Copy.MAIN_RUIN_EXPLORE_OFFER) % [int(rules.globals.get("RUIN_EXPLORE_COST", 40)), ruin_work, relic_name])
+			lines.append(Copy.t(Copy.MAIN_RUIN_DISMANTLE_OFFER) % [ruin_work, bp_name])
 		"CAMP":
 			var tier := int(payload.get("tier", 1))
 			var tier_cn: String = str(["", Copy.t(Copy.TIER_LOW), Copy.t(Copy.TIER_MID), Copy.t(Copy.TIER_HIGH)][clampi(tier, 1, 3)])
@@ -348,10 +351,12 @@ func _building_detail(building: Dictionary) -> Array:
 		if rem <= 0:
 			return [
 				Copy.t(Copy.MAIN_MINE_DEPLETED_DETAIL),
+				Copy.t(Copy.MAIN_MINE_BADGE_DEPLETED),
 				Copy.t(Copy.MAIN_MINE_ZERO_LABOR),
 			]
 		return [
 			Copy.t(Copy.MAIN_MINE_REMAINING_ASSIGN) % [rem, eff_max],
+			Copy.t(Copy.MAIN_MINE_BADGE_ASSIGNED) % [actual, int(building.get("labor_target", 0))],
 			Copy.t(Copy.MAIN_MINE_LABOR_STATUS) % [eff_target, actual, gold],
 		]
 	if building.type == "BLUEPRINT":
@@ -592,7 +597,10 @@ func _action(key: String) -> void:
 				if _submit({"op": "pick_blueprints", "ids": blueprint_picks.duplicate()}):
 					blueprint_picks = []
 					_modal("")
-					_notice(Copy.t(Copy.MAIN_BLUEPRINTS_PICKED))
+					var picked := Copy.t(Copy.MAIN_BLUEPRINTS_PICKED)
+					if int(state.year) == 1:
+						picked += " " + Copy.t(Copy.MAIN_OPENING_GOAL)
+					_notice(picked)
 		"bp_prev":
 			bp_page = maxi(0, bp_page - 1)
 		"bp_next":
@@ -686,7 +694,11 @@ func _action(key: String) -> void:
 				_modal("")
 				if item_kind == "relic":
 					var rname := str(rules.relics.get(item_id, {}).get("name", item_id))
-					var extra := Copy.t(Copy.MAIN_TACTICS_POP_UP) if item_id == "SHOP_TACTICS" else ""
+					var extra := ""
+					if item_id == "SHOP_TACTICS":
+						var extra_cap := ArmyRules.deploy_cap_bonus(state.get("relics", []), rules)
+						var cap := int(ArmyRules.deploy_limit(rules, int(state.year), extra_cap).get("population", 12))
+						extra = Copy.t(Copy.MAIN_TACTICS_POP_UP) % cap
 					_notice(Copy.t(Copy.MAIN_SHOP_BOUGHT_RELIC) % [rname, cost, extra])
 				else:
 					var bname := str(rules.blueprints.get(item_id, {}).get("name", item_id))
@@ -698,10 +710,12 @@ func _action(key: String) -> void:
 			var sname := str(site.get("name", Copy.t(Copy.RUIN)))
 			if _submit({"op": "ruin_start", "site_id": sid, "mode": mode}):
 				_modal("")
+				var ruin_work := int(rules.globals.get("RUIN_WORK", 10))
+				var ruin_cap := int(rules.globals.get("RUIN_WORK_PER_MONTH", 3))
 				if mode == "explore":
-					_notice(Copy.t(Copy.MAIN_RUIN_EXPLORE_STARTED) % sname)
+					_notice(Copy.t(Copy.MAIN_RUIN_EXPLORE_STARTED) % [sname, int(rules.globals.get("RUIN_EXPLORE_COST", 40)), ruin_work, ruin_cap])
 				else:
-					_notice(Copy.t(Copy.MAIN_RUIN_DISMANTLE_STARTED) % sname)
+					_notice(Copy.t(Copy.MAIN_RUIN_DISMANTLE_STARTED) % [sname, ruin_work, ruin_cap])
 		"ruin_pause":
 			var oid := int(arg)
 			if _submit({"op": "ruin_pause", "id": oid}):
@@ -783,17 +797,7 @@ func _action(key: String) -> void:
 
 
 func _format_mine_notices(notices: Array) -> String:
-	if notices.is_empty():
-		return ""
-	var depleted_count := 0
-	for n in notices:
-		if bool(n.get("depleted_now", false)):
-			depleted_count += 1
-	if depleted_count == 1:
-		return Copy.t(Copy.MINE_DEPLETED)
-	if depleted_count > 1:
-		return Copy.t(Copy.MINES_DEPLETED) % depleted_count
-	return ""
+	return Month.format_mine_notices(notices)
 
 
 func _clear_defense() -> void:
@@ -1092,7 +1096,7 @@ func _press(cell: Vector2i) -> void:
 					elif not bool(site.get("connected", false)):
 						_notice(Copy.t(Copy.MAIN_SITE_SCOUTED_ONLY) % str(site.get("name", Copy.t(Copy.SITE_EVENT))))
 					else:
-						_notice(Copy.t(Copy.MAIN_SITE_CONNECTED_PLACEHOLDER) % str(site.get("name", Copy.t(Copy.SITE_EVENT))))
+						_notice(Copy.t(Copy.MAIN_SITE_CONNECTED_PLACEHOLDER))
 					hit_site = true
 					break
 			if not hit_site:
@@ -1100,13 +1104,19 @@ func _press(cell: Vector2i) -> void:
 	elif _submit(_cmd()):
 		var instant := debug_building
 		var voucher_hit := bool(state.get("last_voucher_used", false))
+		var built_tool := tool
 		_tool("select")
 		if instant:
 			_notice(Copy.t(Copy.MAIN_DEBUG_BUILD_DONE))
 		elif voucher_hit:
 			_notice(Copy.t(Copy.MAIN_VOUCHER_TRIGGERED))
+		elif built_tool == "MINE":
+			_notice(Copy.t(Copy.MAIN_BUILD_MINE_PAID))
 		else:
-			_notice(Copy.t(Copy.MAIN_BUILD_PAID))
+			var paid := 0
+			if not state.orders.is_empty():
+				paid = int(state.orders.back().get("cost", 0))
+			_notice(Copy.t(Copy.MAIN_BUILD_BLUEPRINT_PAID) % paid)
 
 
 func _release(cell: Vector2i) -> void:

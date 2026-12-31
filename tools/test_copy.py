@@ -48,12 +48,15 @@ class CopyLibraryTests(unittest.TestCase):
     def test_no_leftover_chinese_literals(self):
         self.assertEqual(migrate_copy.leftover_literals(), [])
 
-    def test_frozen_sentences_unchanged(self):
+    def test_reviewed_sentences_are_current(self):
         strings = self.payload["strings"]
         self.assertEqual(strings["MINE_DEPLETED"], "金矿已采空")
+        self.assertEqual(strings["MINE_DEPLETED_UNUSED"], "金矿已采空，本月少用 %d 点劳力。")
         self.assertEqual(strings["MINES_DEPLETED"], "%d 座金矿已采空")
-        self.assertIn("年末勇者来袭", "".join(strings.values()))
-        self.assertIn("交互窗口将在后续子阶段开放", "".join(strings.values()))
+        self.assertEqual(strings["MAIN_OPENING_PICK_GIFT"], "先从 3 件魔王赠礼中选定 1 件。")
+        self.assertEqual(strings["MAIN_SITE_CONNECTED_PLACEHOLDER"], "该地点暂时无法交互。")
+        self.assertNotIn("年末勇者来袭", "".join(strings.values()))
+        self.assertNotIn("交互窗口将在后续子阶段开放", "".join(strings.values()))
 
     def test_rules_snapshot_matches_current_rules(self):
         rules = json.loads(export_copy.RULES_JSON.read_text(encoding="utf-8"))

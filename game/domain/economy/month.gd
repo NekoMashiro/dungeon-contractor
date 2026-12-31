@@ -5,6 +5,31 @@ const Layout = preload("res://domain/world/layout.gd")
 const Mining = preload("res://domain/world/mining.gd")
 
 
+static func format_mine_notices(notices: Array) -> String:
+	var depleted := 0
+	var depleted_unused := 0
+	var short := 0
+	var short_unused := 0
+	for notice in notices:
+		var unused := int(notice.get("unused", 0))
+		if bool(notice.get("depleted_now", false)):
+			depleted += 1
+			depleted_unused += unused
+		elif unused > 0:
+			short += 1
+			short_unused += unused
+	var parts: Array[String] = []
+	if depleted == 1:
+		parts.append(Copy.t(Copy.MINE_DEPLETED_UNUSED) % depleted_unused if depleted_unused > 0 else Copy.t(Copy.MINE_DEPLETED))
+	elif depleted > 1:
+		parts.append(Copy.t(Copy.MINES_DEPLETED_UNUSED) % [depleted, depleted_unused] if depleted_unused > 0 else Copy.t(Copy.MINES_DEPLETED) % depleted)
+	if short == 1:
+		parts.append(Copy.t(Copy.MINE_ORE_SHORT) % short_unused)
+	elif short > 1:
+		parts.append(Copy.t(Copy.MINES_ORE_SHORT) % [short, short_unused])
+	return " ".join(parts)
+
+
 static func is_v003(state: Dictionary, rules: Dictionary) -> bool:
 	return str(rules.get("version", "")).begins_with("0.0.3") or state.has("ore")
 
@@ -107,6 +132,8 @@ static func _resolve_v003(state: Dictionary, rules: Dictionary) -> Dictionary:
 			extraction = Mining.preview_extraction(ore, building.cells, actual * yield_per)
 			income += int(extraction.extracted)
 		var depleted_now := rem_ore > 0 and actual > 0 and bool(extraction.depleted)
+		var ore_short := rem_ore > 0 and raw_target > 0 and eff_max < raw_target
+		var unused := maxi(0, raw_target - eff_target) if ore_short or depleted_now else 0
 		assigned[building.id] = actual
 		mine_reports[building.id] = {
 			"max_labor": eff_max,
@@ -118,14 +145,18 @@ static func _resolve_v003(state: Dictionary, rules: Dictionary) -> Dictionary:
 			"remaining_after": int(extraction.remaining_after),
 			"depleted": bool(extraction.depleted),
 			"depleted_now": depleted_now,
+			"unused": unused,
 		}
-		if depleted_now:
+		if depleted_now or (ore_short and unused > 0):
 			mine_notices.append({
 				"building_id": int(building.id),
 				"income": int(extraction.extracted),
 				"actual": actual,
 				"target": eff_target,
-				"depleted_now": true,
+				"labor_target": raw_target,
+				"unused": unused,
+				"depleted_now": depleted_now,
+				"ore_short": ore_short,
 			})
 
 	var production := labor - remaining

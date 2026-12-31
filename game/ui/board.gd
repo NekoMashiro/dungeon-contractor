@@ -330,7 +330,7 @@ func _draw_ore_and_sites() -> void:
             var prog := int(ruin_ord.get("progress", 0))
             var work := maxi(1, int(ruin_ord.get("work", 10)))
             var tag := Copy.t(Copy.PAUSE) if paused else (Copy.t(Copy.MARK_EXPLORE) if str(ruin_ord.get("mode", "")) == "explore" else Copy.t(Copy.MARK_DISMANTLE))
-            draw_string(font, rect.position + Vector2(0, 29), tag, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 22,
+            draw_string(font, rect.position + Vector2(0, 29), tag, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 16,
                 Color("#ffcc70") if paused else Color("#fff5e6"))
             draw_string(font, rect.position + Vector2(0, 46), "%d/%d" % [prog, work], HORIZONTAL_ALIGNMENT_CENTER,
                 rect.size.x, 12, Color("#ffcc70") if paused else Color("#d7fff0"))

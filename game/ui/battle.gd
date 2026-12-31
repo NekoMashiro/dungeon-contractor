@@ -170,6 +170,15 @@ func _relic_name(rid: String) -> String:
 	return str(rules.get("relics", {}).get(rid, {}).get("name", rid))
 
 
+func _mirror_seconds(event: Dictionary) -> float:
+	if event.has("expire_at"):
+		return float(event.expire_at) / 1000.0
+	var params: Array = rules.get("relics", {}).get("RUIN_TWIN_MIRROR", {}).get("params", [])
+	if not params.is_empty():
+		return float(params[0]) / 1000.0
+	return 0.0
+
+
 func _format_targets(target_side: int, indices: Array, allow_all_label := false) -> String:
 	var side_tag := Copy.t(Copy.ALLY) if target_side == 0 else Copy.t(Copy.ENEMY)
 	var valid: Array[int] = []
@@ -343,7 +352,7 @@ func _apply_opening(e: Dictionary) -> void:
 				"time": 0, "side": side, "actor": "%s【%s】" % [side_label, rname],
 				"target": _format_targets(side, [0], false),
 				"dmg": "-", "hp": str(int(e.get("hp", 0))),
-				"note": Copy.t(Copy.REPLAY_MIRROR_SPAWN) % (float(e.get("expire_at", 2000)) / 1000.0), "killed": false,
+				"note": Copy.t(Copy.REPLAY_MIRROR_SPAWN) % (_mirror_seconds(e)), "killed": false,
 			})
 		"SHOP_FIREBALL_TRAP":
 			var fb_hits: Array = e.get("hits", [])

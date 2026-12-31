@@ -73,11 +73,19 @@ func _test_item3_month12_reminder_and_item2_notice() -> void:
 	await process_frame
 	_check(ui.state.phase == "manage" and ui.state.month == 1, "UI entered Y1 M1 manage phase")
 
-	# Item 2: Verify dynamic max labor cap in set_labor, HUD buttons, and clean depletion notice (no "省X劳力").
+	# Item 2: Verify dynamic max labor cap in set_labor, HUD buttons, and depletion / unused-labor notices.
 	var fmt1: String = ui._format_mine_notices([{"depleted_now": true}])
-	_check(fmt1 == "金矿已采空", "Item 2: single mine depletion notice is clean: " + fmt1)
+	_check(fmt1 == "金矿已采空", "Item 2: single mine depletion notice without unused labor: " + fmt1)
+	var fmt1u: String = ui._format_mine_notices([{"depleted_now": true, "unused": 1}])
+	_check(fmt1u == "金矿已采空，本月少用 1 点劳力。", "Item 2: single mine depletion reports unused labor: " + fmt1u)
 	var fmt2: String = ui._format_mine_notices([{"depleted_now": true}, {"depleted_now": true}])
-	_check(fmt2 == "2 座金矿已采空", "Item 2: multi mine depletion notice is clean: " + fmt2)
+	_check(fmt2 == "2 座金矿已采空", "Item 2: multi mine depletion notice without unused labor: " + fmt2)
+	var fmt2u: String = ui._format_mine_notices([{"depleted_now": true, "unused": 1}, {"depleted_now": true, "unused": 2}])
+	_check(fmt2u == "2 座金矿已采空，本月共少用 3 点劳力。", "Item 2: multi mine depletion reports total unused labor: " + fmt2u)
+	var fmt_short: String = ui._format_mine_notices([{"unused": 1}])
+	_check(fmt_short == "金矿储量不足，本月少用 1 点劳力。", "Item 2: single mine ore-short notice: " + fmt_short)
+	var fmt_short2: String = ui._format_mine_notices([{"unused": 1}, {"unused": 2}])
+	_check(fmt_short2 == "2 座金矿储量不足，本月共少用 3 点劳力。", "Item 2: multi mine ore-short notice: " + fmt_short2)
 
 	# Place a test mine with rem=5 (no pickaxe -> max=2) and check set_labor & HUD buttons!
 	var dep0: Dictionary = ui.session._state.deposits[0]

@@ -4,7 +4,7 @@ const Copy = preload("res://copy.gd")
 
 const Draw = preload("res://ui/draw.gd")
 const Gifts = preload("res://domain/campaign/gifts.gd")
-const PER_PAGE := 12
+const PER_PAGE := 8
 
 static var POOL_CN := {
 	"GIFT": Copy.t(Copy.OPENING_GIFT),
@@ -70,7 +70,7 @@ static func draw_modal(
 
 	var cols := 2
 	var cw := 492
-	var ch := 92
+	var ch := 128
 	var start := cur_page * PER_PAGE
 	var end := mini(ordered.size(), start + PER_PAGE)
 	for offset in range(end - start):
@@ -79,7 +79,7 @@ static func draw_modal(
 		var col := offset % cols
 		var row := offset / cols
 		var x := 216 + col * 516
-		var y := 188 + row * 98
+		var y := 188 + row * 136
 		var pool := str(rdef.get("pool", ""))
 		var status := ""
 		var faded := false
@@ -89,7 +89,7 @@ static func draw_modal(
 		Draw.box(canvas, x, y, cw, ch, Color("#1a202d") if faded else Draw.CARD, Draw.EDGE)
 		Draw.label(canvas, x + 14, y + 25, "#%02d  %s" % [int(rdef.get("order", 0)), str(rdef.get("name", rid))], 17, Draw.SUB if faded else Draw.GOLD, cw - 120)
 		Draw.label(canvas, x + cw - 114, y + 24, str(POOL_CN.get(pool, pool)), 13, Draw.SUB, 100, HORIZONTAL_ALIGNMENT_RIGHT)
-		_wrapped(canvas, x + 14, y + 46, str(rdef.get("desc", "")), cw - 28, 13, Draw.SUB if faded else Draw.PAPER, 2)
+		_wrapped(canvas, x + 14, y + 46, str(rdef.get("desc", "")), cw - 28, 13, Draw.SUB if faded else Draw.PAPER, 4)
 		if pool == "GIFT" and not status.is_empty():
 			Draw.label(canvas, x + 14, y + ch - 8, status, 12, Draw.SUB if faded else Draw.MINT, cw - 28)
 

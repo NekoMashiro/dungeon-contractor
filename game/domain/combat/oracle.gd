@@ -59,7 +59,7 @@ static func predict_battle(state: Dictionary, rules: Dictionary, options: Dictio
 		result.title = _win_title(fought.hp, fought.max_hp)
 		result.summary = Copy.t(Copy.ORACLE_MONSTER_HP_LEFT) % fought.hp
 	else:
-		result.title = _loss_title(outcome.remaining, outcome.initial)
+		result.title = _loss_title(outcome.remaining, outcome.initial, setup.mode == "camp")
 		var foe := Copy.t(Copy.GARRISON) if setup.mode == "camp" else Copy.t(Copy.HERO)
 		result.summary = Copy.t(Copy.ORACLE_SIDE_HP_LEFT) % [foe, outcome.remaining]
 	result["_detail"] = _detail_of(outcome, rules)
@@ -263,7 +263,15 @@ static func _win_title(hp: int, max_hp: int) -> String:
 	return Copy.t(Copy.ORACLE_WIN)
 
 
-static func _loss_title(remaining: int, initial: int) -> String:
+static func _loss_title(remaining: int, initial: int, camp: bool = false) -> String:
+	if camp:
+		if initial <= 0:
+			return Copy.t(Copy.ORACLE_CAMP_LOSS)
+		if remaining * 5 <= initial:
+			return Copy.t(Copy.ORACLE_CAMP_LOSS_NARROW)
+		if remaining * 5 >= initial * 3:
+			return Copy.t(Copy.ORACLE_CAMP_LOSS_ROUT)
+		return Copy.t(Copy.ORACLE_CAMP_LOSS)
 	if initial <= 0:
 		return Copy.t(Copy.ORACLE_LOSS)
 	if remaining * 5 <= initial:

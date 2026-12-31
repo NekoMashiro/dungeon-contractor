@@ -6,6 +6,20 @@ const HoverDetail = preload("res://ui/hover_detail.gd")
 const Draw = preload("res://ui/draw.gd")
 
 
+static func garrison_desc(desc: String) -> String:
+	var garrison := Copy.t(Copy.GARRISON)
+	var out := desc
+	out = out.replace(Copy.t(Copy.PREPARE_TERM_YOUR_TEAM), garrison)
+	out = out.replace(Copy.t(Copy.PREPARE_TERM_TEAM), garrison)
+	out = out.replace(Copy.t(Copy.PREPARE_TERM_YOUR_FRONT), Copy.t(Copy.PREPARE_TERM_GARRISON_FRONT))
+	out = out.replace(Copy.t(Copy.PREPARE_TERM_YOUR_BACK), Copy.t(Copy.PREPARE_TERM_GARRISON_BACK))
+	out = out.replace(Copy.t(Copy.PREPARE_TERM_YOUR_LAST), Copy.t(Copy.PREPARE_TERM_GARRISON_LAST))
+	out = out.replace(Copy.t(Copy.PREPARE_TERM_YOUR_MONSTER), garrison)
+	out = out.replace(Copy.t(Copy.PREPARE_TERM_EACH_TEAM_MONSTER), Copy.t(Copy.PREPARE_TERM_EACH_GARRISON))
+	out = out.replace(Copy.t(Copy.PREPARE_TERM_LIVING_TEAM_MONSTER), Copy.t(Copy.PREPARE_TERM_LIVING_GARRISON))
+	return out
+
+
 static func header(host) -> void:
 	host._label(32, 51, Copy.t(Copy.PREPARE_YEAR_END_TITLE), 28, Draw.GOLD)
 	host._label(298, 50, Copy.t(Copy.PREPARE_HEROES_ARRIVED) % host.state.year, 21)
@@ -141,18 +155,20 @@ static func camp_panel(host) -> void:
 
 	# Bound Camp Skill / Reward Relic box
 	y = maxi(y + 6, 392)
-	host._box(36, y, 456, 128, Draw.CARD, Draw.VIOLET)
+	host._box(36, y, 456, 180, Draw.CARD, Draw.VIOLET)
 	host._label(48, y + 26, Copy.t(Copy.PREPARE_CAMP_SKILL_REWARD), 15, Draw.VIOLET)
 	host._label(48, y + 52, "#%02d  %s" % [int(rdef.get("order", 0)), str(rdef.get("name", relic_id))], 20, Draw.GOLD)
-	Draw.wrapped_label(host, 48, y + 76, str(rdef.get("desc", "")), 432, 14, Draw.PAPER, 3)
+	Draw.wrapped_label(host, 48, y + 76, Copy.t(Copy.PREPARE_CAMP_GARRISON_DESC) % garrison_desc(str(rdef.get("desc", ""))), 432, 14, Draw.PAPER, 4)
+	Draw.wrapped_label(host, 48, y + 146, Copy.t(Copy.PREPARE_CAMP_AFTER_WIN), 432, 13, Draw.SUB, 2)
 
 	# Crystal Ball + Recovery / Labor Impact Preview
-	var cy := y + 138
+	var cy := y + 190
 	var ch := 810 - cy - 12
 	host._box(36, cy, 456, ch, Draw.CARD, Draw.GOLD)
 	host._label(48, cy + 28, Copy.t(Copy.PREPARE_ORACLE_CAMP), 17, Draw.GOLD)
 	if host.oracle_pending or host.oracle.is_empty():
-		host._label(48, cy + 62, Copy.t(Copy.PREPARE_SIMULATING_DOTS), 21, Draw.SUB)
+		host._label(48, cy + 58, Copy.t(Copy.PREPARE_UPDATING), 22, Draw.SUB)
+		host._label(48, cy + 86, Copy.t(Copy.PREPARE_SIMULATING), 14, Draw.SUB)
 	else:
 		var title: String = str(host.oracle.get("title", Copy.t(Copy.CANNOT_PREDICT)))
 		var tint: Color = Draw.MINT if host.oracle.get("won", false) else Draw.RED

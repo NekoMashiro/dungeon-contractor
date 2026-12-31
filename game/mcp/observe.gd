@@ -185,15 +185,7 @@ static func _blueprint_brief(rules: Dictionary, bp_id: String) -> Dictionary:
 
 
 static func _mine_notice_text(notices: Array) -> String:
-	var depleted_count := 0
-	for notice in notices:
-		if bool(notice.get("depleted_now", false)):
-			depleted_count += 1
-	if depleted_count == 1:
-		return Copy.t(Copy.MINE_DEPLETED)
-	if depleted_count > 1:
-		return Copy.t(Copy.MINES_DEPLETED) % depleted_count
-	return ""
+	return Month.format_mine_notices(notices)
 
 
 static func _labor_note(view: Dictionary) -> String:
@@ -427,8 +419,8 @@ static func _site_lines(site: Dictionary, rules: Dictionary) -> Array:
 			for rid in payload.get("relics", []):
 				rnames.append(str(rules.relics.get(str(rid), {}).get("name", str(rid))))
 			var bp_name := str(rules.blueprints.get(str(payload.get("blueprint_id", "")), {}).get("name", ""))
-			lines.append(Copy.t(Copy.OBSERVE_SHOP_RELICS) + "、".join(rnames))
-			lines.append(Copy.t(Copy.OBSERVE_SHOP_BLUEPRINT) + bp_name)
+			lines.append(Copy.t(Copy.OBSERVE_SHOP_RELICS) % int(rules.globals.get("SHOP_RELIC_COST", 80)) + "、".join(rnames))
+			lines.append(Copy.t(Copy.OBSERVE_SHOP_BLUEPRINT) % int(rules.globals.get("SHOP_BLUEPRINT_COST", 40)) + bp_name)
 		"RUIN":
 			lines.append(Copy.t(Copy.OBSERVE_RUIN_REWARDS) % [
 				str(rules.relics.get(str(payload.get("relic_id", "")), {}).get("name", "")),

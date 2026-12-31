@@ -39,7 +39,7 @@ func _draw() -> void:
 	var rows := [
 		[Copy.t(Copy.REPORT_PRODUCTION), totals.get("income", 0)],
 		[Copy.t(Copy.REPORT_BUILD_SPEND), totals.get("build", 0)],
-		[Copy.t(Copy.REPORT_REFUNDS), totals.get("cancel", 0) + totals.get("cancel_recruit", 0) + totals.get("demolish", 0)],
+		[Copy.t(Copy.REPORT_REFUNDS), totals.get("cancel", 0) + totals.get("demolish", 0)],
 		[Copy.t(Copy.REPORT_YEAR_END_GOLD), host.state.gold],
 		[Copy.t(Copy.RECRUIT_MONSTER_TOTAL), host.state.units.size()],
 		[Copy.t(Copy.RECRUIT_MONTH_LABOR), host.state.labor],
@@ -48,8 +48,6 @@ func _draw() -> void:
 		rows.insert(2, [Copy.t(Copy.REPORT_EVENT_SPEND), event_spend])
 	if loan_net != 0:
 		rows.insert(1, [Copy.t(Copy.REPORT_LOAN), loan_net])
-	if int(totals.get("upkeep", 0)) != 0:
-		rows.insert(1, [Copy.t(Copy.REPORT_UPKEEP), totals.upkeep])
 	if totals.has("debug_gold"):
 		rows.insert(3, [Copy.t(Copy.REPORT_CHEAT_GOLD), totals.debug_gold])
 	var row_height: int = 46 if rows.size() > 8 else 52

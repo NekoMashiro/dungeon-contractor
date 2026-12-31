@@ -220,6 +220,8 @@ func _test_manual_labor_shortfall_and_depletion() -> void:
 		"shortfall: 3 labor goes to earlier-completed mine 2 (3) then mine 3 (0)")
 	_check(s.buildings[1].labor_target == 3 and s.buildings[2].labor_target == 3,
 		"shortfall NEVER mutates building.labor_target")
+	_check(r_short.mine_notices.is_empty(),
+		"labor-pool shortage alone does not emit mine notices")
 
 	# Depletion frees labor automatically for subsequent mines/orders without mutating labor_target!
 	for c in m1_cells:
@@ -255,6 +257,24 @@ func _test_manual_labor_shortfall_and_depletion() -> void:
 	_check(s.buildings[1].labor_target == 3, "ore cap NEVER mutates building.labor_target during forecast")
 	_check(r_cap5.mine_notices.size() == 1 and r_cap5.mine_notices[0].depleted_now,
 		"monthly report emits mine_notices on depletion")
+	_check(int(r_cap5.mine_notices[0].get("unused", 0)) == 1,
+		"ore cap reports 1 unused labor when target=3 and rem=5")
+	# Mixed shortage: rem=5 caps labor at 2, but only 1 labor is available.
+	# Unused must stay ore-caused (1), not raw_target - actual (2).
+	s.ore[m1_cells[0]] = 5
+	s.buildings[1].labor_target = 3
+	s.buildings[2].labor_target = 0
+	for i in range(1, s.units.size()):
+		s.units[i].recover_until = Vector2i(1, 3)
+	var r_mix := Month.resolve(s, rules)
+	_check(r_mix.labor == 1 and r_mix.mine_reports[2].actual == 1 and not r_mix.mine_reports[2].depleted_now,
+		"mixed shortage: rem=5, target=3, 1 labor -> actual=1 and mine stays open")
+	_check(r_mix.mine_notices.size() == 1 and int(r_mix.mine_notices[0].get("unused", 0)) == 1,
+		"mixed shortage reports only ore-caused unused labor")
+	_check(Month.format_mine_notices(r_mix.mine_notices) == "金矿储量不足，本月少用 1 点劳力。",
+		"mixed shortage notice uses ore-short copy")
+	for u in s.units:
+		u.erase("recover_until")
 	# After applying extraction, next month rem_ore=0 -> max_labor=0, actual=0, no repeated notice!
 	Month.apply_extractions(s, r_cap5)
 	var r_next := Month.resolve(s, rules)
@@ -272,6 +292,8 @@ func _test_manual_labor_shortfall_and_depletion() -> void:
 	var r_pick5 := Month.resolve(s, rules)
 	_check(r_pick5.mine_reports[2].max_labor == 2 and r_pick5.mine_reports[2].actual == 2 and r_pick5.mine_reports[2].income == 5,
 		"pickaxe Y1 (yield=4, rem=5): max_labor=2, actual=2, income=5")
+	_check(r_pick5.mine_notices.size() == 1 and int(r_pick5.mine_notices[0].get("unused", 0)) == 1,
+		"pickaxe Y1 rem=5 target=3 reports 1 unused labor")
 	s.year = 2
 	s.ore[m1_cells[0]] = 4
 	var r_pick_y2 := Month.resolve(s, rules)

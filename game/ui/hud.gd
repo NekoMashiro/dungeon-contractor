@@ -304,7 +304,7 @@ func _tools() -> void:
         draw_texture_rect(host.icons["MINE"],Rect2(mx+8,767,44,44),false)
         _label(mx+58,782,mine_def.name,17)
         _keycap("1",mx+170,801)
-        _label(mx+58,808,Copy.t(Copy.HUD_MINE_COST) if not host.debug_building else Copy.t(Copy.FREE),15,GOLD)
+        _label(mx+58,808,Copy.t(Copy.HUD_MINE_COST) % int(mine_def.work) if not host.debug_building else Copy.t(Copy.FREE),15,GOLD)
 
         # Cards 1..4: available owned blueprints
         var bps := available_blueprints()
@@ -503,7 +503,7 @@ func _feedback() -> void:
         var pointer: Vector2 = get_local_mouse_position()
         var x := clampi(int(pointer.x)+16,12,960 if host.drawer else 1280)
         var y := clampi(int(pointer.y)-42,68,640)
-        _box(x,y,146,32,PANEL,EDGE)
+        _box(x,y,168,32,PANEL,EDGE)
         _label(x+10,y+22,Copy.t(Copy.HUD_DIG_COST) % work if work else Copy.t(Copy.HUD_OBSIDIAN_SHORT),16,SUB)
     elif host.notice != "":
         _box(240,72,960 if not host.drawer else 868,36,PANEL,EDGE)
@@ -590,7 +590,7 @@ func _pick_gift_dialog() -> void:
         var edge: Color = GOLD if selected else (PAPER if hover else EDGE)
         _box(x, card_y, card_w, card_h, fill, edge)
         _box(x + 18, card_y + 18, 118, 28, Color("#453928"), GOLD)
-        _label(x + 18, card_y + 38, Copy.t(Copy.HUD_GIFT_INDEX) % int(gdef.get("order", 0)), 14, GOLD, 118, HORIZONTAL_ALIGNMENT_CENTER)
+        _label(x + 18, card_y + 38, Copy.t(Copy.HUD_GIFT_INDEX), 14, GOLD, 118, HORIZONTAL_ALIGNMENT_CENTER)
         if selected:
             _box(x + card_w - 76, card_y + 18, 58, 28, GOLD)
             _label(x + card_w - 76, card_y + 38, Copy.t(Copy.SELECTED), 15, INK, 58, HORIZONTAL_ALIGNMENT_CENTER)
@@ -762,7 +762,7 @@ func _shop_dialog() -> void:
         _label(x + 18, card_y + 36, Copy.t(Copy.SHOP_RELIC), 14, GOLD, 92, HORIZONTAL_ALIGNMENT_CENTER)
         _right(x + card_w - 18, card_y + 38, Copy.t(Copy.HUD_GOLD_AMOUNT) % relic_cost, 21, GOLD if gold >= relic_cost else RED)
         _label(x + 18, card_y + 84, str(rdef.get("name", rid)), 24, GOLD, card_w - 36)
-        _label(x + 18, card_y + 112, Copy.t(Copy.HUD_RELIC_ORDER_AUTO) % int(rdef.get("order", 0)), 14, SUB)
+        _label(x + 18, card_y + 112, Copy.t(Copy.HUD_RELIC_ORDER_AUTO), 14, SUB)
         _box(x + 18, card_y + 128, card_w - 36, 1, EDGE)
         _wrapped(x + 18, card_y + 162, str(rdef.get("desc", "")), card_w - 36, 17, PAPER)
         _wrapped(x + 18, card_y + card_h - 118, Copy.t(Copy.HUD_RELIC_PERMANENT), card_w - 36, 14, SUB)
@@ -881,7 +881,7 @@ func _ruin_dialog() -> void:
     _right(lx + card_w - 20, card_y + 38, Copy.t(Copy.HUD_GOLD_AND_WORK) % [explore_cost, ruin_work], 19,
         GOLD if (exploring or gold >= explore_cost) else RED)
     _label(lx + 20, card_y + 84, Copy.t(Copy.HUD_REWARD_RELIC) % str(rdef.get("name", relic_id)), 23, GOLD, card_w - 40)
-    _label(lx + 20, card_y + 112, Copy.t(Copy.HUD_RUIN_RELIC_ORDER) % int(rdef.get("order", 0)), 14, SUB)
+    _label(lx + 20, card_y + 112, Copy.t(Copy.HUD_RUIN_RELIC_ORDER), 14, SUB)
     _box(lx + 20, card_y + 128, card_w - 40, 1, EDGE)
     _wrapped(lx + 20, card_y + 160, str(rdef.get("desc", "")), card_w - 40, 17, PAPER)
     var explore_eta := _ruin_eta_text(active_order if exploring else {}, ruin_work, ruin_cap)
@@ -898,7 +898,7 @@ func _ruin_dialog() -> void:
             Copy.t(Copy.HUD_RESUME_EXPLORE) if paused else Copy.t(Copy.HUD_PAUSE_EXPLORE), paused, false, 15)
         _button("ruin_cancel:%d" % active_order.id, lx + 256, card_y + card_h - 108, 228, 42,
             Copy.t(Copy.HUD_CANCEL_REFUND) % explore_cost, false, false, 15)
-        _label(lx + 20, card_y + card_h - 46, Copy.t(Copy.HUD_CANCEL_EXPLORE_HINT), 13, SUB)
+        _label(lx + 20, card_y + card_h - 46, Copy.t(Copy.HUD_CANCEL_EXPLORE_HINT) % explore_cost, 13, SUB)
     elif not active_order.is_empty():
         _disabled_button(lx + 20, card_y + card_h - 72, card_w - 40, 48, Copy.t(Copy.HUD_DISMANTLING_SWITCH))
     elif not connected:
@@ -907,7 +907,7 @@ func _ruin_dialog() -> void:
         _disabled_button(lx + 20, card_y + card_h - 72, card_w - 40, 48, Copy.t(Copy.HUD_EXPLORE_GOLD_SHORT) % explore_cost)
     else:
         _button("ruin_start:explore", lx + 20, card_y + card_h - 72, card_w - 40, 48,
-            Copy.t(Copy.HUD_START_EXPLORE) % explore_cost, false, true, 18)
+            Copy.t(Copy.HUD_START_EXPLORE) % [explore_cost, ruin_work], false, true, 18)
 
     # Right Card: Dismantle (0 gold, 10 work -> Small Blueprint)
     var rx := 200 + card_w + 32
@@ -964,7 +964,7 @@ func _ruin_dialog() -> void:
         _disabled_button(rx + 20, card_y + card_h - 72, card_w - 40, 48, Copy.t(Copy.HUD_RUIN_NEED_PATH))
     else:
         _button("ruin_start:dismantle", rx + 20, card_y + card_h - 72, card_w - 40, 48,
-            Copy.t(Copy.HUD_START_DISMANTLE), false, true, 18)
+            Copy.t(Copy.HUD_START_DISMANTLE) % ruin_work, false, true, 18)
 
     _button("close", 580, 728, 280, 50, Copy.t(Copy.HUD_CLOSE_ESC))
 
