@@ -4,6 +4,7 @@ const Copy = preload("res://copy.gd")
 
 const HoverDetail = preload("res://ui/hover_detail.gd")
 const JsonUtil = preload("res://mcp/json_util.gd")
+const Resources = preload("res://ui/resources.gd")
 
 static var GIFT_TIPS := {
 	"GIFT_LOAN": Copy.t(Copy.GIFT_TIP_LOAN),
@@ -58,9 +59,9 @@ static func unit_card(def: Dictionary, type_id: String = "") -> Dictionary:
 			int(def.get("hp", 0)), int(def.get("attack", 0)), int(def.get("armor", 0)),
 			str(int(def.get("interval_ms", 0)) / 1000.0),
 		],
-		"ability_lines": HoverDetail.ability_lines(def),
-		"ability_target": HoverDetail.ability_target(def),
-		"ability_effect": HoverDetail.ability_effect(def),
+		"ability_lines": _plain_lines(HoverDetail.ability_lines(def)),
+		"ability_target": Resources.plain(HoverDetail.ability_target(def)),
+		"ability_effect": Resources.plain(HoverDetail.ability_effect(def)),
 	}
 	return card
 
@@ -72,11 +73,11 @@ static func relic_card(rules: Dictionary, relic_id: String) -> Dictionary:
 		"order": int(def.get("order", 0)),
 		"name": str(def.get("name", relic_id)),
 		"pool": str(def.get("pool", "")),
-		"desc": str(def.get("desc", "")),
+		"desc": Resources.plain(str(def.get("desc", ""))),
 		"params": JsonUtil.to_json(def.get("params", [])),
 	}
 	if GIFT_TIPS.has(relic_id):
-		card.tip = GIFT_TIPS[relic_id]
+		card.tip = Resources.plain(GIFT_TIPS[relic_id])
 	return card
 
 
@@ -341,6 +342,13 @@ static func _ruin_map(rules: Dictionary) -> Dictionary:
 	var out := {}
 	for id in rules.get("ruins", {}):
 		out[str(id)] = ruin_card(rules, str(id))
+	return out
+
+
+static func _plain_lines(lines: Array) -> Array:
+	var out: Array = []
+	for line in lines:
+		out.append(Resources.plain(str(line)))
 	return out
 
 

@@ -89,7 +89,7 @@ static func draw_modal(
 		Draw.box(canvas, x, y, cw, ch, Color("#1a202d") if faded else Draw.CARD, Draw.EDGE)
 		Draw.label(canvas, x + 14, y + 25, "#%02d  %s" % [int(rdef.get("order", 0)), str(rdef.get("name", rid))], 17, Draw.SUB if faded else Draw.GOLD, cw - 120)
 		Draw.label(canvas, x + cw - 114, y + 24, str(POOL_CN.get(pool, pool)), 13, Draw.SUB, 100, HORIZONTAL_ALIGNMENT_RIGHT)
-		_wrapped(canvas, x + 14, y + 46, str(rdef.get("desc", "")), cw - 28, 13, Draw.SUB if faded else Draw.PAPER, 4)
+		Draw.wrapped_label(canvas, x + 14, y + 46, str(rdef.get("desc", "")), cw - 28, 13, Draw.SUB if faded else Draw.PAPER, 4)
 		if pool == "GIFT" and not status.is_empty():
 			Draw.label(canvas, x + 14, y + ch - 8, status, 12, Draw.SUB if faded else Draw.MINT, cw - 28)
 
@@ -111,22 +111,3 @@ static func _button(canvas: CanvasItem, areas: Dictionary, pointer: Vector2, key
 	var edge := Draw.GOLD if hover else Draw.EDGE
 	Draw.box(canvas, x, y, w, h, fill, edge)
 	Draw.label(canvas, x, y + (h + 16) / 2 - 2, text, 16, Draw.PAPER if enabled else Draw.SUB, w, HORIZONTAL_ALIGNMENT_CENTER)
-
-
-static func _wrapped(canvas: CanvasItem, x: int, y: int, text: String, width: int, fs: int, tint: Color, max_lines := 3) -> void:
-	var line := ""
-	var cy := y
-	var count := 0
-	for ch in text:
-		var candidate := line + ch
-		if Draw.FACE.get_string_size(candidate, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > width and not line.is_empty():
-			Draw.label(canvas, x, cy, line, fs, tint)
-			cy += fs + 5
-			count += 1
-			if count >= max_lines:
-				return
-			line = ch
-		else:
-			line = candidate
-	if not line.is_empty() and count < max_lines:
-		Draw.label(canvas, x, cy, line, fs, tint)

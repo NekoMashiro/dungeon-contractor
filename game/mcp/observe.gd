@@ -1,6 +1,7 @@
 extends RefCounted
 ## Compact player observation for small context windows.
 const Copy = preload("res://copy.gd")
+const Resources = preload("res://ui/resources.gd")
 ## Full hover text and map details are fetched with inspect().
 
 const JsonUtil = preload("res://mcp/json_util.gd")
@@ -65,7 +66,7 @@ static func build(session, rules: Dictionary) -> Dictionary:
 		var pred: Dictionary = session.predict()
 		observation.oracle = {
 			"title": str(pred.get("title", "")),
-			"summary": str(pred.get("summary", "")),
+			"summary": Resources.plain(str(pred.get("summary", ""))),
 			"won": bool(pred.get("won", false)),
 			"look": Copy.t(Copy.OBSERVE_LOOK_PREDICT),
 		}
@@ -185,7 +186,7 @@ static func _blueprint_brief(rules: Dictionary, bp_id: String) -> Dictionary:
 
 
 static func _mine_notice_text(notices: Array) -> String:
-	return Month.format_mine_notices(notices)
+	return Resources.plain(Month.format_mine_notices(notices))
 
 
 static func _labor_note(view: Dictionary) -> String:

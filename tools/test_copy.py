@@ -51,7 +51,7 @@ class CopyLibraryTests(unittest.TestCase):
     def test_reviewed_sentences_are_current(self):
         strings = self.payload["strings"]
         self.assertEqual(strings["MINE_DEPLETED"], "金矿已采空")
-        self.assertEqual(strings["MINE_DEPLETED_UNUSED"], "金矿已采空，本月少用 %d 点劳力。")
+        self.assertEqual(strings["MINE_DEPLETED_UNUSED"], "金矿已采空，本月少用 %d 点{work}。")
         self.assertEqual(strings["MINES_DEPLETED"], "%d 座金矿已采空")
         self.assertEqual(strings["MAIN_OPENING_PICK_GIFT"], "先从 3 件魔王赠礼中选定 1 件。")
         self.assertEqual(strings["MAIN_SITE_CONNECTED_PLACEHOLDER"], "该地点暂时无法交互。")

@@ -271,7 +271,7 @@ func _test_manual_labor_shortfall_and_depletion() -> void:
 		"mixed shortage: rem=5, target=3, 1 labor -> actual=1 and mine stays open")
 	_check(r_mix.mine_notices.size() == 1 and int(r_mix.mine_notices[0].get("unused", 0)) == 1,
 		"mixed shortage reports only ore-caused unused labor")
-	_check(Month.format_mine_notices(r_mix.mine_notices) == "金矿储量不足，本月少用 1 点劳力。",
+	_check(Month.format_mine_notices(r_mix.mine_notices) == "金矿储量不足，本月少用 1 点{work}。",
 		"mixed shortage notice uses ore-short copy")
 	for u in s.units:
 		u.erase("recover_until")

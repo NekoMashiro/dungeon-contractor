@@ -493,7 +493,7 @@ func _feedback() -> void:
                 var price: int = host.rules.buildings[host.tool].cost
                 text = title_of(host.tool) + (Copy.t(Copy.HUD_FREE_SUFFIX) if host.debug_building else Copy.t(Copy.HUD_GOLD_SUFFIX) % price)
         var pointer: Vector2 = get_local_mouse_position()
-        var width := mini(550,ceili(FACE.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x)+20)
+        var width := mini(550,ceili(Resources.measure(FACE, text, 16))+20)
         var x := clampi(int(pointer.x)+16, 12, (1110 if host.drawer else 1428)-width)
         var y := clampi(int(pointer.y)-42, 68, 640)
         _box(x,y,width,32,PANEL,EDGE)
@@ -503,7 +503,7 @@ func _feedback() -> void:
         var pointer: Vector2 = get_local_mouse_position()
         var x := clampi(int(pointer.x)+16,12,960 if host.drawer else 1280)
         var y := clampi(int(pointer.y)-42,68,640)
-        _box(x,y,168,32,PANEL,EDGE)
+        _box(x,y,196,32,PANEL,EDGE)
         _label(x+10,y+22,Copy.t(Copy.HUD_DIG_COST) % work if work else Copy.t(Copy.HUD_OBSIDIAN_SHORT),16,SUB)
     elif host.notice != "":
         _box(240,72,960 if not host.drawer else 868,36,PANEL,EDGE)
