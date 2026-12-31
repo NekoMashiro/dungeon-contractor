@@ -4,6 +4,7 @@ const Copy = preload("res://copy.gd")
 
 const HoverDetail = preload("res://ui/hover_detail.gd")
 const Draw = preload("res://ui/draw.gd")
+const RelicIcons = preload("res://ui/relic_icons.gd")
 
 
 static func garrison_desc(desc: String) -> String:
@@ -156,10 +157,11 @@ static func camp_panel(host) -> void:
 	# Bound Camp Skill / Reward Relic box
 	y = maxi(y + 6, 392)
 	host._box(36, y, 456, 180, Draw.CARD, Draw.VIOLET)
-	host._label(48, y + 26, Copy.t(Copy.PREPARE_CAMP_SKILL_REWARD), 15, Draw.VIOLET)
-	host._label(48, y + 52, "#%02d  %s" % [int(rdef.get("order", 0)), str(rdef.get("name", relic_id))], 20, Draw.GOLD)
-	Draw.wrapped_label(host, 48, y + 76, Copy.t(Copy.PREPARE_CAMP_GARRISON_DESC) % garrison_desc(str(rdef.get("desc", ""))), 432, 14, Draw.PAPER, 4)
-	Draw.wrapped_label(host, 48, y + 146, Copy.t(Copy.PREPARE_CAMP_AFTER_WIN), 432, 13, Draw.SUB, 2)
+	RelicIcons.draw_framed(host, relic_id, 48, y + 12, 48, 4, Draw.VIOLET)
+	host._label(116, y + 30, Copy.t(Copy.PREPARE_CAMP_SKILL_REWARD), 15, Draw.VIOLET, 364)
+	host._label(116, y + 58, "#%02d  %s" % [int(rdef.get("order", 0)), str(rdef.get("name", relic_id))], 20, Draw.GOLD, 364)
+	Draw.wrapped_label(host, 48, y + 86, Copy.t(Copy.PREPARE_CAMP_GARRISON_DESC) % garrison_desc(str(rdef.get("desc", ""))), 432, 14, Draw.PAPER, 3)
+	Draw.wrapped_label(host, 48, y + 150, Copy.t(Copy.PREPARE_CAMP_AFTER_WIN), 432, 13, Draw.SUB, 2)
 
 	# Crystal Ball + Recovery / Labor Impact Preview
 	var cy := y + 190

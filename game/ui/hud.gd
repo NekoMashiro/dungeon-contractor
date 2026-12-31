@@ -9,6 +9,7 @@ const Mining = preload("res://domain/world/mining.gd")
 const Events = preload("res://domain/world/events.gd")
 const Gifts = preload("res://domain/campaign/gifts.gd")
 const RelicsPanel = preload("res://ui/relics_panel.gd")
+const RelicIcons = preload("res://ui/relic_icons.gd")
 const PAGE := 4
 const BP_PER_PAGE := 4
 const BUILD_KEYS := ["MINE"]
@@ -594,9 +595,10 @@ func _pick_gift_dialog() -> void:
         if selected:
             _box(x + card_w - 76, card_y + 18, 58, 28, GOLD)
             _label(x + card_w - 76, card_y + 38, Copy.t(Copy.SELECTED), 15, INK, 58, HORIZONTAL_ALIGNMENT_CENTER)
-        _label(x + 18, card_y + 90, str(gdef.get("name", gid)), 26, GOLD if selected else PAPER, card_w - 36)
-        _box(x + 18, card_y + 114, card_w - 36, 1, EDGE)
-        _wrapped(x + 18, card_y + 150, str(gdef.get("desc", "")), card_w - 36, 18, PAPER)
+        RelicIcons.draw_framed(self, gid, x + 18, card_y + 54, 72, 4, GOLD if selected else RelicIcons.pool_edge("GIFT"))
+        _label(x + 110, card_y + 102, str(gdef.get("name", gid)), 24, GOLD if selected else PAPER, card_w - 128)
+        _box(x + 18, card_y + 146, card_w - 36, 1, EDGE)
+        _wrapped(x + 18, card_y + 178, str(gdef.get("desc", "")), card_w - 36, 18, PAPER)
         var tip := ""
         match gid:
             "GIFT_LOAN": tip = Copy.t(Copy.GIFT_TIP_LOAN)
@@ -761,10 +763,11 @@ func _shop_dialog() -> void:
         _box(x + 18, card_y + 18, 92, 26, Color("#453928"), GOLD)
         _label(x + 18, card_y + 36, Copy.t(Copy.SHOP_RELIC), 14, GOLD, 92, HORIZONTAL_ALIGNMENT_CENTER)
         _right(x + card_w - 18, card_y + 38, Copy.t(Copy.HUD_GOLD_AMOUNT) % relic_cost, 21, GOLD if gold >= relic_cost else RED)
-        _label(x + 18, card_y + 84, str(rdef.get("name", rid)), 24, GOLD, card_w - 36)
-        _label(x + 18, card_y + 112, Copy.t(Copy.HUD_RELIC_ORDER_AUTO), 14, SUB)
-        _box(x + 18, card_y + 128, card_w - 36, 1, EDGE)
-        _wrapped(x + 18, card_y + 162, str(rdef.get("desc", "")), card_w - 36, 17, PAPER)
+        RelicIcons.draw_framed(self, rid, x + 18, card_y + 54, 72, 4, RelicIcons.pool_edge("SHOP"))
+        _label(x + 110, card_y + 88, str(rdef.get("name", rid)), 23, GOLD, card_w - 128)
+        _label(x + 110, card_y + 116, Copy.t(Copy.HUD_RELIC_ORDER_AUTO), 14, SUB, card_w - 128)
+        _box(x + 18, card_y + 146, card_w - 36, 1, EDGE)
+        _wrapped(x + 18, card_y + 178, str(rdef.get("desc", "")), card_w - 36, 17, PAPER)
         _wrapped(x + 18, card_y + card_h - 118, Copy.t(Copy.HUD_RELIC_PERMANENT), card_w - 36, 14, SUB)
         var owned: bool = host.state.get("relics", []).has(rid)
         if owned:
@@ -784,15 +787,16 @@ func _shop_dialog() -> void:
     _box(bx + 18, card_y + 18, 92, 26, Color("#1d3a36"), MINT)
     _label(bx + 18, card_y + 36, Copy.t(Copy.SMALL_BLUEPRINT), 14, MINT, 92, HORIZONTAL_ALIGNMENT_CENTER)
     _right(bx + card_w - 18, card_y + 38, Copy.t(Copy.HUD_GOLD_AMOUNT) % bp_cost, 21, GOLD if gold >= bp_cost else RED)
-    _label(bx + 18, card_y + 84, str(bp_def.get("name", bp_id)), 24, MINT, card_w - 36)
-    _label(bx + 18, card_y + 112, Copy.t(Copy.HUD_SMALL_BP_STATS) % [
+    RelicIcons.draw_framed(self, "SMALL_BLUEPRINT", bx + 18, card_y + 54, 72, 4, RelicIcons.pool_edge("SMALL_BLUEPRINT"))
+    _label(bx + 110, card_y + 84, str(bp_def.get("name", bp_id)), 23, MINT, card_w - 128)
+    _wrapped(bx + 110, card_y + 106, Copy.t(Copy.HUD_SMALL_BP_STATS) % [
         shape_dims_text(str(bp_def.get("shape", "RECT_1X2"))),
         int(bp_def.get("work", 4)),
         int(bp_def.get("cost", 0)),
-    ], 14, SUB)
-    _box(bx + 18, card_y + 128, card_w - 36, 1, EDGE)
-    _label(bx + 18, card_y + 156, Copy.t(Copy.HUD_BUILD_GRANTS_MONSTERS), 16, MINT)
-    var gy := card_y + 174
+    ], card_w - 128, 13, SUB, 2)
+    _box(bx + 18, card_y + 146, card_w - 36, 1, EDGE)
+    _label(bx + 18, card_y + 172, Copy.t(Copy.HUD_BUILD_GRANTS_MONSTERS), 16, MINT)
+    var gy := card_y + 190
     var total_pop := 0
     var total_labor := 0
     for g in bp_def.get("grants", []):
@@ -880,10 +884,11 @@ func _ruin_dialog() -> void:
     _label(lx + 20, card_y + 36, Copy.t(Copy.HUD_RUIN_EXPLORE), 14, GOLD, 96, HORIZONTAL_ALIGNMENT_CENTER)
     _right(lx + card_w - 20, card_y + 38, Copy.t(Copy.HUD_GOLD_AND_WORK) % [explore_cost, ruin_work], 19,
         GOLD if (exploring or gold >= explore_cost) else RED)
-    _label(lx + 20, card_y + 84, Copy.t(Copy.HUD_REWARD_RELIC) % str(rdef.get("name", relic_id)), 23, GOLD, card_w - 40)
-    _label(lx + 20, card_y + 112, Copy.t(Copy.HUD_RUIN_RELIC_ORDER), 14, SUB)
-    _box(lx + 20, card_y + 128, card_w - 40, 1, EDGE)
-    _wrapped(lx + 20, card_y + 160, str(rdef.get("desc", "")), card_w - 40, 17, PAPER)
+    RelicIcons.draw_framed(self, relic_id, lx + 20, card_y + 54, 72, 4, GOLD if exploring else RelicIcons.pool_edge("RUIN"))
+    _label(lx + 114, card_y + 84, Copy.t(Copy.HUD_REWARD_RELIC) % str(rdef.get("name", relic_id)), 22, GOLD, card_w - 134)
+    _wrapped(lx + 114, card_y + 110, Copy.t(Copy.HUD_RUIN_RELIC_ORDER), card_w - 134, 14, SUB, 2)
+    _box(lx + 20, card_y + 146, card_w - 40, 1, EDGE)
+    _wrapped(lx + 20, card_y + 176, str(rdef.get("desc", "")), card_w - 40, 17, PAPER)
     var explore_eta := _ruin_eta_text(active_order if exploring else {}, ruin_work, ruin_cap)
     _label(lx + 20, card_y + card_h - 156, explore_eta, 15, MINT if exploring else SUB)
 
@@ -916,14 +921,15 @@ func _ruin_dialog() -> void:
     _box(rx + 20, card_y + 18, 96, 26, Color("#1d3a36"), MINT)
     _label(rx + 20, card_y + 36, Copy.t(Copy.HUD_RUIN_DISMANTLE), 14, MINT, 96, HORIZONTAL_ALIGNMENT_CENTER)
     _right(rx + card_w - 20, card_y + 38, Copy.t(Copy.HUD_FREE_AND_WORK) % ruin_work, 19, MINT)
-    _label(rx + 20, card_y + 84, Copy.t(Copy.HUD_REWARD_SMALL_BP) % str(bp_def.get("name", bp_id)), 23, MINT, card_w - 40)
-    _label(rx + 20, card_y + 112, Copy.t(Copy.HUD_DISMANTLE_BP_STATS) % [
+    RelicIcons.draw_framed(self, "SMALL_BLUEPRINT", rx + 20, card_y + 54, 72, 4, MINT if dismantling else RelicIcons.pool_edge("SMALL_BLUEPRINT"))
+    _label(rx + 114, card_y + 84, Copy.t(Copy.HUD_REWARD_SMALL_BP) % str(bp_def.get("name", bp_id)), 22, MINT, card_w - 134)
+    _wrapped(rx + 114, card_y + 108, Copy.t(Copy.HUD_DISMANTLE_BP_STATS) % [
         shape_dims_text(str(bp_def.get("shape", "RECT_1X2"))),
         int(bp_def.get("work", 4)),
         int(bp_def.get("cost", 0)),
-    ], 14, SUB)
-    _box(rx + 20, card_y + 128, card_w - 40, 1, EDGE)
-    var gy := card_y + 148
+    ], card_w - 134, 13, SUB, 2)
+    _box(rx + 20, card_y + 146, card_w - 40, 1, EDGE)
+    var gy := card_y + 164
     var total_pop := 0
     var total_labor := 0
     for g in bp_def.get("grants", []):

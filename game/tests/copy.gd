@@ -4,6 +4,7 @@ extends SceneTree
 const Copy = preload("res://copy.gd")
 const Catalog = preload("res://mcp/catalog.gd")
 const Resources = preload("res://ui/resources.gd")
+const RelicIcons = preload("res://ui/relic_icons.gd")
 
 var failures := 0
 var checks := 0
@@ -33,8 +34,25 @@ func _initialize() -> void:
 	for relic_id in rules.relics:
 		var desc := Resources.plain(str(rules.relics[relic_id].get("desc", "")))
 		_check(not desc.contains("{"), "relic desc placeholders expand: %s" % relic_id)
+		_check_icon(str(relic_id))
+	_check_icon("SMALL_BLUEPRINT")
+	_check(RelicIcons.get_icon("GIFT_EXTRA_BP") == RelicIcons.get_icon("SMALL_BLUEPRINT"), "GIFT_EXTRA_BP shares icon with SMALL_BLUEPRINT")
+	_check(RelicIcons.all_ids().size() == rules.relics.size() + 1, "RelicIcons covers all 30 relics + SMALL_BLUEPRINT")
 	print("Copy tests: %d checks, %d failures" % [checks, failures])
 	quit(0 if failures == 0 else 1)
+
+
+func _check_icon(id: String) -> void:
+	var tex := RelicIcons.get_icon(id)
+	_check(tex != null and tex.get_width() == 24 and tex.get_height() == 24, "icon exists and is 24x24: %s" % id)
+	if tex != null:
+		var img := tex.get_image()
+		var opaque := 0
+		for y in img.get_height():
+			for x in img.get_width():
+				if img.get_pixel(x, y).a > 0.0:
+					opaque += 1
+		_check(opaque >= 80, "icon has visible silhouette (%d px): %s" % [opaque, id])
 
 
 func _check(ok: bool, label: String) -> void:

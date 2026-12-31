@@ -4,6 +4,7 @@ const Copy = preload("res://copy.gd")
 
 const Draw = preload("res://ui/draw.gd")
 const Gifts = preload("res://domain/campaign/gifts.gd")
+const RelicIcons = preload("res://ui/relic_icons.gd")
 const PER_PAGE := 8
 
 static var POOL_CN := {
@@ -87,11 +88,14 @@ static func draw_modal(
 			status = Gifts.relic_status_text(state, rules, rid)
 			faded = status.contains(Copy.t(Copy.EXPIRED)) or status == Copy.t(Copy.CONSUMED)
 		Draw.box(canvas, x, y, cw, ch, Color("#1a202d") if faded else Draw.CARD, Draw.EDGE)
-		Draw.label(canvas, x + 14, y + 25, "#%02d  %s" % [int(rdef.get("order", 0)), str(rdef.get("name", rid))], 17, Draw.SUB if faded else Draw.GOLD, cw - 120)
-		Draw.label(canvas, x + cw - 114, y + 24, str(POOL_CN.get(pool, pool)), 13, Draw.SUB, 100, HORIZONTAL_ALIGNMENT_RIGHT)
-		Draw.wrapped_label(canvas, x + 14, y + 46, str(rdef.get("desc", "")), cw - 28, 13, Draw.SUB if faded else Draw.PAPER, 4)
+		RelicIcons.draw_framed(canvas, rid, x + 14, y + 24, 72, 4, RelicIcons.pool_edge(pool, faded), faded)
+		var tx := x + 108
+		var tw := cw - 122
+		Draw.label(canvas, tx, y + 26, "#%02d  %s" % [int(rdef.get("order", 0)), str(rdef.get("name", rid))], 17, Draw.SUB if faded else Draw.GOLD, tw - 102)
+		Draw.label(canvas, x + cw - 114, y + 25, str(POOL_CN.get(pool, pool)), 13, Draw.SUB, 100, HORIZONTAL_ALIGNMENT_RIGHT)
+		Draw.wrapped_label(canvas, tx, y + 48, str(rdef.get("desc", "")), tw, 13, Draw.SUB if faded else Draw.PAPER, 4)
 		if pool == "GIFT" and not status.is_empty():
-			Draw.label(canvas, x + 14, y + ch - 8, status, 12, Draw.SUB if faded else Draw.MINT, cw - 28)
+			Draw.label(canvas, tx, y + ch - 10, status, 12, Draw.SUB if faded else Draw.MINT, tw)
 
 	if total_pages > 1:
 		_button(canvas, areas, pointer, "%s:-1" % page_key_prefix, 616, 782, 54, 34, "<", cur_page > 0)
