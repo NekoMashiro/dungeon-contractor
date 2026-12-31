@@ -1,4 +1,5 @@
 extends RefCounted
+const Copy = preload("res://copy.gd")
 
 const Grid = preload("res://domain/world/grid.gd")
 const DIRECTIONS := [Vector2i.UP, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.DOWN]
@@ -107,7 +108,7 @@ static func generate(rules: Dictionary, seed_value: int, dug: Dictionary, core: 
 			var pool: Array = rules.buildings[kind].shapes
 			shapes[kind] = _pair(pool, rng) if kind in ["MINE", "DEN", "RECRUIT"] else pool.duplicate()
 			if shapes[kind].is_empty():
-				push_error("没有合法的建筑形状组合：" + kind)
+				push_error(Copy.t(Copy.LAYOUT_NO_SHAPE_COMBO) + kind)
 				return {}
 		opening = _opening(rules, shapes, dug, [core])
 	var g: Dictionary = rules.globals

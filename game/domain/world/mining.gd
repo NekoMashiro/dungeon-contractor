@@ -1,5 +1,6 @@
 extends RefCounted
 ## Finite gold deposit placement checks and round-robin ore extraction (v0.0.3 §1.3).
+const Copy = preload("res://copy.gd")
 
 
 static func sort_cells(cells: Array) -> Array[Vector2i]:
@@ -56,7 +57,7 @@ static func validate_mine_cells(state: Dictionary, cells: Array, except_id: int 
 
 	if covered_ore.is_empty() or total_ore <= 0:
 		return {
-			"ok": false, "reason": "金矿须至少覆盖一格仍有储量的矿格",
+			"ok": false, "reason": Copy.t(Copy.MINING_NEED_ORE_CELL),
 			"deposit_id": deposit_id, "ore_cells": [], "extractable": 0,
 		}
 

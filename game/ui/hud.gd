@@ -1,5 +1,6 @@
 extends Control
 ## Management HUD. Draws the dungeon screen and dialogs; the scene root owns input.
+const Copy = preload("res://copy.gd")
 
 const FACE = preload("res://fonts/DungeonSC.ttf")
 const Draw = preload("res://ui/draw.gd")
@@ -65,11 +66,11 @@ func bind(owner) -> void:
 
 func title_of(kind: String) -> String:
     if kind == "DIG":
-        return "挖掘"
+        return Copy.t(Copy.DIG)
     if kind == "BLUEPRINT":
-        return "怪物蓝图"
+        return Copy.t(Copy.MONSTER_BLUEPRINT)
     if kind == "RUIN":
-        return "遗迹工程"
+        return Copy.t(Copy.RUIN_WORK)
     if host.rules.buildings.has(kind):
         return host.rules.buildings[kind].name
     return kind
@@ -78,9 +79,9 @@ func title_of(kind: String) -> String:
 func item_title(item: Dictionary) -> String:
     var t := str(item.get("type", ""))
     if t == "BLUEPRINT":
-        return str(item.get("name", "怪物蓝图"))
+        return str(item.get("name", Copy.t(Copy.MONSTER_BLUEPRINT)))
     if t == "RUIN":
-        return str(item.get("name", "遗迹工程"))
+        return str(item.get("name", Copy.t(Copy.RUIN_WORK)))
     return title_of(t)
 
 
@@ -218,16 +219,16 @@ func _draw() -> void:
     _footer()
     if host.drawer:
         _box(1124,78,292,530,PANEL,EDGE)
-        _label(1142,113,"工程",22,GOLD)
+        _label(1142,113,Copy.t(Copy.WORKS),22,GOLD)
         _button("drawer",1358,89,40,28,"×")
         _labor()
         _queue()
     if host.menu:
         _box(16,68,248,174,PANEL,EDGE)
-        _label(32,98,"设置",20,GOLD)
-        _label(32,127,"种子 %d" % host.state.seed,15,SUB)
-        _button("cheats",32,142,216,34,"作弊面板",host.state.debug_used)
-        _button("reset",32,186,216,34,"重新开局")
+        _label(32,98,Copy.t(Copy.SETTINGS),20,GOLD)
+        _label(32,127,Copy.t(Copy.HUD_SEED) % host.state.seed,15,SUB)
+        _button("cheats",32,142,216,34,Copy.t(Copy.CHEAT_PANEL),host.state.debug_used)
+        _button("reset",32,186,216,34,Copy.t(Copy.RESTART))
     if host.modal != "":
         _dialog()
 
@@ -236,7 +237,7 @@ func _header() -> void:
     _box(0,0,1440,62,PANEL,EDGE)
     _icon_button("menu",Rect2i(16,12,44,38),"settings","","",host.menu)
     draw_texture_rect(host.icons.CORE,Rect2(72,9,44,44),false)
-    _label(124,40,"地城承包商",23,GOLD)
+    _label(124,40,Copy.t(Copy.GAME_TITLE),23,GOLD)
     for x in [276,634,918,1132]:
         _box(x,14,1,34,EDGE)
     var f: Dictionary = host.state.forecast
@@ -244,10 +245,10 @@ func _header() -> void:
     if host.over == "gold_details":
         _box(290,10,330,42,CARD,EDGE)
     Resources.draw(self,"gold",298,19)
-    var gold := "金币  %d" % host.state.gold
+    var gold := Copy.t(Copy.HUD_GOLD) % host.state.gold
     _label(330,39,gold,21,RED if host.state.gold < 0 else GOLD)
     var forecast_x := 344 + ceili(FACE.get_string_size(gold,HORIZONTAL_ALIGNMENT_LEFT,-1,21).x)
-    var forecast := "预计 %+d" % f.net
+    var forecast := Copy.t(Copy.HUD_FORECAST_NET) % f.net
     _label(forecast_x,39,forecast,17,RED if f.balance < 0 or f.net < 0 else MINT)
     Resources.draw(self,"population",650,19)
     var rec_cnt := 0
@@ -256,22 +257,22 @@ func _header() -> void:
         if ru is Vector2i and (int(host.state.year) < ru.x or (int(host.state.year) == ru.x and int(host.state.month) < ru.y)):
             rec_cnt += 1
     var temp_l := int(f.get("temp_labor", 0))
-    var labor_suffix := "%d(含%d)" % [host.state.labor, temp_l] if temp_l > 0 else "%d" % host.state.labor
-    var pop_text := "怪物 %d · 劳力 %s" % [host.state.units.size(), labor_suffix] if rec_cnt == 0 else "怪 %d(%d疗) · 劳 %s" % [host.state.units.size(), rec_cnt, labor_suffix]
+    var labor_suffix := Copy.t(Copy.HUD_LABOR_WITH_TEMP) % [host.state.labor, temp_l] if temp_l > 0 else "%d" % host.state.labor
+    var pop_text := Copy.t(Copy.HUD_MONSTER_LABOR) % [host.state.units.size(), labor_suffix] if rec_cnt == 0 else Copy.t(Copy.HUD_MONSTER_LABOR_RECOVERY) % [host.state.units.size(), rec_cnt, labor_suffix]
     _label(684,39,pop_text,16 if (rec_cnt > 0 and temp_l > 0) else (17 if (rec_cnt > 0 or temp_l > 0) else 19),MINT, 240)
     Resources.draw(self,"labor",934,19)
-    _label(966,39,"施工可用  %d" % f.available,19)
-    _label(1148,39,"第 %d 年 %02d 月" % [host.state.year,host.state.month],20)
+    _label(966,39,Copy.t(Copy.HUD_BUILD_LABOR) % f.available,19)
+    _label(1148,39,Copy.t(Copy.HUD_DATE) % [host.state.year,host.state.month],20)
     var relic_n: int = host.state.get("relics", []).size()
-    _button("relics", 1316, 12, 108, 38, "遗物 %d" % relic_n, relic_n > 0, false, 16)
+    _button("relics", 1316, 12, 108, 38, Copy.t(Copy.HUD_RELIC_COUNT) % relic_n, relic_n > 0, false, 16)
 
 
 func _benefit(b: Dictionary) -> String:
     if int(b.get("labor", 0)) > 0:
-        return "每点{work}采 %d {coin} · 需压矿格" % int(b.get("yield_per_work", 3))
+        return Copy.t(Copy.HUD_MINE_YIELD_HINT) % int(b.get("yield_per_work", 3))
     if int(b.get("income", 0)) > 0:
-        return "月产 %d {coin}" % int(b.income)
-    return "核心通路起点，不可拆除"
+        return Copy.t(Copy.HUD_CORE_INCOME) % int(b.income)
+    return Copy.t(Copy.HUD_CORE_NO_DEMOLISH)
 
 
 func _shape_icon(id: String, x: int, y: int, step: int, tint: Color) -> void:
@@ -293,8 +294,8 @@ func _shape_panel() -> Rect2i:
 
 
 func _tools() -> void:
-    _icon_button("dig",DIG_BUTTON,"dig","挖掘","Q",host.tool=="dig")
-    _icon_button("palette",BUILD_BUTTON,"build","建造","B",host.palette)
+    _icon_button("dig",DIG_BUTTON,"dig",Copy.t(Copy.DIG),"Q",host.tool=="dig")
+    _icon_button("palette",BUILD_BUTTON,"build",Copy.t(Copy.BUILD),"B",host.palette)
     if host.palette:
         # Card 0: MINE
         var mine_def: Dictionary = host.rules.buildings["MINE"]
@@ -303,7 +304,7 @@ func _tools() -> void:
         draw_texture_rect(host.icons["MINE"],Rect2(mx+8,767,44,44),false)
         _label(mx+58,782,mine_def.name,17)
         _keycap("1",mx+170,801)
-        _label(mx+58,808,"0 金 · 4工" if not host.debug_building else "免费",15,GOLD)
+        _label(mx+58,808,Copy.t(Copy.HUD_MINE_COST) if not host.debug_building else Copy.t(Copy.FREE),15,GOLD)
 
         # Cards 1..4: available owned blueprints
         var bps := available_blueprints()
@@ -316,7 +317,7 @@ func _tools() -> void:
             if idx >= bps.size():
                 _box(x,756,178,67,Color("#101522b0"),Color("#2c3448"))
                 if slot == 0 and bps.is_empty():
-                    _label(x,796,"暂无可建蓝图",14,SUB,178,HORIZONTAL_ALIGNMENT_CENTER)
+                    _label(x,796,Copy.t(Copy.HUD_NO_BLUEPRINTS),14,SUB,178,HORIZONTAL_ALIGNMENT_CENTER)
                 continue
             var bp: Dictionary = bps[idx]
             var active: bool = host.tool == "BLUEPRINT" and host.active_blueprint_uid == int(bp.uid)
@@ -325,20 +326,20 @@ func _tools() -> void:
             _label(x+50,781,str(bp.name),15,GOLD if active else PAPER,122)
             _keycap(str(slot+2),x+170,803)
             var affordable: bool = int(bp.cost) <= int(host.state.gold)
-            _label(x+50,806,"%d金 · %s" % [int(bp.cost), shape_dims_text(str(bp.shape))],
+            _label(x+50,806,Copy.t(Copy.HUD_COST_SHAPE) % [int(bp.cost), shape_dims_text(str(bp.shape))],
                 14,GOLD if affordable else RED)
         if total_pages > 1:
-            _button("bp_prev",968,722,76,28,"上一页",false,false,13)
-            _button("bp_next",1050,722,76,28,"下一页",false,false,13)
+            _button("bp_prev",968,722,76,28,Copy.t(Copy.PREV_PAGE),false,false,13)
+            _button("bp_next",1050,722,76,28,Copy.t(Copy.NEXT_PAGE),false,false,13)
 
     if host.tool == "MINE":
         var panel := _shape_panel()
         var x := panel.position.x
         _box(x,676,panel.size.x,panel.size.y,PANEL,EDGE)
-        _label(x+10,697,"金矿形状（本局锁定）",14,SUB)
+        _label(x+10,697,Copy.t(Copy.HUD_MINE_SHAPES_LOCKED),14,SUB)
         var options: Array = host.state.get("mine_shapes", [])
         if options.size() > 1:
-            _right(x+panel.size.x-10,697,"[Tab] 切换",14,SUB)
+            _right(x+panel.size.x-10,697,Copy.t(Copy.HUD_TAB_SWITCH),14,SUB)
         for i in options.size():
             var option: String = options[i]
             var bx := x+10+i*44
@@ -352,10 +353,10 @@ func _tools() -> void:
             var panel := _shape_panel()
             var x := panel.position.x
             _box(x,676,panel.size.x,panel.size.y,PANEL,EDGE)
-            _label(x+12,698,"%s  (%s · %d金 · %d工)" % [
+            _label(x+12,698,Copy.t(Copy.HUD_BLUEPRINT_CARD) % [
                 str(bp.name), shape_dims_text(str(bp.shape)), int(bp.cost), int(bp.work)
             ],15,GOLD)
-            _label(x+12,728,"完工获得：" + grants_text(bp.grants),14,MINT,256)
+            _label(x+12,728,Copy.t(Copy.HUD_GRANTS_PREFIX) + grants_text(bp.grants),14,MINT,256)
             _icon_button("rotate",Rect2i(x+panel.size.x-78,702,66,37),"rotate","","R")
 
     if not host.chosen.is_empty():
@@ -371,25 +372,25 @@ func _tools() -> void:
             var eff_target := mini(int(host.chosen.get("labor_target", 0)), eff_max)
             var actual := int(rep.get("actual", 0))
             var out_gold := int(rep.get("income", 0))
-            _label(bx, by+28, "金矿", 20, GOLD)
-            var rem_text := "已采空" if rem <= 0 else ("剩 %d 金 · 最多 %d 劳力" % [rem, eff_max] if eff_max < base_max else "剩 %d 金" % rem)
+            _label(bx, by+28, Copy.t(Copy.MINE), 20, GOLD)
+            var rem_text := Copy.t(Copy.DEPLETED) if rem <= 0 else (Copy.t(Copy.HUD_MINE_LEFT_CAP) % [rem, eff_max] if eff_max < base_max else Copy.t(Copy.HUD_MINE_LEFT) % rem)
             _right(rect.position.x + rect.size.x - 12, by+28, rem_text, 14 if eff_max < base_max and rem > 0 else 16, MINT if rem > 0 else RED)
-            var sub_text := "已采空（不消耗劳力，可拆除）" if rem <= 0 else "本月预计产 %d 金（实际 %d/%d 劳力）" % [out_gold, actual, eff_target]
+            var sub_text := Copy.t(Copy.HUD_MINE_DEPLETED_DETAIL) if rem <= 0 else Copy.t(Copy.HUD_MINE_MONTH_YIELD) % [out_gold, actual, eff_target]
             _label(bx, by+56, sub_text, 14, SUB)
-            _label(bx, by+84, "分配劳力", 15, PAPER)
+            _label(bx, by+84, Copy.t(Copy.HUD_ASSIGN_LABOR), 15, PAPER)
             for lvl in base_max + 1:
                 if lvl <= eff_max:
                     _button("set_labor:%d:%d" % [host.chosen.id, lvl], bx + 78 + lvl * 46, by + 64, 40, 34, str(lvl), eff_target == lvl, false, 16)
                 else:
                     _disabled_button(bx + 78 + lvl * 46, by + 64, 40, 34, str(lvl), 16)
-            _button("remove", bx, by+124, rect.size.x - 24, 34, "拆除金矿（释放占地）")
+            _button("remove", bx, by+124, rect.size.x - 24, 34, Copy.t(Copy.HUD_DEMOLISH_MINE))
         elif host.chosen.type == "BLUEPRINT":
             _label(bx, by+28, item_title(host.chosen), 19, GOLD, rect.size.x - 24)
             var bp_def: Dictionary = host.rules.get("blueprints", {}).get(str(host.chosen.get("bp_id", "")), {})
             var gtext := grants_text(bp_def.get("grants", []))
-            _label(bx, by+56, "驻扎：" + gtext, 14, MINT, rect.size.x - 24)
-            _label(bx, by+78, "拆除将失去该建筑提供的怪物！", 13, RED)
-            _button("remove", bx, by+88, rect.size.x - 24, 34, "拆除建筑")
+            _label(bx, by+56, Copy.t(Copy.HUD_GARRISON_PREFIX) + gtext, 14, MINT, rect.size.x - 24)
+            _label(bx, by+78, Copy.t(Copy.HUD_DEMOLISH_LOSES_MONSTERS), 13, RED)
+            _button("remove", bx, by+88, rect.size.x - 24, 34, Copy.t(Copy.HUD_DEMOLISH_BUILDING))
         else:
             _label(bx, by+29, title_of(host.chosen.type), 20, GOLD)
             Resources.draw_inline(self, FACE, Vector2(bx, by+62), _benefit(host.rules.buildings[host.chosen.type]), 15, SUB)
@@ -398,28 +399,28 @@ func _tools() -> void:
 func _labor() -> void:
     var f: Dictionary = host.state.forecast
     Resources.draw(self,"labor",1142,133)
-    _label(1172,153,"劳动力分配",17,PAPER)
-    _right(1398,153,"施工可用 %d" % f.available,16,SUB)
+    _label(1172,153,Copy.t(Copy.HUD_LABOR_PANEL),17,PAPER)
+    _right(1398,153,Copy.t(Copy.HUD_BUILD_LABOR_SHORT) % f.available,16,SUB)
     _box(1142,166,256,10,EDGE)
     var total_labor := maxi(1, int(host.state.labor))
     var unit: float = 256.0 / total_labor
     var used := int(unit * f.production)
     _box(1142,166,used,10,GOLD)
     _box(1142+used,166,int(unit * f.spent),10,MINT)
-    _label(1142,197,"采金 %d" % f.production,16,GOLD)
-    _label(1234,197,"施工 %d" % f.spent,16,MINT)
-    _right(1398,197,"空闲 %d" % (f.available - f.spent),16,SUB)
+    _label(1142,197,Copy.t(Copy.HUD_MINE_GOLD) % f.production,16,GOLD)
+    _label(1234,197,Copy.t(Copy.HUD_BUILD_WORK) % f.spent,16,MINT)
+    _right(1398,197,Copy.t(Copy.HUD_IDLE_LABOR) % (f.available - f.spent),16,SUB)
     _box(1125,216,290,2,EDGE)
 
 
 func _queue() -> void:
     var orders: Array = host.state.orders
     var f: Dictionary = host.state.forecast
-    _label(1142,249,"工程队列  %d" % orders.size(),20)
-    _right(1398,248,"预计完成 %d" % f.completed.size(),15,MINT)
+    _label(1142,249,Copy.t(Copy.HUD_QUEUE_COUNT) % orders.size(),20)
+    _right(1398,248,Copy.t(Copy.HUD_ETA_MONTHS) % f.completed.size(),15,MINT)
     if orders.is_empty():
-        _label(1124,359,"暂无工程",19,SUB,292,HORIZONTAL_ALIGNMENT_CENTER)
-        _label(1124,396,"从底部选择挖掘或建造",16,SUB,292,HORIZONTAL_ALIGNMENT_CENTER)
+        _label(1124,359,Copy.t(Copy.HUD_NO_ORDERS),19,SUB,292,HORIZONTAL_ALIGNMENT_CENTER)
+        _label(1124,396,Copy.t(Copy.HUD_PICK_DIG_OR_BUILD),16,SUB,292,HORIZONTAL_ALIGNMENT_CENTER)
         return
     for row in PAGE:
         var i: int = int(host.page)*PAGE+row
@@ -440,40 +441,40 @@ func _queue() -> void:
         _label(1142,y+22,"%d. %s" % [i+1,desc],15,PAPER,locate_w - 12)
         var amount:int = f.assigned.get(o.id, 0)
         if is_ruin and bool(o.get("paused", false)):
-            _label(1142,y+47,"%d/%d 已暂停" % [o.progress,o.work],13,GOLD)
+            _label(1142,y+47,Copy.t(Copy.HUD_QUEUE_PAUSED) % [o.progress,o.work],13,GOLD)
         elif o.id in f.waiting_for_access:
-            _label(1142,y+47,"%d/%d   等待通路" % [o.progress,o.work],14,RED)
+            _label(1142,y+47,Copy.t(Copy.HUD_QUEUE_WAITING_PATH) % [o.progress,o.work],14,RED)
         elif is_ruin:
             _label(1142,y+47,"%d/%d +%d" % [o.progress,o.work,amount],13,MINT if amount else SUB)
         else:
-            _label(1142,y+47,"%d/%d  +%d   已付%d金" % [o.progress,o.work,amount,o.cost],13,MINT if amount else SUB)
+            _label(1142,y+47,Copy.t(Copy.HUD_QUEUE_PROGRESS_PAID) % [o.progress,o.work,amount,o.cost],13,MINT if amount else SUB)
         if is_ruin:
             var paused := bool(o.get("paused", false))
-            _button("ruin_pause"+suffix,1226,y+13,42,30,"继续" if paused else "暂停",paused,false,13)
+            _button("ruin_pause"+suffix,1226,y+13,42,30,Copy.t(Copy.CONTINUE_ACTION) if paused else Copy.t(Copy.PAUSE),paused,false,13)
         if i>0:
-            _button("top"+suffix,1272,y+9,45,37,"置顶",false,false,15)
+            _button("top"+suffix,1272,y+9,45,37,Copy.t(Copy.PRIORITIZE),false,false,15)
             _button("up"+suffix,1321,y+9,23,37,"↑")
         if i<orders.size()-1: _button("down"+suffix,1348,y+9,23,37,"↓")
         _button("cancel"+suffix,1375,y+9,23,37,"×",false,false,21)
         _box(1142,y+60,256,1,EDGE)
-    if host.page>0: _button("prev",1142,549,72,34,"上一页",false,false,15)
-    if orders.size()>(host.page+1)*PAGE: _button("next",1326,549,72,34,"下一页",false,false,15)
+    if host.page>0: _button("prev",1142,549,72,34,Copy.t(Copy.PREV_PAGE),false,false,15)
+    if orders.size()>(host.page+1)*PAGE: _button("next",1326,549,72,34,Copy.t(Copy.NEXT_PAGE),false,false,15)
     _label(1124,572,"%d / %d" % [host.page+1,ceili(orders.size()/float(PAGE))],16,SUB,292,HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _footer() -> void:
-    _icon_button("drawer:orders",Rect2i(18,790,176,43),"orders","工程 %d 项" % host.state.orders.size(),
+    _icon_button("drawer:orders",Rect2i(18,790,176,43),"orders",Copy.t(Copy.HUD_WORKS_COUNT) % host.state.orders.size(),
         "" if host.palette else "Tab",host.drawer)
-    _icon_button("army",Rect2i(18,841,176,43),"army","军团与编队","G")
+    _icon_button("army",Rect2i(18,841,176,43),"army",Copy.t(Copy.RECRUIT_TITLE),"G")
     if not host.state.hero_lineup.is_empty():
-        _button("intel",18,739,176,43,"勇者情报",true)
+        _button("intel",18,739,176,43,Copy.t(Copy.HUD_HERO_INTEL),true)
     if not host.drawer:
-        _button("center:map",1170,752,254,40,"WASD / 方向键 · 回到核心",false,false,15)
+        _button("center:map",1170,752,254,40,Copy.t(Copy.HUD_CAMERA_HINT),false,false,15)
     var remaining: int = int(host.rules.globals.MONTHS_YEAR) - int(host.state.month) + 1
     if host.state.month >= host.rules.globals.WARNING_MONTH:
         _box(1152,798,272,26,PANEL)
-        _label(1152,817,"距离入侵还有 %d 个经营回合" % remaining,16,GOLD,272,HORIZONTAL_ALIGNMENT_CENTER)
-    _icon_button("end",Rect2i(1152,832,272,52),"next","结束经营" if remaining == 1 else "下个月","空格",false,true)
+        _label(1152,817,Copy.t(Copy.HUD_MONTHS_TO_INVASION) % remaining,16,GOLD,272,HORIZONTAL_ALIGNMENT_CENTER)
+    _icon_button("end",Rect2i(1152,832,272,52),"next",Copy.t(Copy.HUD_END_MONTH) if remaining == 1 else Copy.t(Copy.NEXT_MONTH),Copy.t(Copy.KEY_SPACE),false,true)
     _feedback()
 
 
@@ -483,14 +484,14 @@ func _feedback() -> void:
         if text == "":
             if host.tool == "BLUEPRINT":
                 var bp: Dictionary = host.active_blueprint()
-                text = "%s · %d 金" % [str(bp.get("name", "蓝图")), int(bp.get("cost", 0))]
+                text = Copy.t(Copy.HUD_NAME_GOLD) % [str(bp.get("name", Copy.t(Copy.BLUEPRINT_LABEL))), int(bp.get("cost", 0))]
             elif host.tool == "MINE" and host.preview_meta.get("ok", false):
                 var ore_cells: Array = host.preview_meta.get("ore_cells", [])
                 var extractable := int(host.preview_meta.get("extractable", 0))
-                text = "金矿 · 覆盖 %d 矿格 · 可采 %d 金" % [ore_cells.size(), extractable]
+                text = Copy.t(Copy.HUD_MINE_COVERAGE) % [ore_cells.size(), extractable]
             else:
                 var price: int = host.rules.buildings[host.tool].cost
-                text = title_of(host.tool) + (" · 免费" if host.debug_building else " · %d 金" % price)
+                text = title_of(host.tool) + (Copy.t(Copy.HUD_FREE_SUFFIX) if host.debug_building else Copy.t(Copy.HUD_GOLD_SUFFIX) % price)
         var pointer: Vector2 = get_local_mouse_position()
         var width := mini(550,ceili(FACE.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x)+20)
         var x := clampi(int(pointer.x)+16, 12, (1110 if host.drawer else 1428)-width)
@@ -503,7 +504,7 @@ func _feedback() -> void:
         var x := clampi(int(pointer.x)+16,12,960 if host.drawer else 1280)
         var y := clampi(int(pointer.y)-42,68,640)
         _box(x,y,146,32,PANEL,EDGE)
-        _label(x+10,y+22,"挖掘 · %d 点" % work if work else "黑曜石不可挖",16,SUB)
+        _label(x+10,y+22,Copy.t(Copy.HUD_DIG_COST) % work if work else Copy.t(Copy.HUD_OBSIDIAN_SHORT),16,SUB)
     elif host.notice != "":
         _box(240,72,960 if not host.drawer else 868,36,PANEL,EDGE)
         _label(254,96,host.notice,16,RED if host.warning else PAPER,840)
@@ -531,48 +532,48 @@ func _dialog() -> void:
         var is_final_month: bool = int(host.state.month) >= int(host.rules.globals.MONTHS_YEAR)
         _box(382,272,676,320,PANEL,EDGE)
         if is_final_month:
-            _label(420,330,"第 %d 年最后一个经营回合" % int(host.state.year),26,GOLD)
-            _label(420,384,"本年最后一个经营回合，月结后不能购物或施工。",21,RED)
+            _label(420,330,Copy.t(Copy.HUD_LAST_MANAGE_MONTH) % int(host.state.year),26,GOLD)
+            _label(420,384,Copy.t(Copy.HUD_LAST_MONTH_WARNING),21,RED)
             if host.idle_work > 0:
                 Resources.draw_inline(self,FACE,Vector2(420,428),
-                    "此外还有 %d 点{work}未分配，可用于挖掘、建造或采金。" % host.idle_work,18,MINT)
+                    Copy.t(Copy.HUD_UNUSED_LABOR_EXTRA) % host.idle_work,18,MINT)
             else:
-                _label(420,428,"月结后将直接进入年末防御准备，请确认购物、事件与施工安排。",17,SUB)
-            _label(420,466,"如需继续购买商店物品或安排工程，请先返回地下城。",16,SUB)
-            _button("close",420,500,264,54,"返回安排  Esc")
-            _button("continue_month",712,500,308,54,"仍然结束并迎战  空格",false,true)
+                _label(420,428,Copy.t(Copy.HUD_LAST_MONTH_CONFIRM),17,SUB)
+            _label(420,466,Copy.t(Copy.HUD_RETURN_TO_SHOP),16,SUB)
+            _button("close",420,500,264,54,Copy.t(Copy.HUD_BACK_ESC))
+            _button("continue_month",712,500,308,54,Copy.t(Copy.HUD_END_AND_FIGHT),false,true)
         else:
-            _label(420,330,"结束本月前",26,GOLD)
+            _label(420,330,Copy.t(Copy.HUD_BEFORE_END_MONTH),26,GOLD)
             if host.idle_work > 0:
                 Resources.draw_inline(self,FACE,Vector2(420,392),
-                    "还有 %d 点{work}可用于挖掘、建造或分配给金矿。" % host.idle_work,20,MINT)
-            _label(420,452,"未用的劳动力不会结转，在途工程进度会保留。",17,SUB)
-            _button("close",420,500,164,54,"返回安排  Esc")
-            _button("silence",598,500,202,54,"结束并本局不再提醒")
-            _button("continue_month",814,500,206,54,"仍然结束  空格",false,true)
+                    Copy.t(Copy.HUD_UNUSED_LABOR) % host.idle_work,20,MINT)
+            _label(420,452,Copy.t(Copy.HUD_LABOR_NO_CARRY),17,SUB)
+            _button("close",420,500,164,54,Copy.t(Copy.HUD_BACK_ESC))
+            _button("silence",598,500,202,54,Copy.t(Copy.HUD_END_DONT_REMIND))
+            _button("continue_month",814,500,206,54,Copy.t(Copy.HUD_END_ANYWAY),false,true)
         return
     if host.modal == "gold_details":
         _gold_details()
         return
     _box(484,325,472,250,PANEL,EDGE)
     var reset: bool = host.modal=="reset"
-    _label(520,388,"重新开局？" if reset else "拆除%s？" % item_title(host.chosen),24,GOLD)
-    var body := "清空经营记录，并随机生成新地图和金矿形状。"
+    _label(520,388,Copy.t(Copy.HUD_RESTART_CONFIRM) if reset else Copy.t(Copy.HUD_DEMOLISH_CONFIRM) % item_title(host.chosen),24,GOLD)
+    var body := Copy.t(Copy.HUD_RESTART_HINT)
     if not reset:
         if str(host.chosen.get("type", "")) == "BLUEPRINT":
             var bp_def: Dictionary = host.rules.get("blueprints", {}).get(str(host.chosen.get("bp_id", "")), {})
-            body = "拆除后将失去本建筑驻扎的怪物（%s），不退还金币或蓝图。" % grants_text(bp_def.get("grants", []))
+            body = Copy.t(Copy.HUD_DEMOLISH_BARRACKS_HINT) % grants_text(bp_def.get("grants", []))
         else:
-            body = "释放所有占地（不退还金币或已投入施工量）。"
+            body = Copy.t(Copy.HUD_DEMOLISH_MINE_HINT)
     _label(520,432,body,16,RED if not reset and str(host.chosen.get("type", "")) == "BLUEPRINT" else PAPER,400)
-    _button("close",520,483,186,52,"取消")
-    _button("yes" if reset else "confirm",734,483,186,52,"确认",false,true)
+    _button("close",520,483,186,52,Copy.t(Copy.CANCEL))
+    _button("yes" if reset else "confirm",734,483,186,52,Copy.t(Copy.CONFIRM),false,true)
 
 
 func _pick_gift_dialog() -> void:
     _box(124, 118, 1192, 664, PANEL, EDGE)
-    _label(160, 176, "第 1 年 · 选择魔王开局赠礼（3 选 1）", 30, GOLD)
-    _label(160, 210, "每局从 7 种赠礼随机抽 3 种，选定 1 种后立即生效，随后进入第 1 年怪物蓝图 4 选 2。", 17, SUB)
+    _label(160, 176, Copy.t(Copy.HUD_GIFT_TITLE), 30, GOLD)
+    _label(160, 210, Copy.t(Copy.HUD_GIFT_HINT), 17, SUB)
     var offers: Array = host.state.get("gift_offers", [])
     var card_w := 356
     var card_h := 412
@@ -589,37 +590,37 @@ func _pick_gift_dialog() -> void:
         var edge: Color = GOLD if selected else (PAPER if hover else EDGE)
         _box(x, card_y, card_w, card_h, fill, edge)
         _box(x + 18, card_y + 18, 118, 28, Color("#453928"), GOLD)
-        _label(x + 18, card_y + 38, "开局赠礼 #%02d" % int(gdef.get("order", 0)), 14, GOLD, 118, HORIZONTAL_ALIGNMENT_CENTER)
+        _label(x + 18, card_y + 38, Copy.t(Copy.HUD_GIFT_INDEX) % int(gdef.get("order", 0)), 14, GOLD, 118, HORIZONTAL_ALIGNMENT_CENTER)
         if selected:
             _box(x + card_w - 76, card_y + 18, 58, 28, GOLD)
-            _label(x + card_w - 76, card_y + 38, "已选", 15, INK, 58, HORIZONTAL_ALIGNMENT_CENTER)
+            _label(x + card_w - 76, card_y + 38, Copy.t(Copy.SELECTED), 15, INK, 58, HORIZONTAL_ALIGNMENT_CENTER)
         _label(x + 18, card_y + 90, str(gdef.get("name", gid)), 26, GOLD if selected else PAPER, card_w - 36)
         _box(x + 18, card_y + 114, card_w - 36, 1, EDGE)
         _wrapped(x + 18, card_y + 150, str(gdef.get("desc", "")), card_w - 36, 18, PAPER)
         var tip := ""
         match gid:
-            "GIFT_LOAN": tip = "注：第 2、3 年 1 月初自动各扣 50 金，余额不足会扣为负数。"
-            "GIFT_TEMP_LABOR": tip = "注：第 1 年 1~12 月可用，第 2 年 1 月起到期。"
-            "GIFT_EXTRA_BP": tip = "注：小型蓝图占地 1×2、4 工，仍需支付建造费并施工。"
-            "GIFT_COMPASS": tip = "注：仅提前显示最近 3 处问号的情报，不挖通道路，仍需挖通后交互。"
-            "GIFT_PICKAXE": tip = "注：第 1 年生效，1/2/3 劳力月产变为 4/8/12 金，第 2 年到期。"
-            "GIFT_VOUCHER": tip = "注：仅限第 1 年首座年度怪物建筑，付费后秒完工（怪物次月供劳力）。"
-            "GIFT_SANATORIUM": tip = "注：对本局首场营地战或年末防御自动消耗，免疗养但仍不可同月重战。"
+            "GIFT_LOAN": tip = Copy.t(Copy.GIFT_TIP_LOAN)
+            "GIFT_TEMP_LABOR": tip = Copy.t(Copy.GIFT_TIP_TEMP_LABOR)
+            "GIFT_EXTRA_BP": tip = Copy.t(Copy.GIFT_TIP_EXTRA_BP)
+            "GIFT_COMPASS": tip = Copy.t(Copy.GIFT_TIP_COMPASS)
+            "GIFT_PICKAXE": tip = Copy.t(Copy.GIFT_TIP_PICKAXE)
+            "GIFT_VOUCHER": tip = Copy.t(Copy.GIFT_TIP_VOUCHER)
+            "GIFT_SANATORIUM": tip = Copy.t(Copy.GIFT_TIP_SANATORIUM)
         if not tip.is_empty():
             _wrapped(x + 18, card_y + card_h - 92, tip, card_w - 36, 14, SUB)
     var ready: bool = not host.gift_pick.is_empty() and offers.has(host.gift_pick)
     var picked_name := str(host.rules.relics.get(host.gift_pick, {}).get("name", "")) if ready else ""
-    _label(160, 728, ("已选择：%s" % picked_name) if ready else "请点击上方 1 张赠礼卡片", 20, GOLD if ready else SUB)
-    _button("gift_confirm", 1004, 692, 276, 62, "确认赠礼" if ready else "请先选择赠礼", ready, ready, 20)
+    _label(160, 728, (Copy.t(Copy.HUD_GIFT_CHOSEN) % picked_name) if ready else Copy.t(Copy.HUD_GIFT_CLICK_HINT), 20, GOLD if ready else SUB)
+    _button("gift_confirm", 1004, 692, 276, 62, Copy.t(Copy.HUD_CONFIRM_GIFT) if ready else Copy.t(Copy.HUD_PICK_GIFT_FIRST), ready, ready, 20)
 
 
 func _pick_blueprints_dialog() -> void:
     _box(84, 78, 1272, 744, PANEL, EDGE)
-    _label(120, 134, "第 %d 年 · 选择本年怪物蓝图（4 选 2）" % int(host.state.year), 30, GOLD)
+    _label(120, 134, Copy.t(Copy.HUD_BLUEPRINT_TITLE) % int(host.state.year), 30, GOLD)
     var loan_paid := int(host.state.get("last_loan_repaid", 0))
     if loan_paid > 0 and int(host.state.year) >= 2:
-        _right(1316, 134, "贷款自动扣款 -%d 金（余额 %d 金）" % [loan_paid, int(host.state.gold)], 17, RED if int(host.state.gold) < 0 else GOLD)
-    _label(120, 168, "选中的蓝图会加入建造栏；建造完工后立即获得对应怪物，拆除兵营将失去对应怪物。", 17, SUB)
+        _right(1316, 134, Copy.t(Copy.HUD_LOAN_PAID) % [loan_paid, int(host.state.gold)], 17, RED if int(host.state.gold) < 0 else GOLD)
+    _label(120, 168, Copy.t(Copy.HUD_BLUEPRINT_HINT), 17, SUB)
     var offers: Array = host.state.get("annual_offers", [])
     for i in offers.size():
         var bp_id := str(offers[i])
@@ -637,12 +638,12 @@ func _pick_blueprints_dialog() -> void:
         _box(x, y, w, h, fill, edge)
         if selected:
             _box(x + w - 70, y + 12, 58, 26, GOLD)
-            _label(x + w - 70, y + 31, "已选", 15, INK, 58, HORIZONTAL_ALIGNMENT_CENTER)
+            _label(x + w - 70, y + 31, Copy.t(Copy.SELECTED), 15, INK, 58, HORIZONTAL_ALIGNMENT_CENTER)
         _label(x + 18, y + 40, str(def.name), 22, GOLD if selected else PAPER, w - 92)
-        _label(x + 18, y + 72, "造价 %d 金   ·   占地 %s" % [int(def.cost), shape_dims_text(str(def.shape))], 16, GOLD)
-        _label(x + 18, y + 98, "施工工作量 %d 点" % int(def.work), 15, SUB)
+        _label(x + 18, y + 72, Copy.t(Copy.HUD_COST_FOOTPRINT) % [int(def.cost), shape_dims_text(str(def.shape))], 16, GOLD)
+        _label(x + 18, y + 98, Copy.t(Copy.HUD_BUILD_WORK_POINTS) % int(def.work), 15, SUB)
         _box(x + 16, y + 116, w - 32, 1, EDGE)
-        _label(x + 18, y + 144, "完工获得怪物", 16, MINT)
+        _label(x + 18, y + 144, Copy.t(Copy.HUD_GRANTS_MONSTERS), 16, MINT)
         var gy := y + 160
         var total_pop := 0
         var total_labor := 0
@@ -657,26 +658,26 @@ func _pick_blueprints_dialog() -> void:
             if host.portraits.has(mtype):
                 draw_texture_rect(host.portraits[mtype], Rect2(x + 18, gy, 44, 44), false)
             _label(x + 70, gy + 20, "%s × %d" % [m.name, cnt], 17, PAPER)
-            _label(x + 70, gy + 42, "生命%d 攻%d 甲%d 人口%d" % [m.hp, m.attack, m.armor, m.population], 13, SUB)
+            _label(x + 70, gy + 42, Copy.t(Copy.HUD_UNIT_STATS_COMPACT) % [m.hp, m.attack, m.armor, m.population], 13, SUB)
             var ab := str(m.get("ability", ""))
             if ab != "":
                 var ab_line := ""
                 match ab:
-                    "corrode": ab_line = "腐蚀护甲 -%d" % int(m.get("effect", 0))
-                    "lowest_armor": ab_line = "打最低甲 %d 目标" % int(m.get("target_count", 1))
-                    "stun": ab_line = "延后攻击 %.1f 秒" % (int(m.get("effect", 0)) / 1000.0)
+                    "corrode": ab_line = Copy.t(Copy.HUD_SKILL_CORRODE) % int(m.get("effect", 0))
+                    "lowest_armor": ab_line = Copy.t(Copy.HUD_SKILL_LOW_ARMOR) % int(m.get("target_count", 1))
+                    "stun": ab_line = Copy.t(Copy.HUD_SKILL_STUN) % (int(m.get("effect", 0)) / 1000.0)
                 _label(x + 70, gy + 61, ab_line, 13, MINT)
                 gy += 74
             else:
                 gy += 58
         _box(x + 16, y + h - 94, w - 32, 1, EDGE)
-        _label(x + 18, y + h - 64, "合计 %d 只 · 占 %d 编队人口" % [total_units, total_pop], 15, PAPER)
-        _label(x + 18, y + h - 36, "提供月度劳动力 +%d" % total_labor, 15, MINT)
+        _label(x + 18, y + h - 64, Copy.t(Copy.HUD_GRANT_TOTALS) % [total_units, total_pop], 15, PAPER)
+        _label(x + 18, y + h - 36, Copy.t(Copy.HUD_GRANT_LABOR) % total_labor, 15, MINT)
 
     var picked_n: int = host.blueprint_picks.size()
     var ready := picked_n == 2
-    _label(120, 756, "已选择 %d / 2 张蓝图" % picked_n, 20, GOLD if ready else SUB)
-    _button("bp_confirm", 1044, 720, 276, 62, "确认选择 (%d / 2)" % picked_n, ready, ready, 20)
+    _label(120, 756, Copy.t(Copy.HUD_BLUEPRINTS_CHOSEN) % picked_n, 20, GOLD if ready else SUB)
+    _button("bp_confirm", 1044, 720, 276, 62, Copy.t(Copy.HUD_CONFIRM_BLUEPRINTS) % picked_n, ready, ready, 20)
 
 
 func _income_sources() -> Array:
@@ -696,7 +697,7 @@ func _income_sources() -> Array:
                 rows.append([def.name, int(def.income)])
     if mine_total > 0:
         var pb := int(host.state.forecast.get("pickaxe_bonus", 0))
-        var mine_label := "金矿采金（%d 座运作中 · 采矿工具 +%d 金/点）" % [active_mines, pb] if pb > 0 else "金矿采金（%d 座运作中）" % active_mines
+        var mine_label := Copy.t(Copy.HUD_MINE_INCOME_PICKAXE) % [active_mines, pb] if pb > 0 else Copy.t(Copy.HUD_MINE_INCOME) % active_mines
         rows.append([mine_label, mine_total])
     return rows
 
@@ -707,21 +708,21 @@ func _gold_details() -> void:
     var top := (900 - height) / 2
     var total_line := top + height - 26
     _box(320, top, 800, height, PANEL, EDGE)
-    _label(352, top + 51, "本月金币详情", 25, GOLD)
-    _button("close", 996, top + 22, 89, 40, "关闭")
-    _label(352, top + 86, "第 %d 年 %02d 月 · 预计结算（本版本无怪物维护费与核心固定收入）" % [host.state.year, host.state.month], 15, SUB)
+    _label(352, top + 51, Copy.t(Copy.HUD_GOLD_DETAIL), 25, GOLD)
+    _button("close", 996, top + 22, 89, 40, Copy.t(Copy.CLOSE))
+    _label(352, top + 86, Copy.t(Copy.HUD_FORECAST_TITLE) % [host.state.year, host.state.month], 15, SUB)
     _box(352, top + 104, 736, 1, EDGE)
-    _label(352, top + 143, "预计采金与收入", 21, MINT)
+    _label(352, top + 143, Copy.t(Copy.HUD_FORECAST_INCOME), 21, MINT)
     var y := top + 174
     if sources.is_empty():
-        _label(352, y + 36, "本月无预计采金收入（点击已完工金矿分配 1~3 点劳力）", 17, SUB)
+        _label(352, y + 36, Copy.t(Copy.HUD_FORECAST_NO_MINE), 17, SUB)
     for row in sources:
         y += 43
         _label(352, y, row[0], 19)
-        _right(1088, y, "%d 金" % row[1], 19, MINT)
+        _right(1088, y, Copy.t(Copy.HUD_GOLD_AMOUNT) % row[1], 19, MINT)
     _box(352, top + height - 65, 736, 1, EDGE)
-    _label(352, total_line, "本月净收入合计", 18, PAPER)
-    _right(1088, total_line, "%+d 金" % host.state.forecast.net, 24, MINT if host.state.forecast.net >= 0 else RED)
+    _label(352, total_line, Copy.t(Copy.HUD_NET_INCOME), 18, PAPER)
+    _right(1088, total_line, Copy.t(Copy.HUD_SIGNED_GOLD) % host.state.forecast.net, 24, MINT if host.state.forecast.net >= 0 else RED)
 
 
 func _shop_dialog() -> void:
@@ -735,17 +736,17 @@ func _shop_dialog() -> void:
     var gold := int(host.state.get("gold", 0))
     var relic_cost := int(host.rules.globals.get("SHOP_RELIC_COST", 80))
     var bp_cost := int(host.rules.globals.get("SHOP_BLUEPRINT_COST", 40))
-    var band_cn: String = str({"near": "近档", "mid": "中档", "far": "远档"}.get(str(site.get("band", "")), ""))
+    var band_cn: String = str({"near": Copy.t(Copy.BAND_NEAR), "mid": Copy.t(Copy.BAND_MID), "far": Copy.t(Copy.BAND_FAR)}.get(str(site.get("band", "")), ""))
 
     _box(124, 96, 1192, 708, PANEL, EDGE)
-    _label(160, 152, "地城商店  ·  %s" % band_cn, 30, GOLD)
-    _button("close", 1184, 120, 96, 42, "关闭")
-    _label(160, 186, "每家商店限购 1 件商品，也可暂不购买；交易完成后商店消失并释放 2×2 空地。", 16, SUB)
-    _right(1162, 152, "当前金币  %d 金" % gold, 21, RED if gold < 0 else GOLD)
+    _label(160, 152, Copy.t(Copy.HUD_SHOP_TITLE) % band_cn, 30, GOLD)
+    _button("close", 1184, 120, 96, 42, Copy.t(Copy.CLOSE))
+    _label(160, 186, Copy.t(Copy.HUD_SHOP_HINT), 16, SUB)
+    _right(1162, 152, Copy.t(Copy.HUD_CURRENT_GOLD) % gold, 21, RED if gold < 0 else GOLD)
 
     if not connected:
         _box(160, 204, 1120, 36, Color("#3a2024"), RED)
-        _label(176, 228, "仅已侦察，尚未与核心道路连通：现在只能预览商品，挖通后才可交易。", 16, RED)
+        _label(176, 228, Copy.t(Copy.HUD_SHOP_SCOUTED_ONLY), 16, RED)
 
     var card_y := 254 if not connected else 214
     var card_h := 450 if not connected else 490
@@ -758,39 +759,39 @@ func _shop_dialog() -> void:
         var x := 160 + i * 382
         _box(x, card_y, card_w, card_h, CARD, EDGE)
         _box(x + 18, card_y + 18, 92, 26, Color("#453928"), GOLD)
-        _label(x + 18, card_y + 36, "商店遗物", 14, GOLD, 92, HORIZONTAL_ALIGNMENT_CENTER)
-        _right(x + card_w - 18, card_y + 38, "%d 金" % relic_cost, 21, GOLD if gold >= relic_cost else RED)
+        _label(x + 18, card_y + 36, Copy.t(Copy.SHOP_RELIC), 14, GOLD, 92, HORIZONTAL_ALIGNMENT_CENTER)
+        _right(x + card_w - 18, card_y + 38, Copy.t(Copy.HUD_GOLD_AMOUNT) % relic_cost, 21, GOLD if gold >= relic_cost else RED)
         _label(x + 18, card_y + 84, str(rdef.get("name", rid)), 24, GOLD, card_w - 36)
-        _label(x + 18, card_y + 112, "生效序号 #%02d · 自动生效" % int(rdef.get("order", 0)), 14, SUB)
+        _label(x + 18, card_y + 112, Copy.t(Copy.HUD_RELIC_ORDER_AUTO) % int(rdef.get("order", 0)), 14, SUB)
         _box(x + 18, card_y + 128, card_w - 36, 1, EDGE)
         _wrapped(x + 18, card_y + 162, str(rdef.get("desc", "")), card_w - 36, 17, PAPER)
-        _wrapped(x + 18, card_y + card_h - 118, "获取后永久保留，对年末防御与远古营地出征自动生效。", card_w - 36, 14, SUB)
+        _wrapped(x + 18, card_y + card_h - 118, Copy.t(Copy.HUD_RELIC_PERMANENT), card_w - 36, 14, SUB)
         var owned: bool = host.state.get("relics", []).has(rid)
         if owned:
-            _disabled_button(x + 18, card_y + card_h - 68, card_w - 36, 48, "已持有该遗物")
+            _disabled_button(x + 18, card_y + card_h - 68, card_w - 36, 48, Copy.t(Copy.RELIC_ALREADY_OWNED))
         elif not connected:
-            _disabled_button(x + 18, card_y + card_h - 68, card_w - 36, 48, "需挖通核心道路后购买")
+            _disabled_button(x + 18, card_y + card_h - 68, card_w - 36, 48, Copy.t(Copy.HUD_SHOP_NEED_PATH))
         elif gold < relic_cost:
-            _disabled_button(x + 18, card_y + card_h - 68, card_w - 36, 48, "金币不足（需 %d 金）" % relic_cost)
+            _disabled_button(x + 18, card_y + card_h - 68, card_w - 36, 48, Copy.t(Copy.HUD_GOLD_SHORT) % relic_cost)
         else:
             _button("shop_buy:relic:" + rid, x + 18, card_y + card_h - 68, card_w - 36, 48,
-                "购买遗物（%d 金）" % relic_cost, false, true, 18)
+                Copy.t(Copy.HUD_BUY_RELIC) % relic_cost, false, true, 18)
 
     # Card 2: Small blueprint (40 gold)
     var bx := 160 + 2 * 382
     var bp_def: Dictionary = host.rules.blueprints.get(bp_id, {})
     _box(bx, card_y, card_w, card_h, CARD, EDGE)
     _box(bx + 18, card_y + 18, 92, 26, Color("#1d3a36"), MINT)
-    _label(bx + 18, card_y + 36, "小型蓝图", 14, MINT, 92, HORIZONTAL_ALIGNMENT_CENTER)
-    _right(bx + card_w - 18, card_y + 38, "%d 金" % bp_cost, 21, GOLD if gold >= bp_cost else RED)
+    _label(bx + 18, card_y + 36, Copy.t(Copy.SMALL_BLUEPRINT), 14, MINT, 92, HORIZONTAL_ALIGNMENT_CENTER)
+    _right(bx + card_w - 18, card_y + 38, Copy.t(Copy.HUD_GOLD_AMOUNT) % bp_cost, 21, GOLD if gold >= bp_cost else RED)
     _label(bx + 18, card_y + 84, str(bp_def.get("name", bp_id)), 24, MINT, card_w - 36)
-    _label(bx + 18, card_y + 112, "占地 %s · 施工 %d 点 · 后续建造价 %d 金" % [
+    _label(bx + 18, card_y + 112, Copy.t(Copy.HUD_SMALL_BP_STATS) % [
         shape_dims_text(str(bp_def.get("shape", "RECT_1X2"))),
         int(bp_def.get("work", 4)),
         int(bp_def.get("cost", 0)),
     ], 14, SUB)
     _box(bx + 18, card_y + 128, card_w - 36, 1, EDGE)
-    _label(bx + 18, card_y + 156, "建造完工获得怪物", 16, MINT)
+    _label(bx + 18, card_y + 156, Copy.t(Copy.HUD_BUILD_GRANTS_MONSTERS), 16, MINT)
     var gy := card_y + 174
     var total_pop := 0
     var total_labor := 0
@@ -803,22 +804,22 @@ func _shop_dialog() -> void:
         if host.portraits.has(mtype):
             draw_texture_rect(host.portraits[mtype], Rect2(bx + 18, gy, 44, 44), false)
         _label(bx + 72, gy + 20, "%s × %d" % [str(m.get("name", mtype)), cnt], 17, PAPER)
-        _label(bx + 72, gy + 42, "生命%d 攻%d 甲%d 人口%d" % [
+        _label(bx + 72, gy + 42, Copy.t(Copy.HUD_UNIT_STATS_COMPACT) % [
             int(m.get("hp", 0)), int(m.get("attack", 0)), int(m.get("armor", 0)), int(m.get("population", 0))
         ], 13, SUB)
         gy += 58
     _wrapped(bx + 18, card_y + card_h - 144,
-        "买图价不含后续建造费；入库后可建 1 次，提供月劳力 +%d，占编队人口 %d。" % [total_labor, total_pop],
+        Copy.t(Copy.HUD_BUY_BP_HINT) % [total_labor, total_pop],
         card_w - 36, 14, SUB)
     if not connected:
-        _disabled_button(bx + 18, card_y + card_h - 68, card_w - 36, 48, "需挖通核心道路后购买")
+        _disabled_button(bx + 18, card_y + card_h - 68, card_w - 36, 48, Copy.t(Copy.HUD_SHOP_NEED_PATH))
     elif gold < bp_cost:
-        _disabled_button(bx + 18, card_y + card_h - 68, card_w - 36, 48, "金币不足（需 %d 金）" % bp_cost)
+        _disabled_button(bx + 18, card_y + card_h - 68, card_w - 36, 48, Copy.t(Copy.HUD_GOLD_SHORT) % bp_cost)
     else:
         _button("shop_buy:blueprint:" + bp_id, bx + 18, card_y + card_h - 68, card_w - 36, 48,
-            "购买蓝图（%d 金）" % bp_cost, false, true, 18)
+            Copy.t(Copy.HUD_BUY_BLUEPRINT) % bp_cost, false, true, 18)
 
-    _button("close", 580, 728, 280, 50, "暂不购买（保留商店）  Esc")
+    _button("close", 580, 728, 280, 50, Copy.t(Copy.HUD_SHOP_SKIP))
 
 
 func _ruin_eta_text(active_order: Dictionary, work: int, cap: int) -> String:
@@ -829,14 +830,14 @@ func _ruin_eta_text(active_order: Dictionary, work: int, cap: int) -> String:
         rem_work = maxi(1, int(active_order.work) - int(active_order.progress))
         if bool(active_order.get("paused", false)):
             var min_m := ceili(float(rem_work) / float(maxi(1, cap)))
-            return "已暂停（恢复后最快还需 %d 次月结）" % min_m
+            return Copy.t(Copy.HUD_RUIN_PAUSED_ETA) % min_m
         var eta: int = host.state.eta.get(active_order.id, 0)
         if eta > 0:
             var fin := Events.add_months(y, m, eta - 1)
-            return "预计第 %d 年 %02d 月末完工（%d 次月结）" % [fin.x, fin.y, eta]
+            return Copy.t(Copy.MAIN_ETA_LATER) % [fin.x, fin.y, eta]
     var fastest := ceili(float(rem_work) / float(maxi(1, cap)))
     var fin_fast := Events.add_months(y, m, fastest - 1)
-    return "最快 %d 次月结（第 %d 年 %02d 月末）" % [fastest, fin_fast.x, fin_fast.y]
+    return Copy.t(Copy.HUD_RUIN_ETA) % [fastest, fin_fast.x, fin_fast.y]
 
 
 func _ruin_dialog() -> void:
@@ -855,17 +856,17 @@ func _ruin_dialog() -> void:
     var ruin_cap := int(host.rules.globals.get("RUIN_WORK_PER_MONTH", 3))
     var active_order := Events.find_ruin_order(host.state, str(site.id))
     var active_mode := str(active_order.get("mode", ""))
-    var band_cn: String = str({"near": "近档", "mid": "中档", "far": "远档"}.get(str(site.get("band", "")), ""))
+    var band_cn: String = str({"near": Copy.t(Copy.BAND_NEAR), "mid": Copy.t(Copy.BAND_MID), "far": Copy.t(Copy.BAND_FAR)}.get(str(site.get("band", "")), ""))
 
     _box(164, 92, 1112, 716, PANEL, EDGE)
-    _label(200, 148, "遗迹 · %s  (%s)" % [str(site.get("name", "古代遗迹")), band_cn], 30, GOLD)
-    _button("close", 1144, 116, 96, 42, "关闭")
-    _right(1122, 148, "当前金币  %d 金" % gold, 21, RED if gold < 0 else GOLD)
-    _label(200, 182, "同一遗迹只能选择一个处理方式，进入工程队列且每月最多投入 %d 点；完工后遗迹消失。" % ruin_cap, 15, SUB)
+    _label(200, 148, Copy.t(Copy.HUD_RUIN_TITLE) % [str(site.get("name", Copy.t(Copy.ANCIENT_RUIN))), band_cn], 30, GOLD)
+    _button("close", 1144, 116, 96, 42, Copy.t(Copy.CLOSE))
+    _right(1122, 148, Copy.t(Copy.HUD_CURRENT_GOLD) % gold, 21, RED if gold < 0 else GOLD)
+    _label(200, 182, Copy.t(Copy.HUD_RUIN_HINT) % ruin_cap, 15, SUB)
 
     if not connected:
         _box(200, 198, 1040, 36, Color("#3a2024"), RED)
-        _label(216, 222, "仅已侦察，尚未与核心道路连通：现在只能预览奖励，挖通后才可开工。", 16, RED)
+        _label(216, 222, Copy.t(Copy.HUD_RUIN_SCOUTED_ONLY), 16, RED)
 
     var card_y := 248 if not connected else 210
     var card_h := 460 if not connected else 498
@@ -876,11 +877,11 @@ func _ruin_dialog() -> void:
     var exploring := active_mode == "explore"
     _box(lx, card_y, card_w, card_h, Color("#243347") if exploring else CARD, GOLD if exploring else EDGE)
     _box(lx + 20, card_y + 18, 96, 26, Color("#453928"), GOLD)
-    _label(lx + 20, card_y + 36, "探险遗迹", 14, GOLD, 96, HORIZONTAL_ALIGNMENT_CENTER)
-    _right(lx + card_w - 20, card_y + 38, "%d 金 · %d 工" % [explore_cost, ruin_work], 19,
+    _label(lx + 20, card_y + 36, Copy.t(Copy.HUD_RUIN_EXPLORE), 14, GOLD, 96, HORIZONTAL_ALIGNMENT_CENTER)
+    _right(lx + card_w - 20, card_y + 38, Copy.t(Copy.HUD_GOLD_AND_WORK) % [explore_cost, ruin_work], 19,
         GOLD if (exploring or gold >= explore_cost) else RED)
-    _label(lx + 20, card_y + 84, "奖励遗物：%s" % str(rdef.get("name", relic_id)), 23, GOLD, card_w - 40)
-    _label(lx + 20, card_y + 112, "生效序号 #%02d · 走工程队列，不派兵不触发疗养" % int(rdef.get("order", 0)), 14, SUB)
+    _label(lx + 20, card_y + 84, Copy.t(Copy.HUD_REWARD_RELIC) % str(rdef.get("name", relic_id)), 23, GOLD, card_w - 40)
+    _label(lx + 20, card_y + 112, Copy.t(Copy.HUD_RUIN_RELIC_ORDER) % int(rdef.get("order", 0)), 14, SUB)
     _box(lx + 20, card_y + 128, card_w - 40, 1, EDGE)
     _wrapped(lx + 20, card_y + 160, str(rdef.get("desc", "")), card_w - 40, 17, PAPER)
     var explore_eta := _ruin_eta_text(active_order if exploring else {}, ruin_work, ruin_cap)
@@ -890,33 +891,33 @@ func _ruin_dialog() -> void:
         var prog := int(active_order.progress)
         var paused := bool(active_order.get("paused", false))
         var this_m := int(host.state.forecast.assigned.get(active_order.id, 0))
-        _label(lx + 20, card_y + card_h - 124, "当前进度：%d / %d%s" % [
-            prog, ruin_work, "（已暂停）" if paused else (" · 本月预计 +%d" % this_m)
+        _label(lx + 20, card_y + card_h - 124, Copy.t(Copy.HUD_RUIN_PROGRESS) % [
+            prog, ruin_work, Copy.t(Copy.HUD_PAUSED_PAREN) if paused else (Copy.t(Copy.HUD_MONTH_GAIN) % this_m)
         ], 16, GOLD if paused else MINT)
         _button("ruin_pause:%d" % active_order.id, lx + 20, card_y + card_h - 108, 224, 42,
-            "继续探险" if paused else "暂停探险（保进度）", paused, false, 15)
+            Copy.t(Copy.HUD_RESUME_EXPLORE) if paused else Copy.t(Copy.HUD_PAUSE_EXPLORE), paused, false, 15)
         _button("ruin_cancel:%d" % active_order.id, lx + 256, card_y + card_h - 108, 228, 42,
-            "取消（退 %d 金）" % explore_cost, false, false, 15)
-        _label(lx + 20, card_y + card_h - 46, "取消后进度清零，退回 40 金且可改选（不重抽奖励）。", 13, SUB)
+            Copy.t(Copy.HUD_CANCEL_REFUND) % explore_cost, false, false, 15)
+        _label(lx + 20, card_y + card_h - 46, Copy.t(Copy.HUD_CANCEL_EXPLORE_HINT), 13, SUB)
     elif not active_order.is_empty():
-        _disabled_button(lx + 20, card_y + card_h - 72, card_w - 40, 48, "正在拆除中，取消后可改选探险")
+        _disabled_button(lx + 20, card_y + card_h - 72, card_w - 40, 48, Copy.t(Copy.HUD_DISMANTLING_SWITCH))
     elif not connected:
-        _disabled_button(lx + 20, card_y + card_h - 72, card_w - 40, 48, "需挖通核心道路后开工")
+        _disabled_button(lx + 20, card_y + card_h - 72, card_w - 40, 48, Copy.t(Copy.HUD_RUIN_NEED_PATH))
     elif gold < explore_cost:
-        _disabled_button(lx + 20, card_y + card_h - 72, card_w - 40, 48, "金币不足（探险需 %d 金）" % explore_cost)
+        _disabled_button(lx + 20, card_y + card_h - 72, card_w - 40, 48, Copy.t(Copy.HUD_EXPLORE_GOLD_SHORT) % explore_cost)
     else:
         _button("ruin_start:explore", lx + 20, card_y + card_h - 72, card_w - 40, 48,
-            "开始探险（付 %d 金 · 10 工）" % explore_cost, false, true, 18)
+            Copy.t(Copy.HUD_START_EXPLORE) % explore_cost, false, true, 18)
 
     # Right Card: Dismantle (0 gold, 10 work -> Small Blueprint)
     var rx := 200 + card_w + 32
     var dismantling := active_mode == "dismantle"
     _box(rx, card_y, card_w, card_h, Color("#1f393c") if dismantling else CARD, MINT if dismantling else EDGE)
     _box(rx + 20, card_y + 18, 96, 26, Color("#1d3a36"), MINT)
-    _label(rx + 20, card_y + 36, "拆除遗迹", 14, MINT, 96, HORIZONTAL_ALIGNMENT_CENTER)
-    _right(rx + card_w - 20, card_y + 38, "0 金 · %d 工" % ruin_work, 19, MINT)
-    _label(rx + 20, card_y + 84, "奖励小型蓝图：%s" % str(bp_def.get("name", bp_id)), 23, MINT, card_w - 40)
-    _label(rx + 20, card_y + 112, "占地 %s · 施工 %d 点 · 拿到图后建造价 %d 金" % [
+    _label(rx + 20, card_y + 36, Copy.t(Copy.HUD_RUIN_DISMANTLE), 14, MINT, 96, HORIZONTAL_ALIGNMENT_CENTER)
+    _right(rx + card_w - 20, card_y + 38, Copy.t(Copy.HUD_FREE_AND_WORK) % ruin_work, 19, MINT)
+    _label(rx + 20, card_y + 84, Copy.t(Copy.HUD_REWARD_SMALL_BP) % str(bp_def.get("name", bp_id)), 23, MINT, card_w - 40)
+    _label(rx + 20, card_y + 112, Copy.t(Copy.HUD_DISMANTLE_BP_STATS) % [
         shape_dims_text(str(bp_def.get("shape", "RECT_1X2"))),
         int(bp_def.get("work", 4)),
         int(bp_def.get("cost", 0)),
@@ -934,13 +935,13 @@ func _ruin_dialog() -> void:
         if host.portraits.has(mtype):
             draw_texture_rect(host.portraits[mtype], Rect2(rx + 20, gy, 44, 44), false)
         _label(rx + 74, gy + 20, "%s × %d" % [str(m.get("name", mtype)), cnt], 17, PAPER)
-        _label(rx + 74, gy + 42, "生命%d 攻%d 甲%d 人口%d · 月劳力+%d" % [
+        _label(rx + 74, gy + 42, Copy.t(Copy.HUD_UNIT_STATS_LABOR) % [
             int(m.get("hp", 0)), int(m.get("attack", 0)), int(m.get("armor", 0)),
             int(m.get("population", 0)), int(m.get("labor", 0)) * cnt,
         ], 13, SUB)
         gy += 58
     _wrapped(rx + 20, gy + 8,
-        "不花金币、不额外奖励金币；完工后小型蓝图入库（提供月劳力 +%d，占人口 %d），建造仍需支付建造价。" % [total_labor, total_pop],
+        Copy.t(Copy.HUD_DISMANTLE_HINT) % [total_labor, total_pop],
         card_w - 40, 14, SUB)
     var dismantle_eta := _ruin_eta_text(active_order if dismantling else {}, ruin_work, ruin_cap)
     _label(rx + 20, card_y + card_h - 156, dismantle_eta, 15, MINT if dismantling else SUB)
@@ -949,23 +950,23 @@ func _ruin_dialog() -> void:
         var prog := int(active_order.progress)
         var paused := bool(active_order.get("paused", false))
         var this_m := int(host.state.forecast.assigned.get(active_order.id, 0))
-        _label(rx + 20, card_y + card_h - 124, "当前进度：%d / %d%s" % [
-            prog, ruin_work, "（已暂停）" if paused else (" · 本月预计 +%d" % this_m)
+        _label(rx + 20, card_y + card_h - 124, Copy.t(Copy.HUD_RUIN_PROGRESS) % [
+            prog, ruin_work, Copy.t(Copy.HUD_PAUSED_PAREN) if paused else (Copy.t(Copy.HUD_MONTH_GAIN) % this_m)
         ], 16, GOLD if paused else MINT)
         _button("ruin_pause:%d" % active_order.id, rx + 20, card_y + card_h - 108, 224, 42,
-            "继续拆除" if paused else "暂停拆除（保进度）", paused, false, 15)
+            Copy.t(Copy.HUD_RESUME_DISMANTLE) if paused else Copy.t(Copy.HUD_PAUSE_DISMANTLE), paused, false, 15)
         _button("ruin_cancel:%d" % active_order.id, rx + 256, card_y + card_h - 108, 228, 42,
-            "取消拆除（清零进度）", false, false, 15)
-        _label(rx + 20, card_y + card_h - 46, "取消后进度清零，可重新选择探险或拆除（不重抽奖励）。", 13, SUB)
+            Copy.t(Copy.HUD_CANCEL_DISMANTLE), false, false, 15)
+        _label(rx + 20, card_y + card_h - 46, Copy.t(Copy.HUD_CANCEL_DISMANTLE_HINT), 13, SUB)
     elif not active_order.is_empty():
-        _disabled_button(rx + 20, card_y + card_h - 72, card_w - 40, 48, "正在探险中，取消后可改选拆除")
+        _disabled_button(rx + 20, card_y + card_h - 72, card_w - 40, 48, Copy.t(Copy.HUD_EXPLORING_SWITCH))
     elif not connected:
-        _disabled_button(rx + 20, card_y + card_h - 72, card_w - 40, 48, "需挖通核心道路后开工")
+        _disabled_button(rx + 20, card_y + card_h - 72, card_w - 40, 48, Copy.t(Copy.HUD_RUIN_NEED_PATH))
     else:
         _button("ruin_start:dismantle", rx + 20, card_y + card_h - 72, card_w - 40, 48,
-            "开始拆除（0 金 · 10 工）", false, true, 18)
+            Copy.t(Copy.HUD_START_DISMANTLE), false, true, 18)
 
-    _button("close", 580, 728, 280, 50, "关闭窗口  Esc")
+    _button("close", 580, 728, 280, 50, Copy.t(Copy.HUD_CLOSE_ESC))
 
 
 func _relics_dialog() -> void:

@@ -1,5 +1,6 @@
 extends RefCounted
 ## v0.0.3 Demon Lord opening gifts (7-draw-3-pick-1) and lifecycle helpers (§0.2).
+const Copy = preload("res://copy.gd")
 
 const Blueprints = preload("res://domain/world/blueprints.gd")
 const Events = preload("res://domain/world/events.gd")
@@ -45,13 +46,13 @@ static func init_offers(state: Dictionary, rules: Dictionary) -> void:
 
 static func validate_pick(state: Dictionary, rules: Dictionary, gift_id: Variant) -> String:
 	if str(state.get("phase", "")) != "pick_gift":
-		return "当前不在开局赠礼选择阶段"
+		return Copy.t(Copy.GIFT_WRONG_PHASE)
 	if not gift_id is String or str(gift_id).is_empty():
-		return "请选择 1 件魔王开局赠礼"
+		return Copy.t(Copy.GIFT_PICK_ONE)
 	var id := str(gift_id)
 	var offers: Array = state.get("gift_offers", [])
 	if not offers.has(id) or not rules.get("relics", {}).has(id):
-		return "所选赠礼不在本局候选中"
+		return Copy.t(Copy.GIFT_NOT_IN_OFFERS)
 	return ""
 
 
@@ -150,28 +151,28 @@ static func relic_status_text(state: Dictionary, rules: Dictionary, relic_id: St
 		"GIFT_LOAN":
 			var installments := _relic_param(rules, "GIFT_LOAN", 2, 2)
 			if year == 1:
-				return "已领 +100金 · 第2/3年初各扣50金"
+				return Copy.t(Copy.GIFT_LOAN_TAKEN)
 			if year <= installments:
-				return "第2年初已扣 · 第3年初还将扣50金"
-			return "贷款已全部结清"
+				return Copy.t(Copy.GIFT_LOAN_YEAR2_PAID)
+			return Copy.t(Copy.GIFT_LOAN_CLEARED)
 		"GIFT_TEMP_LABOR":
 			var max_year := _relic_param(rules, "GIFT_TEMP_LABOR", 1, 1)
-			return "第1年生效中（每月 +2 劳力）" if year <= max_year else "第2年起已过期"
+			return Copy.t(Copy.GIFT_TEMP_LABOR_ACTIVE) if year <= max_year else Copy.t(Copy.GIFT_EXPIRED_FROM_YEAR2)
 		"GIFT_EXTRA_BP":
 			var bp_id := str(flags.get("extra_bp_id", ""))
 			var bname := str(rules.get("blueprints", {}).get(bp_id, {}).get("name", ""))
-			return ("已发放小型蓝图【%s】" % bname) if not bname.is_empty() else "已生效"
+			return (Copy.t(Copy.GIFT_EXTRA_BP_GRANTED) % bname) if not bname.is_empty() else Copy.t(Copy.ACTIVE)
 		"GIFT_COMPASS":
 			var n: int = flags.get("compass_sites", []).size()
-			return "已侦察最近 %d 处问号（仅情报）" % n if n > 0 else "已生效"
+			return Copy.t(Copy.GIFT_COMPASS_SCOUTED) % n if n > 0 else Copy.t(Copy.ACTIVE)
 		"GIFT_PICKAXE":
 			var max_year := _relic_param(rules, "GIFT_PICKAXE", 1, 1)
-			return "第1年生效中（采矿每点 +1 金）" if year <= max_year else "第2年起已过期"
+			return Copy.t(Copy.GIFT_PICKAXE_ACTIVE) if year <= max_year else Copy.t(Copy.GIFT_EXPIRED_FROM_YEAR2)
 		"GIFT_VOUCHER":
 			if bool(flags.get("voucher_used", false)):
-				return "已消耗"
+				return Copy.t(Copy.CONSUMED)
 			var max_year := _relic_param(rules, "GIFT_VOUCHER", 1, 1)
-			return "待生效（第1年首座年度怪物建筑秒完工）" if year <= max_year else "第2年起已过期"
+			return Copy.t(Copy.GIFT_VOUCHER_PENDING) if year <= max_year else Copy.t(Copy.GIFT_EXPIRED_FROM_YEAR2)
 		"GIFT_SANATORIUM":
-			return "已消耗" if bool(flags.get("sanatorium_used", false)) else "待生效（本局首战全员免疗养）"
-	return "自动生效"
+			return Copy.t(Copy.CONSUMED) if bool(flags.get("sanatorium_used", false)) else Copy.t(Copy.GIFT_SANATORIUM_PENDING)
+	return Copy.t(Copy.GIFT_AUTO_ACTIVE)

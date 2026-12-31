@@ -66,6 +66,7 @@ def ssh_base(key, user, host):
 def export_web(python_bin, godot_bin):
     WEB.mkdir(parents=True, exist_ok=True)
     run([python_bin, "-X", "utf8", str(ROOT / "tools" / "export_rules.py")], cwd=ROOT)
+    run([python_bin, "-X", "utf8", str(ROOT / "tools" / "export_copy.py")], cwd=ROOT)
     run([godot_bin, "--headless", "--path", str(ROOT / "game"), "--import"], cwd=ROOT)
     run([
         godot_bin, "--headless", "--path", str(ROOT / "game"),

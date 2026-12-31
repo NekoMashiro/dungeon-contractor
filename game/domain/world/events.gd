@@ -1,5 +1,6 @@
 extends RefCounted
 ## v0.0.3 dungeon event sites (shops, ruins, ancient camps): deterministic assignment,
+const Copy = preload("res://copy.gd")
 ## core-road 4-neighbor reveal, live connectivity, interaction access gating, and shop trading.
 
 const Blueprints = preload("res://domain/world/blueprints.gd")
@@ -139,11 +140,11 @@ static func site_at(state: Dictionary, cell: Vector2i, include_resolved := false
 static func validate_interaction_access(state: Dictionary, site_id: String, roads: Dictionary) -> Dictionary:
 	var site := find_site(state, site_id)
 	if site.is_empty():
-		return {"ok": false, "reason": "事件站点不存在"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_SITE_MISSING)}
 	if bool(site.get("resolved", false)):
-		return {"ok": false, "reason": "该事件已完成"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_ALREADY_DONE)}
 	if not is_site_connected(site, roads):
-		return {"ok": false, "reason": "尚未挖通并与核心连通，无法交互"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_NOT_CONNECTED)}
 	return {"ok": true, "site": site, "reason": ""}
 
 
@@ -187,41 +188,41 @@ static func shop_cost(rules: Dictionary, item_kind: String) -> int:
 
 static func validate_shop_buy(state: Dictionary, rules: Dictionary, roads: Dictionary, cmd: Dictionary) -> Dictionary:
 	if str(state.get("phase", "")) != "manage":
-		return {"ok": false, "reason": "只能在经营阶段进行商店交易"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_SHOP_MANAGE_ONLY)}
 	var site_id := str(cmd.get("site_id", ""))
 	if site_id.is_empty():
-		return {"ok": false, "reason": "请指定商店站点"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_SHOP_ID_REQUIRED)}
 	var access := validate_interaction_access(state, site_id, roads)
 	if not access.ok:
 		return access
 	var site: Dictionary = access.site
 	if str(site.get("kind", "")) != "SHOP":
-		return {"ok": false, "reason": "该事件站点不是地城商店"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_NOT_A_SHOP)}
 
 	var item_kind := str(cmd.get("item_kind", ""))
 	var item_id := str(cmd.get("item_id", ""))
 	var payload: Dictionary = site.get("payload", {})
 	var cost := shop_cost(rules, item_kind)
 	if cost < 0:
-		return {"ok": false, "reason": "商品类型无效"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_ITEM_KIND_INVALID)}
 
 	if item_kind == "relic":
 		var offers: Array = payload.get("relics", [])
 		if item_id.is_empty() or not offers.has(item_id):
-			return {"ok": false, "reason": "该商店未出售此遗物"}
+			return {"ok": false, "reason": Copy.t(Copy.EVENT_SHOP_NO_RELIC)}
 		if not rules.get("relics", {}).has(item_id):
-			return {"ok": false, "reason": "遗物配置不存在"}
+			return {"ok": false, "reason": Copy.t(Copy.EVENT_RELIC_DEF_MISSING)}
 		if state.get("relics", []).has(item_id):
-			return {"ok": false, "reason": "已持有该遗物"}
+			return {"ok": false, "reason": Copy.t(Copy.RELIC_ALREADY_OWNED)}
 	elif item_kind == "blueprint":
 		var offered_bp := str(payload.get("blueprint_id", ""))
 		if item_id.is_empty() or item_id != offered_bp:
-			return {"ok": false, "reason": "该商店未出售此小型蓝图"}
+			return {"ok": false, "reason": Copy.t(Copy.EVENT_SHOP_NO_BLUEPRINT)}
 		if not rules.get("blueprints", {}).has(item_id):
-			return {"ok": false, "reason": "蓝图配置不存在"}
+			return {"ok": false, "reason": Copy.t(Copy.EVENT_BLUEPRINT_DEF_MISSING)}
 
 	if int(state.get("gold", 0)) < cost:
-		return {"ok": false, "reason": "金币不足（需要 %d 金）" % cost}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_GOLD_SHORT) % cost}
 
 	return {
 		"ok": true,
@@ -276,30 +277,30 @@ static func ruin_cost(rules: Dictionary, mode: String) -> int:
 
 static func validate_ruin_start(state: Dictionary, rules: Dictionary, roads: Dictionary, cmd: Dictionary) -> Dictionary:
 	if str(state.get("phase", "")) != "manage":
-		return {"ok": false, "reason": "只能在经营阶段处理遗迹"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_RUIN_MANAGE_ONLY)}
 	var site_id := str(cmd.get("site_id", ""))
 	if site_id.is_empty():
-		return {"ok": false, "reason": "请指定遗迹站点"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_RUIN_ID_REQUIRED)}
 	var access := validate_interaction_access(state, site_id, roads)
 	if not access.ok:
 		return access
 	var site: Dictionary = access.site
 	if str(site.get("kind", "")) != "RUIN":
-		return {"ok": false, "reason": "该事件站点不是遗迹"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_NOT_A_RUIN)}
 	if not find_ruin_order(state, site_id).is_empty():
-		return {"ok": false, "reason": "该遗迹已有进行中的工程，如需改选请先取消原任务"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_RUIN_BUSY)}
 
 	var mode := str(cmd.get("mode", ""))
 	var cost := ruin_cost(rules, mode)
 	if cost < 0:
-		return {"ok": false, "reason": "遗迹处理方式无效（请选择探险或拆除）"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_RUIN_MODE_INVALID)}
 	if cost > 0 and int(state.get("gold", 0)) < cost:
-		return {"ok": false, "reason": "金币不足（探险需要 %d 金）" % cost}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_RUIN_EXPLORE_GOLD_SHORT) % cost}
 
 	var g: Dictionary = rules.get("globals", {})
 	var work := int(g.get("RUIN_WORK", 10))
 	var cap := int(g.get("RUIN_WORK_PER_MONTH", 3))
-	var label_prefix := "探险" if mode == "explore" else "拆除"
+	var label_prefix := Copy.t(Copy.EXPLORE) if mode == "explore" else Copy.t(Copy.DEMOLISH)
 	return {
 		"ok": true,
 		"reason": "",
@@ -309,15 +310,15 @@ static func validate_ruin_start(state: Dictionary, rules: Dictionary, roads: Dic
 		"cost": cost,
 		"work": work,
 		"monthly_cap": cap,
-		"name": "%s·%s" % [label_prefix, str(site.get("name", "遗迹"))],
+		"name": "%s·%s" % [label_prefix, str(site.get("name", Copy.t(Copy.RUIN)))],
 	}
 
 
 static func validate_ruin_pause(state: Dictionary, cmd: Dictionary) -> Dictionary:
 	if str(state.get("phase", "")) != "manage":
-		return {"ok": false, "reason": "只能在经营阶段调整工程"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_WORK_MANAGE_ONLY)}
 	if not cmd.get("id") is int:
-		return {"ok": false, "reason": "缺少遗迹工程编号"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_RUIN_ORDER_REQUIRED)}
 	var order_id: int = cmd.id
 	var target := {}
 	for order in state.get("orders", []):
@@ -325,13 +326,13 @@ static func validate_ruin_pause(state: Dictionary, cmd: Dictionary) -> Dictionar
 			target = order
 			break
 	if target.is_empty():
-		return {"ok": false, "reason": "遗迹工程不存在"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_RUIN_ORDER_MISSING)}
 	if str(target.get("type", "")) != "RUIN":
-		return {"ok": false, "reason": "只有遗迹工程支持暂停与继续"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_RUIN_PAUSE_ONLY)}
 	var next_paused: bool = not bool(target.get("paused", false))
 	if cmd.has("paused"):
 		if not cmd.get("paused") is bool:
-			return {"ok": false, "reason": "暂停状态参数无效"}
+			return {"ok": false, "reason": Copy.t(Copy.EVENT_PAUSE_FLAG_INVALID)}
 		next_paused = bool(cmd.paused)
 	return {"ok": true, "reason": "", "order": target, "paused": next_paused}
 
@@ -359,24 +360,24 @@ static func complete_ruin_order(state: Dictionary, rules: Dictionary, order: Dic
 
 static func validate_camp_fight(state: Dictionary, rules: Dictionary, roads: Dictionary, cmd: Dictionary) -> Dictionary:
 	if str(state.get("phase", "")) != "manage":
-		return {"ok": false, "reason": "只能在经营阶段发起营地出征"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_CAMP_MANAGE_ONLY)}
 	var max_month := int(rules.get("globals", {}).get("CAMP_MAX_MONTH", 10))
 	var month := int(state.get("month", 1))
 	if month > max_month:
-		return {"ok": false, "reason": "11～12 月临近年末入侵，禁止发起营地出征"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_CAMP_MONTH_LOCKED)}
 	var site_id := str(cmd.get("site_id", ""))
 	if site_id.is_empty():
-		return {"ok": false, "reason": "请指定远古营地"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_CAMP_ID_REQUIRED)}
 	var access := validate_interaction_access(state, site_id, roads)
 	if not access.ok:
 		return access
 	var site: Dictionary = access.site
 	if str(site.get("kind", "")) != "CAMP":
-		return {"ok": false, "reason": "该事件站点不是远古营地"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_NOT_A_CAMP)}
 
 	var camp_id := str(site.get("payload", {}).get("camp_id", ""))
 	if not rules.get("camps", {}).has(camp_id):
-		return {"ok": false, "reason": "未知远古营地配置"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_CAMP_DEF_UNKNOWN)}
 
 	var extra_cap := Army.deploy_cap_bonus(state.get("relics", []), rules)
 	var illegal := Army.validate_formation(state.get("squads", []), state.get("units", []), rules,
@@ -384,14 +385,14 @@ static func validate_camp_fight(state: Dictionary, rules: Dictionary, roads: Dic
 	if not illegal.is_empty():
 		return {"ok": false, "reason": illegal}
 	if Army.nonempty_count(state.get("squads", [])) == 0:
-		return {"ok": false, "reason": "请先编组出战队伍"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_NEED_FORMATION)}
 
 	var oracle := Oracle.predict_battle(state, rules, {"mode": "camp", "camp_id": camp_id})
 	var given_key := str(cmd.get("oracle_key", ""))
 	if given_key.is_empty() or given_key != str(oracle.key):
-		return {"ok": false, "reason": "编队或战场输入已变化，请重新使用水晶球预测"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_ORACLE_STALE)}
 	if str(oracle.status) != "ready" or not bool(oracle.won):
-		return {"ok": false, "reason": "水晶球预测未能取胜，无法确认出征"}
+		return {"ok": false, "reason": Copy.t(Copy.EVENT_ORACLE_NOT_WIN)}
 
 	return {
 		"ok": true,
@@ -422,8 +423,8 @@ static func commit_camp_victory(state: Dictionary, rules: Dictionary, checked: D
 static func _make_shop_spec(relics: Array, small_bp: String) -> Dictionary:
 	return {
 		"kind": "SHOP",
-		"name": "地城商店",
-		"mark": "商",
+		"name": Copy.t(Copy.DUNGEON_SHOP),
+		"mark": Copy.t(Copy.MARK_SHOP),
 		"payload": {
 			"relics": relics.duplicate(),
 			"blueprint_id": small_bp,
@@ -436,7 +437,7 @@ static func _make_ruin_spec(ruin_id: String, rules: Dictionary, small_bp: String
 	return {
 		"kind": "RUIN",
 		"name": str(rdef.name),
-		"mark": "遗",
+		"mark": Copy.t(Copy.MARK_RUIN),
 		"payload": {
 			"ruin_id": ruin_id,
 			"relic_id": str(rdef.relic),
@@ -450,7 +451,7 @@ static func _make_camp_spec(camp_id: String, rules: Dictionary) -> Dictionary:
 	return {
 		"kind": "CAMP",
 		"name": str(cdef.name),
-		"mark": "营",
+		"mark": Copy.t(Copy.MARK_CAMP),
 		"payload": {
 			"camp_id": camp_id,
 			"tier": int(cdef.tier),

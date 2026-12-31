@@ -1,5 +1,6 @@
 extends RefCounted
 ## Unassigned pool, squad rows, command-cost packing, and join rules used by the overlay.
+const Copy = preload("res://copy.gd")
 
 const ArmyRules = preload("res://domain/army/army.gd")
 const Resources = preload("res://ui/resources.gd")
@@ -23,7 +24,7 @@ static func command_cap(host) -> int:
 
 
 static func cap_name(host) -> String:
-	return "人口容量" if limits(host).get("metric", "command") == "population" else "指挥点"
+	return Copy.t(Copy.POPULATION_CAPACITY) if limits(host).get("metric", "command") == "population" else Copy.t(Copy.COMMAND)
 
 
 static func squad_cap(host) -> int:
@@ -72,30 +73,30 @@ static func first_joinable(host, teams: Array, cost: int) -> int:
 
 static func draw(host) -> void:
 	host._box(524, 100, 892, 177, Draw.PANEL, Draw.EDGE)
-	host._label(546, 138, "未编组  %d" % host.pool.size(), 21, Draw.GOLD if host.pool.size() else Draw.PAPER)
-	host._label(716, 137, "未编组不会参战", 16, Draw.SUB)
-	host._button("fill", 909, 113, 146, 36, "自动分配余兵", false, 16, not host.pool.is_empty())
+	host._label(546, 138, Copy.t(Copy.FORMATION_UNASSIGNED_COUNT) % host.pool.size(), 21, Draw.GOLD if host.pool.size() else Draw.PAPER)
+	host._label(716, 137, Copy.t(Copy.FORMATION_UNASSIGNED_SKIP), 16, Draw.SUB)
+	host._button("fill", 909, 113, 146, 36, Copy.t(Copy.FORMATION_AUTO_FILL), false, 16, not host.pool.is_empty())
 	host._pager("pool", 1244, 115, host.pool_page, host._page_count(host.pool.size(), host.SLOTS))
 	slots(host, -1, host.POOL_Y, host.pool, host.pool_page * host.SLOTS)
 	host._box(524, 293, 892, 517, Draw.PANEL, Draw.EDGE)
-	host._label(546, 333, "出战编成" if squad_cap(host) == 1 else "出战顺序", 21)
+	host._label(546, 333, Copy.t(Copy.FORMATION_TITLE) if squad_cap(host) == 1 else Copy.t(Copy.FORMATION_ORDER), 21)
 	var deployed: int = ArmyRules.nonempty_count(host.state.squads)
 	if squad_cap(host) == 1:
-		host._label(654, 332, "本年 1 队 · %s上限 %d" % [cap_name(host), command_cap(host)], 15, Draw.SUB)
+		host._label(654, 332, Copy.t(Copy.FORMATION_YEAR_LIMIT) % [cap_name(host), command_cap(host)], 15, Draw.SUB)
 	else:
-		host._label(654, 332, "已出战 %d / %d 队 · 每队 %d %s · 空队跳过" % [
+		host._label(654, 332, Copy.t(Copy.FORMATION_DEPLOYED_SUMMARY) % [
 			deployed, squad_cap(host), command_cap(host), cap_name(host),
 		], 15, Draw.SUB)
 	if squad_cap(host) > 1 or host.state.squads.is_empty():
-		host._button("new", 1053, 307, 158, 38, "建立出战队伍" if squad_cap(host) == 1 else "+  新建小队",
+		host._button("new", 1053, 307, 158, 38, Copy.t(Copy.FORMATION_CREATE_TEAM) if squad_cap(host) == 1 else Copy.t(Copy.FORMATION_NEW_SQUAD),
 			true, 17, can_create_squad(host))
 	host._pager("teams", 1244, 310, host.team_page, host._page_count(host.state.squads.size(), host.TEAMS))
 	if host.state.squads.is_empty():
-		host._label(524, 554, "尚未建立出战队伍" if squad_cap(host) == 1 else "尚未建立小队",
+		host._label(524, 554, Copy.t(Copy.FORMATION_NO_TEAM) if squad_cap(host) == 1 else Copy.t(Copy.FORMATION_NO_SQUAD),
 			23, Draw.PAPER, 892, HORIZONTAL_ALIGNMENT_CENTER)
-		host._label(524, 598, "将上方怪物拖入站位，左侧为前排。" if squad_cap(host) == 1 else "新建小队后，将上方怪物拖入目标站位。",
+		host._label(524, 598, Copy.t(Copy.FORMATION_DRAG_HINT) if squad_cap(host) == 1 else Copy.t(Copy.FORMATION_NEW_THEN_DRAG),
 			17, Draw.SUB, 892, HORIZONTAL_ALIGNMENT_CENTER)
-		host._button("new_center", 875, 630, 190, 48, "建立出战队伍" if squad_cap(host) == 1 else "+  新建小队", true, 18)
+		host._button("new_center", 875, 630, 190, 48, Copy.t(Copy.FORMATION_CREATE_TEAM) if squad_cap(host) == 1 else Copy.t(Copy.FORMATION_NEW_SQUAD), true, 18)
 	for row in host.TEAMS:
 		var i: int = host.team_page * host.TEAMS + row
 		if i >= host.state.squads.size():
@@ -103,19 +104,19 @@ static func draw(host) -> void:
 		var y: int = host.FIRST_Y + row * host.ROW_H
 		var members: Array = host.state.squads[i]
 		host._box(544, y - 65, 850, 1, Draw.EDGE)
-		host._label(546, y - 26, "出战队伍" if squad_cap(host) == 1 else "第 %d 队" % (i + 1), 19, Draw.GOLD)
+		host._label(546, y - 26, Copy.t(Copy.FORMATION_TEAM) if squad_cap(host) == 1 else Copy.t(Copy.FORMATION_SQUAD_N) % (i + 1), 19, Draw.GOLD)
 		var used: int = points(host, members)
 		var capacity: int = command_cap(host)
 		Resources.draw(host, "population" if limits(host).get("metric", "command") == "population" else "command", 666, y - 45)
 		host._label(696, y - 26, "%s  %d / %d" % [cap_name(host), used, capacity], 16, Draw.RED if used > capacity else Draw.MINT)
 		if used == capacity:
-			host._label(831, y - 26, "满编", 15, Draw.MINT)
+			host._label(831, y - 26, Copy.t(Copy.FULL_SQUAD), 15, Draw.MINT)
 		elif members.is_empty():
-			host._label(831, y - 26, "拖到下方空位加入", 15, Draw.SUB)
+			host._label(831, y - 26, Copy.t(Copy.FORMATION_DROP_HINT), 15, Draw.SUB)
 		if squad_cap(host) > 1:
-			host._button("rise:%d" % i, 1160, y - 50, 72, 34, "上移", false, 16, i > 0)
-			host._button("fall:%d" % i, 1241, y - 50, 72, 34, "下移", false, 16, i + 1 < host.state.squads.size())
-		host._button("disband:%d" % i, 1322, y - 50, 72, 34, "解散")
+			host._button("rise:%d" % i, 1160, y - 50, 72, 34, Copy.t(Copy.MOVE_UP), false, 16, i > 0)
+			host._button("fall:%d" % i, 1241, y - 50, 72, 34, Copy.t(Copy.MOVE_DOWN), false, 16, i + 1 < host.state.squads.size())
+		host._button("disband:%d" % i, 1322, y - 50, 72, 34, Copy.t(Copy.DISBAND))
 		slots(host, i, y, members, 0)
 
 
@@ -164,13 +165,13 @@ static func unit_card(host, x: int, y: int, width: int, id: int, span: int, in_f
 		host._portrait(kind, x + (width - portrait) / 2, y + 1, portrait, tint)
 		host._label(x, y + 61, "#%d" % id, 14, Draw.SUB if locked else Draw.PAPER, width, HORIZONTAL_ALIGNMENT_CENTER)
 	if locked:
-		var badge := "疗养" if recovering else "已战"
+		var badge := Copy.t(Copy.RECOVERY) if recovering else Copy.t(Copy.FOUGHT)
 		host._box(x + 2, y + 2, width - 4, 17, Color("#10131de0"))
 		host._label(x + 2, y + 15, badge, 11, Draw.RED if recovering else Draw.GOLD, width - 4, HORIZONTAL_ALIGNMENT_CENTER)
 		if recovering:
 			var until: Vector2i = host.recovering_ids[id]
 			host._box(x + 2, y + 51, width - 4, 17, Color("#10131de0"))
-			host._label(x + 2, y + 64, "%d月归" % until.y, 11, Draw.SUB, width - 4, HORIZONTAL_ALIGNMENT_CENTER)
+			host._label(x + 2, y + 64, Copy.t(Copy.FORMATION_RETURN_MONTH) % until.y, 11, Draw.SUB, width - 4, HORIZONTAL_ALIGNMENT_CENTER)
 		return
 	if in_formation:
 		var segment := float(width) / span

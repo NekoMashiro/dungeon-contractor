@@ -1,18 +1,19 @@
 extends RefCounted
+const Copy = preload("res://copy.gd")
 
-const _TERMS := {
-	"{work}": ["劳动力", "labor"],
-	"{coin}": ["金", "gold"],
-	"{gold}": ["金币", "gold"],
-	"{population}": ["人口", "population"],
-	"{population_cap}": ["人口上限", "population"],
-	"{recruit}": ["招募进度", "recruit"],
-	"{recruit_speed}": ["招募速度", "recruit"],
-	"{command}": ["指挥点", "command"],
-	"{hp}": ["生命值", "heart"],
-	"{attack}": ["攻击力", "sword"],
-	"{armor}": ["护甲", "shield"],
-	"{attack_interval}": ["攻击间隔", "stopwatch"],
+static var _TERMS := {
+	"{work}": [Copy.t(Copy.LABOR_FORCE), "labor"],
+	"{coin}": [Copy.t(Copy.GOLD_UNIT), "gold"],
+	"{gold}": [Copy.t(Copy.GOLD), "gold"],
+	"{population}": [Copy.t(Copy.POPULATION), "population"],
+	"{population_cap}": [Copy.t(Copy.POPULATION_CAP), "population"],
+	"{recruit}": [Copy.t(Copy.TERM_RECRUIT_PROGRESS), "recruit"],
+	"{recruit_speed}": [Copy.t(Copy.TERM_RECRUIT_SPEED), "recruit"],
+	"{command}": [Copy.t(Copy.COMMAND), "command"],
+	"{hp}": [Copy.t(Copy.HP), "heart"],
+	"{attack}": [Copy.t(Copy.ATTACK_POWER), "sword"],
+	"{armor}": [Copy.t(Copy.ARMOR), "shield"],
+	"{attack_interval}": [Copy.t(Copy.ATTACK_INTERVAL), "stopwatch"],
 }
 static var _placeholder := RegEx.create_from_string("\\{[a-z_]+\\}")
 

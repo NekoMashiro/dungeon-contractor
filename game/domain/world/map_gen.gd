@@ -1,5 +1,6 @@
 extends RefCounted
 ## Deterministic 48x48 v0.0.3 map generator.
+const Copy = preload("res://copy.gd")
 ## Static small-table caching + 64-bit bitmask opening & backfill checks + O(V) 0-1-2 bucket shortest paths.
 
 const Grid = preload("res://domain/world/grid.gd")
@@ -69,7 +70,7 @@ static func generate(rules: Dictionary, seed_value: int) -> Dictionary:
 	var templates_6 := _outer_templates(rules, mine_shapes, 6)
 	var templates_7 := _outer_templates(rules, mine_shapes, 7)
 	if templates_6.is_empty() or templates_7.is_empty():
-		return {"ok": false, "reason": "外围矿床模板生成失败"}
+		return {"ok": false, "reason": Copy.t(Copy.MAP_OUTER_DEPOSIT_FAILED)}
 
 	var ring_meta := _get_ring_table(w, h, start_x, start_y, start_w, start_h, core_x, core_y)
 	var cell_kind_base: PackedByteArray = ring_meta.base
@@ -279,7 +280,7 @@ static func generate(rules: Dictionary, seed_value: int) -> Dictionary:
 			indep_work, band_counts, float(Time.get_ticks_usec() - t0) / 1000.0
 		)
 
-	return {"ok": false, "reason": "地图生成超出重试上限（seed=%d）" % seed_value}
+	return {"ok": false, "reason": Copy.t(Copy.MAP_RETRY_LIMIT) % seed_value}
 
 
 # --- Ring Table Cache ---
@@ -415,7 +416,7 @@ static func _generate_opening(rules: Dictionary, rng: RandomNumberGenerator, sta
 	var cat := _get_opening_catalog(rules, start_x, start_y, start_w, start_h, core_x, core_y)
 	var compatible: Array = cat.compatible
 	if compatible.is_empty():
-		return {"ok": false, "reason": "无合法起步蓝图组合"}
+		return {"ok": false, "reason": Copy.t(Copy.MAP_NO_START_BLUEPRINTS)}
 
 	var blueprints: Array = compatible[rng.randi_range(0, compatible.size() - 1)].duplicate()
 	var by_triple: Dictionary = cat.by_triple
@@ -485,7 +486,7 @@ static func _generate_opening(rules: Dictionary, rng: RandomNumberGenerator, sta
 				"witnesses": witnesses,
 			}
 
-	return {"ok": false, "reason": "起步区双矿与首兵营落位校验失败"}
+	return {"ok": false, "reason": Copy.t(Copy.MAP_START_LAYOUT_FAILED)}
 
 
 static func _find_opening_plan(

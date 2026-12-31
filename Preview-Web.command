@@ -40,6 +40,7 @@ fi
 GODOT_BIN="$(find_godot)"
 mkdir -p build/web
 "$PYTHON_BIN" -X utf8 tools/export_rules.py
+"$PYTHON_BIN" -X utf8 tools/export_copy.py
 "$GODOT_BIN" --headless --path game --import
 "$GODOT_BIN" --headless --path game --export-release Web ../build/web/index.html
 exec "$PYTHON_BIN" tools/preview.py "$@"

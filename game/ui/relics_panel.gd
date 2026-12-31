@@ -1,18 +1,19 @@
 extends RefCounted
 ## Shared read-only modal for viewing owned/active relics across Map HUD, Army/Prepare/Camp, and Battle Replay.
+const Copy = preload("res://copy.gd")
 
 const Draw = preload("res://ui/draw.gd")
 const Gifts = preload("res://domain/campaign/gifts.gd")
 const PER_PAGE := 12
 
-const POOL_CN := {
-	"GIFT": "开局赠礼",
-	"SHOP": "商店遗物",
-	"RUIN": "遗迹遗物",
-	"CAMP": "营地遗物",
-	"CAMP_1": "初级营地",
-	"CAMP_2": "中级营地",
-	"CAMP_3": "高级营地",
+static var POOL_CN := {
+	"GIFT": Copy.t(Copy.OPENING_GIFT),
+	"SHOP": Copy.t(Copy.SHOP_RELIC),
+	"RUIN": Copy.t(Copy.RUIN_RELIC),
+	"CAMP": Copy.t(Copy.CAMP_RELIC),
+	"CAMP_1": Copy.t(Copy.RELICS_CAMP_LOW),
+	"CAMP_2": Copy.t(Copy.RELICS_CAMP_MID),
+	"CAMP_3": Copy.t(Copy.RELICS_CAMP_HIGH),
 }
 
 
@@ -55,16 +56,16 @@ static func draw_modal(
 	Draw.box(canvas, 0, 0, 1440, 900, Color("#080c15cc"))
 	Draw.box(canvas, 180, 72, 1080, 756, Draw.PANEL, Draw.EDGE)
 
-	var heading := title if not title.is_empty() else "已获得遗物与赠礼（%d 件）" % ordered.size()
-	var sub := subtitle if not subtitle.is_empty() else "全部遗物自动生效，不设装备槽；同节点按固定编号 #01~#30 从小到大结算。"
+	var heading := title if not title.is_empty() else Copy.t(Copy.RELICS_OWNED_TITLE) % ordered.size()
+	var sub := subtitle if not subtitle.is_empty() else Copy.t(Copy.RELICS_AUTO_ORDER)
 	Draw.label(canvas, 216, 126, heading, 28, Draw.GOLD)
-	_button(canvas, areas, pointer, close_key, 1128, 94, 96, 42, "关闭")
+	_button(canvas, areas, pointer, close_key, 1128, 94, 96, 42, Copy.t(Copy.CLOSE))
 	Draw.label(canvas, 216, 158, sub, 15, Draw.SUB, 1008)
 	Draw.box(canvas, 216, 174, 1008, 1, Draw.EDGE)
 
 	if ordered.is_empty():
-		Draw.label(canvas, 180, 444, "当前无生效遗物", 22, Draw.SUB, 1080, HORIZONTAL_ALIGNMENT_CENTER)
-		Draw.label(canvas, 180, 484, "挖通地图中的商店、遗迹或远古营地即可获取遗物。", 16, Draw.SUB, 1080, HORIZONTAL_ALIGNMENT_CENTER)
+		Draw.label(canvas, 180, 444, Copy.t(Copy.RELICS_NONE_ACTIVE), 22, Draw.SUB, 1080, HORIZONTAL_ALIGNMENT_CENTER)
+		Draw.label(canvas, 180, 484, Copy.t(Copy.RELICS_HOW_TO_GET), 16, Draw.SUB, 1080, HORIZONTAL_ALIGNMENT_CENTER)
 		return
 
 	var cols := 2
@@ -84,7 +85,7 @@ static func draw_modal(
 		var faded := false
 		if not state.is_empty():
 			status = Gifts.relic_status_text(state, rules, rid)
-			faded = status.contains("已过期") or status == "已消耗"
+			faded = status.contains(Copy.t(Copy.EXPIRED)) or status == Copy.t(Copy.CONSUMED)
 		Draw.box(canvas, x, y, cw, ch, Color("#1a202d") if faded else Draw.CARD, Draw.EDGE)
 		Draw.label(canvas, x + 14, y + 25, "#%02d  %s" % [int(rdef.get("order", 0)), str(rdef.get("name", rid))], 17, Draw.SUB if faded else Draw.GOLD, cw - 120)
 		Draw.label(canvas, x + cw - 114, y + 24, str(POOL_CN.get(pool, pool)), 13, Draw.SUB, 100, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -97,7 +98,7 @@ static func draw_modal(
 		Draw.label(canvas, 674, 805, "%d / %d" % [cur_page + 1, total_pages], 16, Draw.SUB, 92, HORIZONTAL_ALIGNMENT_CENTER)
 		_button(canvas, areas, pointer, "%s:1" % page_key_prefix, 770, 782, 54, 34, ">", cur_page + 1 < total_pages)
 	else:
-		Draw.label(canvas, 216, 806, "共 %d 件 · 只读查看（按 Esc 或点关闭返回）" % ordered.size(), 14, Draw.SUB)
+		Draw.label(canvas, 216, 806, Copy.t(Copy.RELICS_FOOTER) % ordered.size(), 14, Draw.SUB)
 
 
 static func _button(canvas: CanvasItem, areas: Dictionary, pointer: Vector2, key: String,

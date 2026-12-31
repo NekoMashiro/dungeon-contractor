@@ -1,4 +1,5 @@
 extends RefCounted
+const Copy = preload("res://copy.gd")
 
 const Grid = preload("res://domain/world/grid.gd")
 const Layout = preload("res://domain/world/layout.gd")
@@ -58,7 +59,7 @@ func _init(rules: Dictionary, seed_value: int = -1) -> void:
 			Events.assign_sites(_state, _rules)
 			_refresh_sites()
 		else:
-			push_error(str(generated.get("reason", "地图生成失败")))
+			push_error(str(generated.get("reason", Copy.t(Copy.SESSION_MAP_GEN_FAILED))))
 		Blueprints.init_decks(_state, _rules)
 		if _rules.has("relics") and not Gifts.all_gift_ids(_rules).is_empty():
 			Gifts.init_offers(_state, _rules)
@@ -117,7 +118,7 @@ func _is_v003() -> bool:
 
 func can_interact_site(site_id: String) -> Dictionary:
 	if not _is_v003():
-		return _result("当前版本不支持地城事件")
+		return _result(Copy.t(Copy.SESSION_EVENTS_UNSUPPORTED))
 	var roads := Layout.roads(_state.dug, _state.buildings, _state.orders)
 	return Events.validate_interaction_access(_state, site_id, roads)
 
@@ -135,10 +136,10 @@ func predict(options: Dictionary = {}) -> Dictionary:
 
 func predict_camp(site_id: String, options: Dictionary = {}) -> Dictionary:
 	if not _is_v003():
-		return {"status": "error", "won": false, "title": "无法预测", "reason": "当前版本不支持远古营地", "key": ""}
+		return {"status": "error", "won": false, "title": Copy.t(Copy.CANNOT_PREDICT), "reason": Copy.t(Copy.SESSION_CAMPS_UNSUPPORTED), "key": ""}
 	var site := Events.find_site(_state, site_id)
 	if site.is_empty() or str(site.get("kind", "")) != "CAMP" or bool(site.get("resolved", false)):
-		return {"status": "error", "won": false, "title": "无法预测", "reason": "远古营地不存在或已清理", "key": ""}
+		return {"status": "error", "won": false, "title": Copy.t(Copy.CANNOT_PREDICT), "reason": Copy.t(Copy.SESSION_CAMP_MISSING_OR_CLEARED), "key": ""}
 	var camp_opts := options.duplicate()
 	camp_opts.mode = "camp"
 	camp_opts.camp_id = str(site.payload.camp_id)
@@ -242,24 +243,24 @@ func _result(reason := "", cells: Array = [], affected: Array = []) -> Dictionar
 
 func preview(cmd: Dictionary) -> Dictionary:
 	if cmd.get("revision") != _state.revision:
-		return _result("计划已更新，请重新操作")
+		return _result(Copy.t(Copy.SESSION_PLAN_CHANGED))
 	var op = cmd.get("op")
 	if op is String and op.begins_with("debug_"):
 		return _preview_debug(cmd)
 	if _state.phase == "report":
 		if cmd.get("op") == "next_year" and _state.ending == "continue":
 			return _result()
-		return _result("本局已结束")
+		return _result(Copy.t(Copy.SESSION_RUN_ENDED))
 	if _state.phase == "pick_gift":
 		if cmd.get("op") == "pick_gift":
 			return _result(Gifts.validate_pick(_state, _rules, cmd.get("id")))
-		return _result("请先选择本局魔王开局赠礼")
+		return _result(Copy.t(Copy.SESSION_PICK_GIFT_FIRST))
 	if _state.phase == "pick_blueprints":
 		if cmd.get("op") == "pick_blueprints":
 			return _result(Blueprints.validate_pick(_state, _rules, cmd.get("ids")))
-		return _result("请先选择本年年度怪物蓝图")
+		return _result(Copy.t(Copy.SESSION_PICK_BLUEPRINTS_FIRST))
 	if _state.phase == "prepare" and cmd.get("op") not in ["formation", "fight"]:
-		return _result("战前只能调整编队")
+		return _result(Copy.t(Copy.SESSION_PREPARE_FORMATION_ONLY))
 	var id: int = cmd.id if cmd.get("id") is int else -1
 	var extra_cap := Army.deploy_cap_bonus(_state.get("relics", []), _rules)
 	match cmd.get("op"):
@@ -273,27 +274,27 @@ func preview(cmd: Dictionary) -> Dictionary:
 			return Placement.preview_place(_state, _rules, _bounds, cmd, id)
 		"set_labor":
 			if not _is_v003():
-				return _result("当前版本不支持手动分配劳力")
+				return _result(Copy.t(Copy.SESSION_LABOR_UNSUPPORTED))
 			var b_idx := _index(_state.buildings, id)
 			if b_idx < 0:
-				return _result("建筑不存在")
+				return _result(Copy.t(Copy.BUILDING_MISSING))
 			var b: Dictionary = _state.buildings[b_idx]
 			if b.type != "MINE":
-				return _result("该建筑无需手动分配劳力")
+				return _result(Copy.t(Copy.SESSION_LABOR_NOT_NEEDED))
 			var max_labor := Mining.effective_max_labor(_state, _rules, b.cells)
 			if not cmd.get("labor") is int or cmd.labor < 0 or cmd.labor > max_labor:
 				if max_labor == 0:
-					return _result("该金矿已采空，无法分配劳力")
-				return _result("当前余矿最多分配 %d 点劳力" % max_labor)
+					return _result(Copy.t(Copy.SESSION_MINE_DEPLETED_NO_LABOR))
+				return _result(Copy.t(Copy.SESSION_MINE_LABOR_CAP) % max_labor)
 		"recruit":
 			if _is_v003():
-				return _result("本版已取消招募站，请通过怪物蓝图建造获取怪物")
+				return _result(Copy.t(Copy.SESSION_RECRUIT_REMOVED))
 			return _result(Army.validate_recruit(_state, _rules, cmd, Month.resolve(_state, _rules)))
 		"formation":
 			return _result(Army.validate_formation(cmd.get("squads"), _state.units, _rules, _state.year, extra_cap, _state.month, false))
 		"fight":
 			if _state.phase != "prepare":
-				return _result("尚未进入战前确认")
+				return _result(Copy.t(Copy.SESSION_NOT_IN_PREPARE))
 			var illegal := Army.validate_formation(_state.squads, _state.units, _rules, _state.year, extra_cap, _state.month, false)
 			if not illegal.is_empty():
 				return _result(illegal)
@@ -301,49 +302,49 @@ func preview(cmd: Dictionary) -> Dictionary:
 			var queue: Array = _state.recruits if cmd.op.ends_with("_recruit") else _state.orders
 			var index := _index(queue, id)
 			if index < 0:
-				return _result("订单不存在")
+				return _result(Copy.t(Copy.ORDER_MISSING))
 			if cmd.op == "prioritize" and index == 0:
-				return _result("已在队列首位")
+				return _result(Copy.t(Copy.SESSION_ALREADY_QUEUE_HEAD))
 			if cmd.op.begins_with("reorder"):
 				if not cmd.get("delta") is int or cmd.delta not in [-1, 1]:
-					return _result("请选择上移或下移")
+					return _result(Copy.t(Copy.SESSION_REORDER_DELTA_INVALID))
 				if index + cmd.delta < 0 or index + cmd.delta >= queue.size():
-					return _result("已经到达队列边界")
+					return _result(Copy.t(Copy.SESSION_QUEUE_EDGE))
 		"demolish":
 			var index := _index(_state.buildings, id)
 			if index < 0:
-				return _result("建筑不存在")
+				return _result(Copy.t(Copy.BUILDING_MISSING))
 			var type: String = _state.buildings[index].type
 			if type == "CORE":
-				return _result("核心不可拆除")
+				return _result(Copy.t(Copy.SESSION_CORE_CANNOT_DEMOLISH))
 			if not _is_v003():
 				var now := Month.resolve(_state, _rules)
 				if now.capacity - int(_rules.buildings[type].capacity) < now.population + _state.reserved:
-					return _result("拆除后人口容量不足")
+					return _result(Copy.t(Copy.SESSION_DEMOLISH_POP_SHORT))
 		"shop_buy":
 			if not _is_v003():
-				return _result("当前版本不支持地城商店")
+				return _result(Copy.t(Copy.SESSION_SHOP_UNSUPPORTED))
 			var shop_check := Events.validate_shop_buy(_state, _rules, _roads(), cmd)
 			if not shop_check.ok:
 				return _result(str(shop_check.reason))
 			return _result("", shop_check.site.cells)
 		"ruin_start":
 			if not _is_v003():
-				return _result("当前版本不支持遗迹处理")
+				return _result(Copy.t(Copy.SESSION_RUIN_UNSUPPORTED))
 			var ruin_check := Events.validate_ruin_start(_state, _rules, _roads(), cmd)
 			if not ruin_check.ok:
 				return _result(str(ruin_check.reason))
 			return _result("", ruin_check.site.cells)
 		"ruin_pause":
 			if not _is_v003():
-				return _result("当前版本不支持遗迹暂停")
+				return _result(Copy.t(Copy.SESSION_RUIN_PAUSE_UNSUPPORTED))
 			var pause_check := Events.validate_ruin_pause(_state, cmd)
 			if not pause_check.ok:
 				return _result(str(pause_check.reason))
 			return _result("", pause_check.order.cells)
 		"camp_fight":
 			if not _is_v003():
-				return _result("当前版本不支持远古营地出征")
+				return _result(Copy.t(Copy.SESSION_CAMP_FIGHT_UNSUPPORTED))
 			var camp_check := Events.validate_camp_fight(_state, _rules, _roads(), cmd)
 			if not camp_check.ok:
 				return _result(str(camp_check.reason))
@@ -351,7 +352,7 @@ func preview(cmd: Dictionary) -> Dictionary:
 		"end":
 			pass
 		_:
-			return _result("未知操作")
+			return _result(Copy.t(Copy.SESSION_UNKNOWN_OP))
 	return _result()
 
 
@@ -360,37 +361,37 @@ func _preview_debug(cmd: Dictionary) -> Dictionary:
 		var year = cmd.get("year")
 		var month = cmd.get("month")
 		if not year is int or not month is int or year < 1 or year > int(_rules.globals.WIN_YEARS) or month < 1 or month > int(_rules.globals.MONTHS_YEAR):
-			return _result("请选择有效的年份和月份")
+			return _result(Copy.t(Copy.SESSION_DATE_INVALID))
 		if year < _state.year or (year == _state.year and (month <= _state.month or _state.phase != "manage")):
-			return _result("请选择之后的未结算月份")
+			return _result(Copy.t(Copy.SESSION_DATE_NOT_FUTURE))
 		return _result()
 	if _state.phase == "report":
-		return _result("本年已结算，请先跳转到后续年月")
+		return _result(Copy.t(Copy.SESSION_YEAR_ALREADY_SETTLED))
 	match cmd.op:
 		"debug_gold":
 			if not cmd.get("amount") is int or cmd.amount < 1 or cmd.amount > 10000:
-				return _result("金币数量须为 1 至 10000")
+				return _result(Copy.t(Copy.SESSION_DEBUG_GOLD_RANGE))
 		"debug_units":
 			if not cmd.get("type") is String or not _rules.monsters.has(cmd.type):
-				return _result("怪物类型无效")
+				return _result(Copy.t(Copy.SESSION_MONSTER_TYPE_INVALID))
 			if not cmd.get("count") is int or cmd.count < 1 or cmd.count > 20:
-				return _result("怪物数量须为 1 至 20")
+				return _result(Copy.t(Copy.SESSION_DEBUG_UNIT_RANGE))
 		"debug_blueprint":
 			if not _rules.has("blueprints") or not cmd.get("blueprint_id") is String or not _rules.blueprints.has(cmd.blueprint_id):
-				return _result("蓝图类型无效")
+				return _result(Copy.t(Copy.SESSION_BLUEPRINT_TYPE_INVALID))
 		"debug_relic":
 			if not _rules.has("relics") or not cmd.get("relic_id") is String or not _rules.relics.has(cmd.relic_id):
-				return _result("遗物编号无效")
+				return _result(Copy.t(Copy.SESSION_RELIC_ID_INVALID))
 			if _state.get("relics", []).has(cmd.relic_id):
-				return _result("已持有该遗物")
+				return _result(Copy.t(Copy.RELIC_ALREADY_OWNED))
 		"debug_reveal_all", "debug_clear_recovery":
 			pass
 		"debug_build":
 			if _state.phase != "manage":
-				return _result("只能在经营时放置建筑")
+				return _result(Copy.t(Copy.SESSION_BUILD_MANAGE_ONLY))
 			return Placement.preview_place(_state, _rules, _bounds, cmd, -1)
 		_:
-			return _result("未知作弊操作")
+			return _result(Copy.t(Copy.SESSION_UNKNOWN_CHEAT))
 	return _result()
 
 
@@ -578,8 +579,8 @@ func dispatch(cmd: Dictionary) -> Dictionary:
 			var camp_check := Events.validate_camp_fight(_state, _rules, _roads(), cmd)
 			var camp_outcome := Combat.simulate_battle(_state, _rules, {"mode": "camp", "camp_id": camp_check.camp_id})
 			if not camp_outcome.ok or not camp_outcome.won:
-				push_error(str(camp_outcome.get("reason", "营地出征结算异常")))
-				return _result(str(camp_outcome.get("reason", "营地战斗未能取胜")))
+				push_error(str(camp_outcome.get("reason", Copy.t(Copy.SESSION_CAMP_SETTLE_ERROR))))
+				return _result(str(camp_outcome.get("reason", Copy.t(Copy.SESSION_CAMP_FIGHT_LOST))))
 			_state.camp_result = camp_outcome
 			var camp_commit := Events.commit_camp_victory(_state, _rules, camp_check)
 			_state.last_recovery = camp_commit.recovery

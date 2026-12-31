@@ -1,5 +1,6 @@
 extends Control
 ## Army overlay. Coordinates recruit, formation, and year-end preparation screens.
+const Copy = preload("res://copy.gd")
 
 signal command(cmd: Dictionary)
 signal closed()
@@ -77,9 +78,9 @@ func is_unit_locked(id: int) -> bool:
 func _locked_reason(id: int) -> String:
 	if recovering_ids.has(id):
 		var until: Vector2i = recovering_ids[id]
-		return "单位 #%d 正在疗养（第 %d 年 %02d 月初归队），不可编入出战" % [id, until.x, until.y]
+		return Copy.t(Copy.ARMY_UNIT_RECOVERING) % [id, until.x, until.y]
 	if is_camp_mode() and fought_this_month_ids.has(id):
-		return "单位 #%d 本月已参战，同月不可重复出征营地" % id
+		return Copy.t(Copy.ARMY_UI_UNIT_FOUGHT_CAMP) % id
 	return ""
 
 
@@ -309,19 +310,19 @@ func _points(ids: Array) -> int:
 
 func _footer() -> void:
 	_box(24, 826, 1392, 58, Draw.PANEL, Draw.EDGE)
-	var message := "左键拖动调整站位。右键点击或划过多个怪物，松开后批量入队或退队。"
+	var message := Copy.t(Copy.ARMY_UI_DRAG_HINT)
 	var tint := Draw.SUB
 	if state.phase == "prepare" and pool.size() == state.units.size():
-		message = "当前没有怪物出战。可以先把未编组的怪物编入小队。"
+		message = Copy.t(Copy.ARMY_UI_NO_DEPLOYED)
 		tint = Draw.RED
 	if hint != "":
 		message = hint
 		tint = Draw.GOLD
 	if not right_targets.is_empty():
-		message = "松开右键，%s %d 名怪物" % ["编入" if right_source_is_pool else "移出", right_targets.size()]
+		message = Copy.t(Copy.ARMY_UI_RELEASE_BATCH) % [Copy.t(Copy.ENLIST) if right_source_is_pool else Copy.t(Copy.REMOVE_FROM_SQUAD), right_targets.size()]
 		tint = Draw.MINT
 	if picked >= 0:
-		message = "已选中 %s #%d    放在怪物左半边插在它之前，右半边插在它之后。右键取消。" % [
+		message = Copy.t(Copy.ARMY_UI_INSERT_HINT) % [
 			rules.monsters[actors[picked]].name, picked]
 		tint = Draw.MINT
 	_label(46, 861, message, 17, tint)
@@ -332,11 +333,11 @@ func _footer() -> void:
 			and not oracle_pending \
 			and str(oracle.get("status", "")) == "ready" \
 			and bool(oracle.get("won", false))
-		_button("camp_fight", 1118, 835, 276, 40, "确认出征清理营地", true, 18, can_launch)
+		_button("camp_fight", 1118, 835, 276, 40, Copy.t(Copy.ARMY_UI_CONFIRM_CAMP), true, 18, can_launch)
 	elif state.phase == "prepare":
-		_button("fight", 1142, 835, 252, 40, "开始战斗", true, 20)
+		_button("fight", 1142, 835, 252, 40, Copy.t(Copy.START_BATTLE), true, 20)
 	else:
-		_label(1174, 861, "编组更改即时生效", 16, Draw.MINT, 218, HORIZONTAL_ALIGNMENT_RIGHT)
+		_label(1174, 861, Copy.t(Copy.ARMY_UI_FORMATION_LIVE), 16, Draw.MINT, 218, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 func _process(dt: float) -> void:
@@ -370,27 +371,27 @@ func _process(dt: float) -> void:
 	var team := int(key.get_slice(":", 1))
 	var lines := _stats_and_ability(unit)
 	var cost_val := _command_cost(id)
-	var cost_tag := "人口" if Formation.limits(self).get("metric", "command") == "population" else "{command}"
-	lines.append("占 %d 点%s · 提供 %d 点{work}/月" % [cost_val, cost_tag, unit.labor])
+	var cost_tag := Copy.t(Copy.POPULATION) if Formation.limits(self).get("metric", "command") == "population" else "{command}"
+	lines.append(Copy.t(Copy.ARMY_UI_UNIT_POP_LABOR) % [cost_val, cost_tag, unit.labor])
 	if recovering_ids.has(id):
 		var until: Vector2i = recovering_ids[id]
-		lines.append("疗养中 · 第 %d 年 %02d 月初归队（期间不可工作或出战）" % [until.x, until.y])
+		lines.append(Copy.t(Copy.ARMY_UI_RECOVERING) % [until.x, until.y])
 	elif fought_this_month_ids.has(id):
-		lines.append("本月已参战（同月不可再次出征营地）")
+		lines.append(Copy.t(Copy.ARMY_UI_FOUGHT_THIS_MONTH))
 	elif team < 0:
-		lines.append("未编组，不会出战。拖入小队或右键加入。")
+		lines.append(Copy.t(Copy.ARMY_UI_UNASSIGNED))
 	else:
 		var slot := int(key.get_slice(":", 2))
 		if _squad_cap() == 1:
-			lines.append("第 %d 位" % (slot + 1))
+			lines.append(Copy.t(Copy.ARMY_UI_SLOT_N) % (slot + 1))
 		else:
-			lines.append("第 %d 队 · 第 %d 位" % [team + 1, slot + 1])
+			lines.append(Copy.t(Copy.ARMY_UI_SQUAD_SLOT) % [team + 1, slot + 1])
 		if slot == 0:
-			lines.append("多数勇者会先打这里。")
-			lines.append("盗贼会改打生命最低的目标。")
+			lines.append(Copy.t(Copy.ARMY_UI_HEROES_HIT_FRONT))
+			lines.append(Copy.t(Copy.ARMY_UI_THIEF_LOW_HP))
 		else:
-			lines.append("弓箭手可能打到前排多名。")
-			lines.append("盗贼会打生命最低的目标。")
+			lines.append(Copy.t(Copy.ARMY_UI_ARCHER_MULTI))
+			lines.append(Copy.t(Copy.ARMY_UI_THIEF_LOWEST_HP))
 	detail.offer(key, mouse, "%s #%d" % [unit.name, id], lines, dt)
 
 
@@ -530,7 +531,7 @@ func _quick_add_to(teams: Array, id: int) -> void:
 	if dst >= teams.size() or not _can_join(teams, dst, cost):
 		dst = _first_joinable(teams, cost)
 	if dst < 0:
-		hint = "%s不足，无法再编入" % Formation.cap_name(self)
+		hint = Copy.t(Copy.ARMY_UI_CAP_FULL) % Formation.cap_name(self)
 		return
 	if dst == teams.size():
 		teams.append([])

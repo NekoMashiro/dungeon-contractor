@@ -1,5 +1,6 @@
 extends RefCounted
 ## Deterministic, headless combat simulation for both annual invasions and ancient camps.
+const Copy = preload("res://copy.gd")
 ## Negative IDs identify opposing units (heroes or camp garrisons), including repeated types.
 const EVENT_LIMIT := 100000
 const INF_TIME := 9223372036854775807
@@ -30,7 +31,7 @@ static func simulate_with_setup(state: Dictionary, rules: Dictionary, setup: Dic
 	var enemies: Array = []
 	for type in wave:
 		if not catalog.has(type):
-			return _stop(result, "未知敌方单位类型：%s" % str(type))
+			return _stop(result, Copy.t(Copy.COMBAT_UNKNOWN_ENEMY_TYPE) % str(type))
 		var enemy := _fighter(-1 - enemies.size(), type, catalog[type])
 		enemies.append(enemy)
 		result.initial += enemy.hp
@@ -46,7 +47,7 @@ static func simulate_with_setup(state: Dictionary, rules: Dictionary, setup: Dic
 		var monsters: Array = []
 		for id in squad:
 			if not available.has(id) or not rules.monsters.has(available[id]):
-				return _stop(result, "编队包含重复或无效的怪物")
+				return _stop(result, Copy.t(Copy.COMBAT_FORMATION_DUPLICATE))
 			var type: String = available[id]
 			monsters.append(_fighter(id, type, rules.monsters[type]))
 			available.erase(id)
@@ -95,7 +96,7 @@ static func resolve_setup(state: Dictionary, rules: Dictionary, options: Diction
 		if options.has("enemies"):
 			var custom_enemies: Array = options.enemies.duplicate()
 			if custom_enemies.is_empty():
-				return _bad_setup(mode, camp_id, player_relics, "未配置营地守军")
+				return _bad_setup(mode, camp_id, player_relics, Copy.t(Copy.COMBAT_CAMP_GARRISON_MISSING))
 			var raw_enemy: Array = options.get("enemy_relics", [])
 			var enemy_relics := normalize_relics(raw_enemy, rules)
 			return {
@@ -105,11 +106,11 @@ static func resolve_setup(state: Dictionary, rules: Dictionary, options: Diction
 				"player_relics": player_relics, "enemy_relics": enemy_relics,
 			}
 		if camp_id.is_empty() or not camps.has(camp_id):
-			return _bad_setup(mode, camp_id, player_relics, "未知远古营地")
+			return _bad_setup(mode, camp_id, player_relics, Copy.t(Copy.COMBAT_UNKNOWN_CAMP))
 		var camp: Dictionary = camps[camp_id]
 		var garrison: Array = camp.get("garrison", []).duplicate()
 		if garrison.is_empty():
-			return _bad_setup(mode, camp_id, player_relics, "营地未配置守军")
+			return _bad_setup(mode, camp_id, player_relics, Copy.t(Copy.COMBAT_CAMP_NO_GARRISON))
 		var raw_camp_relics: Array = options.enemy_relics if options.has("enemy_relics") else [camp.relic]
 		var camp_relics := normalize_relics(raw_camp_relics, rules)
 		return {
@@ -119,11 +120,11 @@ static func resolve_setup(state: Dictionary, rules: Dictionary, options: Diction
 			"player_relics": player_relics, "enemy_relics": camp_relics,
 		}
 	if mode != "invasion":
-		return _bad_setup(mode, camp_id, player_relics, "未知战斗模式")
+		return _bad_setup(mode, camp_id, player_relics, Copy.t(Copy.COMBAT_UNKNOWN_MODE))
 	var lineup := lineup_for(state, rules)
 	var heroes: Array = options.enemies.duplicate() if options.has("enemies") else lineup.get("heroes", []).duplicate()
 	if heroes.is_empty():
-		return _bad_setup(mode, camp_id, player_relics, "本年未配置勇者阵容")
+		return _bad_setup(mode, camp_id, player_relics, Copy.t(Copy.COMBAT_NO_HERO_LINEUP))
 	var enemy_relics := normalize_relics(options.get("enemy_relics", []), rules)
 	return {
 		"ok": true, "reason": "", "mode": mode, "camp_id": "",
@@ -816,7 +817,7 @@ static func _process_timed_at(time: int, teams: Array, front: Array, encounter: 
 			if s == 1 and total_healed > 0:
 				encounter.remaining = _living_hp(teams[1])
 			if encounter.events.size() + encounter.periodic_events.size() >= budget:
-				return {"error": "战斗事件数量异常", "recheck": false}
+				return {"error": Copy.t(Copy.COMBAT_EVENT_LIMIT), "recheck": false}
 			encounter.periodic_events.append({
 				"time": time, "relic": "CAMP_FLESH_SURGE", "side": s, "heals": heals,
 			})
@@ -839,7 +840,7 @@ static func _process_timed_at(time: int, teams: Array, front: Array, encounter: 
 					any_reduced = true
 				affected.append({"index": i, "attack": foe.attack})
 			if encounter.events.size() + encounter.periodic_events.size() >= budget:
-				return {"error": "战斗事件数量异常", "recheck": false}
+				return {"error": Copy.t(Copy.COMBAT_EVENT_LIMIT), "recheck": false}
 			encounter.periodic_events.append({
 				"time": time, "relic": "CAMP_MIASMA", "side": s, "affected": affected,
 			})
@@ -869,7 +870,7 @@ static func _resolve_attack(
 	if targets.is_empty():
 		return {"error": "", "killed": false, "killed_indices": [], "recheck": false}
 	if encounter.events.size() + encounter.periodic_events.size() + targets.size() > budget:
-		return {"error": "战斗事件数量异常", "killed": false, "killed_indices": [], "recheck": false}
+		return {"error": Copy.t(Copy.COMBAT_EVENT_LIMIT), "killed": false, "killed_indices": [], "recheck": false}
 
 	var is_damage_action: bool = source.ability != "corrode"
 	var used_ambush := false
@@ -1007,7 +1008,7 @@ static func _fight(encounter: Dictionary, budget: int, rules: Dictionary, player
 	for team in teams:
 		for unit in team:
 			if unit.interval <= 0 or unit.max_hp <= 0 or unit.target_count <= 0:
-				return "生命、攻击间隔或目标数量配置无效"
+				return Copy.t(Copy.COMBAT_STATS_INVALID)
 			next[unit.id] = unit.interval
 			uses_lowest_hp = uses_lowest_hp or unit.ability == "lowest_hp"
 
@@ -1033,10 +1034,10 @@ static func _fight(encounter: Dictionary, budget: int, rules: Dictionary, player
 				or _can_progress(teams[0], 0, teams[1], front[1], next, ctx) \
 				or _can_progress(teams[1], 1, teams[0], front[0], next, ctx)
 			if not progress:
-				return "双方均无法造成伤害或改变护甲"
+				return Copy.t(Copy.COMBAT_STALEMATE)
 			check_progress = false
 		if encounter.events.size() + encounter.periodic_events.size() >= budget:
-			return "战斗事件数量异常"
+			return Copy.t(Copy.COMBAT_EVENT_LIMIT)
 		# Find earliest scheduled active unit action.
 		var side := -1
 		var actor := -1
@@ -1057,7 +1058,7 @@ static func _fight(encounter: Dictionary, budget: int, rules: Dictionary, player
 			check_progress = check_progress or t_res.recheck
 			continue
 		if side < 0:
-			return "双方均无法造成伤害或改变护甲"
+			return Copy.t(Copy.COMBAT_STALEMATE)
 
 		var source: Dictionary = teams[side][actor]
 		var prev_time := time

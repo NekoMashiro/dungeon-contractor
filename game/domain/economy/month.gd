@@ -1,4 +1,5 @@
 extends RefCounted
+const Copy = preload("res://copy.gd")
 
 const Layout = preload("res://domain/world/layout.gd")
 const Mining = preload("res://domain/world/mining.gd")
@@ -283,9 +284,9 @@ static func _resolve_legacy(state: Dictionary, rules: Dictionary) -> Dictionary:
 
 	var lord_hint := ""
 	if lord > 0 and remaining == 0 and not state.lord_used:
-		lord_hint = "所有人都去挖矿了，你只好亲自上工。本月仍可推进 1 点工程。"
+		lord_hint = Copy.t(Copy.MONTH_LORD_ALL_MINING)
 		if labor == 0:
-			lord_hint = "城主亲自上工，本月可推进 1 点工程。"
+			lord_hint = Copy.t(Copy.MONTH_LORD_HELPING)
 
 	# Recruiting uses station capacity, independently of mining and construction labor.
 	var recruit_left := recruit

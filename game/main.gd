@@ -1,5 +1,6 @@
 extends Control
 ## Scene root. Owns the session, input, and overlay lifecycle.
+const Copy = preload("res://copy.gd")
 
 const Session = preload("res://app/session.gd")
 const LogUpload = preload("res://app/log_upload.gd")
@@ -156,11 +157,11 @@ func _reset(seed_value: int = -1) -> void:
 	board.reset_camera()
 	_center_camera()
 	if state.phase == "pick_gift":
-		_notice("年末勇者来袭。请先从 3 件魔王开局赠礼中选定 1 件。")
+		_notice(Copy.t(Copy.MAIN_OPENING_PICK_GIFT))
 	elif state.phase == "pick_blueprints":
-		_notice("年末勇者来袭。请先为第 1 年选定 2 张怪物蓝图。")
+		_notice(Copy.t(Copy.MAIN_OPENING_PICK_BLUEPRINTS))
 	else:
-		_notice("年末勇者来袭。先在起步矿脉建金矿采金，再建蓝图获取怪物。")
+		_notice(Copy.t(Copy.MAIN_OPENING_BUILD_HINT))
 
 
 func _sync() -> void:
@@ -260,11 +261,11 @@ func _update_detail(dt: float) -> void:
 				var lines := HoverDetail.combat_stats(str(int(hero.hp)), hero.attack, hero.armor, hero.interval_ms)
 				lines.append_array(HoverDetail.ability_lines(hero))
 				if i == 0:
-					lines.append("第 1 位，多数怪物会先打这里。")
-					lines.append("蝙蝠群会改打护甲最低的目标。")
+					lines.append(Copy.t(Copy.MAIN_SLOT1_MOST_HIT))
+					lines.append(Copy.t(Copy.MAIN_BAT_TARGETS_LOW_ARMOR))
 				else:
-					lines.append("第 %d 位，前排倒下后多数怪物才会打到这里。" % (i + 1))
-					lines.append("蝙蝠群可能直接打低甲目标。")
+					lines.append(Copy.t(Copy.MAIN_SLOTN_AFTER_FRONT) % (i + 1))
+					lines.append(Copy.t(Copy.MAIN_BAT_MAY_HIT_LOW_ARMOR))
 				detail.offer("hero:%d" % i, pointer, hero.name, lines, dt)
 				return
 	elif modal == "" and tool == "select" and cursor != INVALID:
@@ -286,16 +287,16 @@ func _update_detail(dt: float) -> void:
 				return
 		if state.get("ore", {}).has(cursor):
 			var rem := int(state.ore[cursor])
-			detail.offer("ore:%s" % cursor, pointer, "金矿脉",
-				["该格剩余可采金币：%d 金。" % rem if rem > 0 else "该矿格已采空。",
-				 "在已挖开且与核心连通的矿格上建造金矿（0 金）即可开采。"], dt)
+			detail.offer("ore:%s" % cursor, pointer, Copy.t(Copy.MAIN_MINE_VEIN),
+				[Copy.t(Copy.MAIN_ORE_REMAINING) % rem if rem > 0 else Copy.t(Copy.MAIN_ORE_CELL_DEPLETED),
+				 Copy.t(Copy.MAIN_MINE_BUILD_HINT)], dt)
 			return
 		if not state.dug.has(cursor):
 			var cost: int = state.terrain[cursor]
-			var description := "不可挖掘，框选时自动跳过。"
+			var description := Copy.t(Copy.MAIN_CANNOT_DIG_SKIP)
 			if cost > 0:
-				description = "挖掘需 %d 点{work}，挖通后可通行。" % cost
-			detail.offer("rock:%s" % cursor, pointer, ["黑曜石", "松土", "硬岩"][cost], [description], dt)
+				description = Copy.t(Copy.MAIN_DIG_WORK_HINT) % cost
+			detail.offer("rock:%s" % cursor, pointer, [Copy.t(Copy.OBSIDIAN), Copy.t(Copy.SOIL), Copy.t(Copy.ROCK)][cost], [description], dt)
 			return
 	detail.clear()
 
@@ -303,14 +304,14 @@ func _update_detail(dt: float) -> void:
 func _site_detail(site: Dictionary) -> Dictionary:
 	if not Events.is_intel_visible(site):
 		return {
-			"title": "未知事件点（2×2）",
+			"title": Copy.t(Copy.MAIN_UNKNOWN_SITE),
 			"lines": [
-				"未处理前不可直接覆盖或拆毁。",
-				"挖通四邻接任一边并连回核心后揭示。",
+				Copy.t(Copy.MAIN_SITE_PROTECTED),
+				Copy.t(Copy.MAIN_SITE_REVEAL_RULE),
 			],
 		}
-	var band_cn: String = str({"near": "近档", "mid": "中档", "far": "远档"}.get(str(site.get("band", "")), ""))
-	var conn_text := "已接通核心" if bool(site.get("connected", false)) else "未接通核心（需挖通后交互）"
+	var band_cn: String = str({"near": Copy.t(Copy.BAND_NEAR), "mid": Copy.t(Copy.BAND_MID), "far": Copy.t(Copy.BAND_FAR)}.get(str(site.get("band", "")), ""))
+	var conn_text := Copy.t(Copy.MAIN_CONNECTED_CORE) if bool(site.get("connected", false)) else Copy.t(Copy.MAIN_NOT_CONNECTED_CORE)
 	var lines: Array = ["%s · %s" % [band_cn, conn_text]]
 	var payload: Dictionary = site.get("payload", {})
 	match str(site.get("kind", "")):
@@ -319,21 +320,21 @@ func _site_detail(site: Dictionary) -> Dictionary:
 			for rid in payload.get("relics", []):
 				rnames.append(str(rules.relics.get(str(rid), {}).get("name", str(rid))))
 			var bp_name := str(rules.blueprints.get(str(payload.get("blueprint_id", "")), {}).get("name", ""))
-			lines.append("遗物（80金）：" + "、".join(rnames))
-			lines.append("小型蓝图（40金）：" + bp_name)
-			lines.append("限购其中 1 件，交易完成后商店消失。")
+			lines.append(Copy.t(Copy.MAIN_SHOP_RELICS_HEADER) + "、".join(rnames))
+			lines.append(Copy.t(Copy.MAIN_SHOP_BLUEPRINT_HEADER) + bp_name)
+			lines.append(Copy.t(Copy.MAIN_SHOP_LIMIT_ONE))
 		"RUIN":
 			var relic_name := str(rules.relics.get(str(payload.get("relic_id", "")), {}).get("name", ""))
 			var bp_name := str(rules.blueprints.get(str(payload.get("blueprint_id", "")), {}).get("name", ""))
-			lines.append("探险（40金 · 10工）：获得遗物【%s】" % relic_name)
-			lines.append("拆除（0金 · 10工）：获得蓝图【%s】" % bp_name)
+			lines.append(Copy.t(Copy.MAIN_RUIN_EXPLORE_OFFER) % relic_name)
+			lines.append(Copy.t(Copy.MAIN_RUIN_DISMANTLE_OFFER) % bp_name)
 		"CAMP":
 			var tier := int(payload.get("tier", 1))
-			var tier_cn: String = str(["", "初级", "中级", "高级"][clampi(tier, 1, 3)])
+			var tier_cn: String = str(["", Copy.t(Copy.TIER_LOW), Copy.t(Copy.TIER_MID), Copy.t(Copy.TIER_HIGH)][clampi(tier, 1, 3)])
 			var relic_name := str(rules.relics.get(str(payload.get("relic_id", "")), {}).get("name", ""))
-			lines.append("%s远古营地 · 守军 %d 名" % [tier_cn, payload.get("garrison", []).size()])
-			lines.append("胜出奖励遗物：【%s】" % relic_name)
-	return {"title": str(site.get("name", "地城事件")), "lines": lines}
+			lines.append(Copy.t(Copy.MAIN_CAMP_GARRISON_COUNT) % [tier_cn, payload.get("garrison", []).size()])
+			lines.append(Copy.t(Copy.MAIN_CAMP_REWARD) % relic_name)
+	return {"title": str(site.get("name", Copy.t(Copy.MAIN_DUNGEON_EVENT))), "lines": lines}
 
 
 func _building_detail(building: Dictionary) -> Array:
@@ -346,48 +347,48 @@ func _building_detail(building: Dictionary) -> Array:
 		var gold := int(rep.get("income", 0))
 		if rem <= 0:
 			return [
-				"压矿已采空 · 不再消耗劳力，可拆除释放占地。",
-				"本月实分 0 点{work} · 产 0 {coin}。",
+				Copy.t(Copy.MAIN_MINE_DEPLETED_DETAIL),
+				Copy.t(Copy.MAIN_MINE_ZERO_LABOR),
 			]
 		return [
-			"压矿剩余 %d 金 · 选中可分配 0~%d 点{work}。" % [rem, eff_max],
-			"目标 %d 点{work} · 本月实分 %d 点 · 产 %d {coin}。" % [eff_target, actual, gold],
+			Copy.t(Copy.MAIN_MINE_REMAINING_ASSIGN) % [rem, eff_max],
+			Copy.t(Copy.MAIN_MINE_LABOR_STATUS) % [eff_target, actual, gold],
 		]
 	if building.type == "BLUEPRINT":
 		var bp_def: Dictionary = rules.get("blueprints", {}).get(str(building.get("bp_id", "")), {})
 		return [
-			"已完工 · 占地 %d 格" % building.cells.size(),
-			"驻扎怪物：" + hud.grants_text(bp_def.get("grants", [])),
-			"拆除后释放占地，但会同时失去这些怪物。",
+			Copy.t(Copy.MAIN_BUILDING_DONE_CELLS) % building.cells.size(),
+			Copy.t(Copy.MAIN_GARRISON_LABEL) + hud.grants_text(bp_def.get("grants", [])),
+			Copy.t(Copy.MAIN_DEMOLISH_LOSES_MONSTERS),
 		]
 	var definition: Dictionary = rules.buildings[building.type]
-	return ["已完工 · 占地 %d 格" % building.cells.size(), _benefit(definition)]
+	return [Copy.t(Copy.MAIN_BUILDING_DONE_CELLS) % building.cells.size(), _benefit(definition)]
 
 
 func _order_detail(order: Dictionary, index: int) -> Array:
 	var forecast: Dictionary = state.forecast
 	var assigned: int = forecast.assigned.get(order.id, 0)
 	var eta: int = state.eta.get(order.id, 0)
-	var completion := "暂未估出完工时间"
+	var completion := Copy.t(Copy.MAIN_ETA_UNKNOWN)
 	if order.get("paused", false):
-		completion = "工程已暂停（进度保留，恢复后继续施工）"
+		completion = Copy.t(Copy.MAIN_WORK_PAUSED)
 	elif eta == 1:
-		completion = "预计本月末完工"
+		completion = Copy.t(Copy.MAIN_ETA_THIS_MONTH)
 	elif eta > 1:
 		var fin := Events.add_months(int(state.year), int(state.month), eta - 1)
-		completion = "预计第 %d 年 %02d 月末完工（%d 次月结）" % [fin.x, fin.y, eta]
+		completion = Copy.t(Copy.MAIN_ETA_LATER) % [fin.x, fin.y, eta]
 	var lines := [
-		"队列第 %d 项 · 施工进度 %d/%d" % [index + 1, order.progress, order.work],
-		"本月预计投入 %d 点{work}" % assigned,
+		Copy.t(Copy.MAIN_QUEUE_PROGRESS) % [index + 1, order.progress, order.work],
+		Copy.t(Copy.MAIN_WORK_THIS_MONTH) % assigned,
 		completion,
 	]
 	if str(order.get("type", "")) == "RUIN":
-		lines.append("遗迹工程单月上限 %d 点 · 点击遗迹可暂停或取消改选。" % int(order.get("monthly_cap", 3)))
+		lines.append(Copy.t(Copy.MAIN_RUIN_MONTH_CAP) % int(order.get("monthly_cap", 3)))
 	if not order.get("paused", false) and assigned == 0:
 		if order.id in forecast.waiting_for_access:
-			lines.append("等待通路。本月会先分配给其他可施工的工程。")
+			lines.append(Copy.t(Copy.MAIN_WAITING_PATH))
 		else:
-			lines.append("本月劳动力已分给前面的工程。")
+			lines.append(Copy.t(Copy.MAIN_LABOR_TAKEN_BY_EARLIER))
 	return lines
 
 
@@ -574,13 +575,13 @@ func _action(key: String) -> void:
 					var eff: Dictionary = state.get("last_gift_effect", {})
 					var extra := ""
 					if int(eff.get("gold_delta", 0)) > 0:
-						extra = "（+%d 金）" % int(eff.gold_delta)
+						extra = Copy.t(Copy.MAIN_GOLD_BONUS_PAREN) % int(eff.gold_delta)
 					elif not eff.get("extra_bp", {}).is_empty():
-						extra = "（获得小型蓝图【%s】）" % str(eff.extra_bp.name)
+						extra = Copy.t(Copy.MAIN_SMALL_BP_PAREN) % str(eff.extra_bp.name)
 					elif not eff.get("scouted_sites", []).is_empty():
-						extra = "（已侦察最近 %d 处问号）" % eff.scouted_sites.size()
+						extra = Copy.t(Copy.MAIN_COMPASS_PAREN) % eff.scouted_sites.size()
 					_modal("pick_blueprints" if state.phase == "pick_blueprints" else "")
-					_notice("已选定开局赠礼【%s】%s。请继续选定第 1 年 2 张怪物蓝图。" % [gname, extra])
+					_notice(Copy.t(Copy.MAIN_GIFT_PICKED) % [gname, extra])
 		"bp_toggle":
 			if blueprint_picks.has(arg):
 				blueprint_picks.erase(arg)
@@ -591,7 +592,7 @@ func _action(key: String) -> void:
 				if _submit({"op": "pick_blueprints", "ids": blueprint_picks.duplicate()}):
 					blueprint_picks = []
 					_modal("")
-					_notice("已选定本年 2 张蓝图！按 B 打开建造栏建造金矿和蓝图。")
+					_notice(Copy.t(Copy.MAIN_BLUEPRINTS_PICKED))
 		"bp_prev":
 			bp_page = maxi(0, bp_page - 1)
 		"bp_next":
@@ -600,7 +601,7 @@ func _action(key: String) -> void:
 			var b_id := int(parts[1])
 			var lvl := int(parts[2]) if parts.size() > 2 else 0
 			if _submit({"op": "set_labor", "id": b_id, "labor": lvl}):
-				_notice("已将金矿目标劳力设为 %d。" % lvl)
+				_notice(Copy.t(Copy.MAIN_LABOR_SET) % lvl)
 		"cheats":
 			_open_cheats()
 			return
@@ -633,9 +634,9 @@ func _action(key: String) -> void:
 				_tool("select")
 				_modal("pick_blueprints" if state.phase == "pick_blueprints" else "")
 				var loan_paid := int(state.get("last_loan_repaid", 0))
-				var loan_msg := "（地城发展贷款自动偿还 -%d 金，当前余额 %d 金）" % [loan_paid, state.gold] if loan_paid > 0 else ""
-				var rec_hint := "（王城疗养院已免除疗养，全员可直接开工）" if bool(state.get("last_recovery", {}).get("waived", false)) else "（年末参战单位 3 月初归队）"
-				_notice("第 %d 年开始%s。请先选定本年 2 张怪物蓝图%s。" % [state.year, loan_msg, rec_hint])
+				var loan_msg := Copy.t(Copy.MAIN_LOAN_REPAY_PAREN) % [loan_paid, state.gold] if loan_paid > 0 else ""
+				var rec_hint := Copy.t(Copy.MAIN_SANATORIUM_PAREN) if bool(state.get("last_recovery", {}).get("waived", false)) else Copy.t(Copy.MAIN_YEAR_END_RECOVERY_PAREN)
+				_notice(Copy.t(Copy.MAIN_YEAR_START_PICK_BP) % [state.year, loan_msg, rec_hint])
 		"fight":
 			var outcome: Dictionary = session.dispatch({"op":"fight","revision":state.revision})
 			if not outcome.ok:
@@ -685,22 +686,22 @@ func _action(key: String) -> void:
 				_modal("")
 				if item_kind == "relic":
 					var rname := str(rules.relics.get(item_id, {}).get("name", item_id))
-					var extra := " 单队出战人口上限已提升至 13！" if item_id == "SHOP_TACTICS" else ""
-					_notice("已购得遗物【%s】（-%d 金），商店已关闭并释放 2×2 空地。%s" % [rname, cost, extra])
+					var extra := Copy.t(Copy.MAIN_TACTICS_POP_UP) if item_id == "SHOP_TACTICS" else ""
+					_notice(Copy.t(Copy.MAIN_SHOP_BOUGHT_RELIC) % [rname, cost, extra])
 				else:
 					var bname := str(rules.blueprints.get(item_id, {}).get("name", item_id))
-					_notice("已购得小型蓝图【%s】（-%d 金），已加入建造栏，商店已关闭。" % [bname, cost])
+					_notice(Copy.t(Copy.MAIN_SHOP_BOUGHT_BLUEPRINT) % [bname, cost])
 		"ruin_start":
 			var mode := arg
 			var sid := active_site_id
 			var site := active_site()
-			var sname := str(site.get("name", "遗迹"))
+			var sname := str(site.get("name", Copy.t(Copy.RUIN)))
 			if _submit({"op": "ruin_start", "site_id": sid, "mode": mode}):
 				_modal("")
 				if mode == "explore":
-					_notice("已开始探险【%s】（-40 金，共 10 点施工，每月最多 3 点）。" % sname)
+					_notice(Copy.t(Copy.MAIN_RUIN_EXPLORE_STARTED) % sname)
 				else:
-					_notice("已开始拆除【%s】（0 金，共 10 点施工，每月最多 3 点）。" % sname)
+					_notice(Copy.t(Copy.MAIN_RUIN_DISMANTLE_STARTED) % sname)
 		"ruin_pause":
 			var oid := int(arg)
 			if _submit({"op": "ruin_pause", "id": oid}):
@@ -709,15 +710,15 @@ func _action(key: String) -> void:
 					if int(o.id) == oid:
 						paused_now = bool(o.get("paused", false))
 						break
-				_notice("已暂停遗迹工程（进度已保留）。" if paused_now else "已继续遗迹工程。")
+				_notice(Copy.t(Copy.MAIN_RUIN_PAUSED) if paused_now else Copy.t(Copy.MAIN_RUIN_RESUMED))
 		"ruin_cancel":
 			var oid := int(arg)
 			var before_g: int = state.gold
 			if _submit({"op": "cancel", "id": oid}):
 				if state.gold > before_g:
-					_notice("已取消遗迹探险，退回 %d 金；进度已清零，可重新选择处理方式。" % (state.gold - before_g))
+					_notice(Copy.t(Copy.MAIN_RUIN_EXPLORE_CANCELLED) % (state.gold - before_g))
 				else:
-					_notice("已取消遗迹拆除；进度已清零，可重新选择处理方式。")
+					_notice(Copy.t(Copy.MAIN_RUIN_DISMANTLE_CANCELLED))
 		"locate":
 			_tool("select")
 			_locate(int(arg))
@@ -740,7 +741,7 @@ func _action(key: String) -> void:
 				elif state.month == int(rules.globals.WARNING_MONTH):
 					_modal("intel")
 				var granted_n: int = f.get("granted", []).size()
-				var msg := "%d 年 %d 月已结算    净收入 %+d    完工 %d 项    新怪 %d 名    剩余金币 %d" % [
+				var msg := Copy.t(Copy.MAIN_MONTH_SETTLED) % [
 					f.year, f.month, f.net, f.completed.size(), granted_n, state.gold
 				]
 				var mine_summary := _format_mine_notices(f.get("mine_notices", []))
@@ -767,16 +768,16 @@ func _action(key: String) -> void:
 					_tool("select")
 					_locate(cmd.id)
 				if cmd.op == "cancel":
-					_notice("已取消工程，退回 %d 金。" % (state.gold - before) if state.gold > before else "已取消工程。")
+					_notice(Copy.t(Copy.MAIN_ORDER_CANCELLED_REFUND) % (state.gold - before) if state.gold > before else Copy.t(Copy.MAIN_ORDER_CANCELLED))
 				else:
-					_notice("已置顶工程。" if cmd.op == "prioritize" else "已调整施工顺序。")
+					_notice(Copy.t(Copy.MAIN_ORDER_PRIORITIZED) if cmd.op == "prioritize" else Copy.t(Copy.MAIN_ORDER_REORDERED))
 		"remove": _modal("remove")
 		"confirm":
 			_modal("")
 			var was_bp := str(chosen.get("type", "")) == "BLUEPRINT"
 			if _submit({"op":"demolish", "id":chosen.id}):
 				_tool("select")
-				_notice("已拆除兵营，驻扎怪物已离队。" if was_bp else "已拆除建筑，占地已释放。")
+				_notice(Copy.t(Copy.MAIN_BARRACKS_DEMOLISHED) if was_bp else Copy.t(Copy.MAIN_BUILDING_DEMOLISHED))
 	_preview()
 	_redraw()
 
@@ -789,9 +790,9 @@ func _format_mine_notices(notices: Array) -> String:
 		if bool(n.get("depleted_now", false)):
 			depleted_count += 1
 	if depleted_count == 1:
-		return "金矿已采空"
+		return Copy.t(Copy.MINE_DEPLETED)
 	if depleted_count > 1:
-		return "%d 座金矿已采空" % depleted_count
+		return Copy.t(Copy.MINES_DEPLETED) % depleted_count
 	return ""
 
 
@@ -809,16 +810,16 @@ func _export_log() -> void:
 	var payload := JSON.stringify(session.playtest_log(), "  ").to_utf8_buffer()
 	if OS.has_feature("web"):
 		JavaScriptBridge.download_buffer(payload, filename, "application/json")
-		export_status = "已请求下载，请查看浏览器下载列表。"
+		export_status = Copy.t(Copy.MAIN_DOWNLOAD_REQUESTED)
 	else:
 		var path := OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS).path_join(filename)
 		var file := FileAccess.open(path, FileAccess.WRITE)
 		if file:
 			var written := file.store_buffer(payload)
 			file.close()
-			export_status = "已保存至下载目录：" + filename if written else "写入失败，请检查磁盘空间。"
+			export_status = Copy.t(Copy.MAIN_SAVED_TO_DOWNLOADS) + filename if written else Copy.t(Copy.MAIN_WRITE_FAILED)
 		else:
-			export_status = "无法写入下载目录，请检查权限。"
+			export_status = Copy.t(Copy.MAIN_DOWNLOAD_DENIED)
 	_redraw()
 
 
@@ -869,25 +870,25 @@ func _debug_command(cmd: Dictionary) -> void:
 			_close_cheats()
 			_modal("")
 			report_page = 0
-			_notice("已跳到第 %d 年 %02d 月。跳过的月份未结算。" % [state.year, state.month])
+			_notice(Copy.t(Copy.MAIN_DEBUG_DATE_JUMPED) % [state.year, state.month])
 		"debug_gold":
 			overlay.refresh(state)
-			overlay.feedback("已增加 %d 金。" % cmd.amount, true)
+			overlay.feedback(Copy.t(Copy.MAIN_DEBUG_GOLD_ADDED) % cmd.amount, true)
 		"debug_units":
 			overlay.refresh(state)
-			overlay.feedback("已加入 %d 只%s，可在军团页编组。" % [cmd.count, rules.monsters[cmd.type].name], true)
+			overlay.feedback(Copy.t(Copy.MAIN_DEBUG_UNITS_ADDED) % [cmd.count, rules.monsters[cmd.type].name], true)
 		"debug_blueprint":
 			overlay.refresh(state)
-			overlay.feedback("已获得蓝图【%s】，可在建造栏放置。" % rules.blueprints[cmd.blueprint_id].name, true)
+			overlay.feedback(Copy.t(Copy.MAIN_DEBUG_BLUEPRINT_ADDED) % rules.blueprints[cmd.blueprint_id].name, true)
 		"debug_relic":
 			overlay.refresh(state)
-			overlay.feedback("已获得遗物【%s】。" % rules.relics[cmd.relic_id].name, true)
+			overlay.feedback(Copy.t(Copy.MAIN_DEBUG_RELIC_ADDED) % rules.relics[cmd.relic_id].name, true)
 		"debug_reveal_all":
 			overlay.refresh(state)
-			overlay.feedback("已侦察全图全部未解决事件（仅情报，需挖通后交互）。", true)
+			overlay.feedback(Copy.t(Copy.MAIN_DEBUG_REVEALED_ALL), true)
 		"debug_clear_recovery":
 			overlay.refresh(state)
-			overlay.feedback("已解除全部单位疗养与同月限制，可用劳力已刷新。", true)
+			overlay.feedback(Copy.t(Copy.MAIN_DEBUG_RECOVERY_CLEARED), true)
 
 
 func _debug_place_building(kind: String) -> void:
@@ -947,11 +948,11 @@ func _camp_fight(site_id: String, oracle_key: String) -> void:
 		overlay = null
 	_sync()
 	var rec: Dictionary = state.get("last_recovery", {})
-	var rec_msg := "王城疗养院已免除本次疗养！" if bool(rec.get("waived", false)) else (
-		"参战怪物已进入疗养（第 %d 年 %02d 月初归队），当月可用劳力已刷新。" % [rec.recover_until.x, rec.recover_until.y]
+	var rec_msg := Copy.t(Copy.MAIN_SANATORIUM_WAIVED) if bool(rec.get("waived", false)) else (
+		Copy.t(Copy.MAIN_CAMP_RECOVERY_APPLIED) % [rec.recover_until.x, rec.recover_until.y]
 		if rec.get("recover_until", Vector2i.ZERO) != Vector2i.ZERO else ""
 	)
-	_notice("成功清理【%s】，获得遗物【%s】！%s" % [str(site.get("name", "营地")), rname, rec_msg])
+	_notice(Copy.t(Copy.MAIN_CAMP_CLEARED) % [str(site.get("name", Copy.t(Copy.CAMP))), rname, rec_msg])
 	_replay_camp()
 
 
@@ -1009,10 +1010,10 @@ func _locate(id: int) -> void:
 			board.set_selection(order.cells)
 			var why := ""
 			if id in state.forecast.waiting_for_access:
-				why = "    等待通路。"
+				why = Copy.t(Copy.MAIN_QUEUE_WAITING_PATH)
 			elif state.forecast.assigned.get(id, 0) == 0:
-				why = "    本月劳动力已分给前面的工程。"
-			_notice("第 %d 项   %s   施工进度 %d/%d%s" % [i+1, hud.item_title(order), order.progress, order.work, why])
+				why = Copy.t(Copy.MAIN_QUEUE_LABOR_TAKEN)
+			_notice(Copy.t(Copy.MAIN_QUEUE_ITEM_LINE) % [i+1, hud.item_title(order), order.progress, order.work, why])
 			return
 
 
@@ -1071,15 +1072,15 @@ func _press(cell: Vector2i) -> void:
 				return
 		if state.dug.has(cell):
 			if state.get("ore", {}).has(cell):
-				_notice("金矿脉（剩余 %d 金）。按 B 选择金矿建造并分配劳力开采。" % int(state.ore[cell]))
+				_notice(Copy.t(Copy.MAIN_MINE_VEIN_REMAINING) % int(state.ore[cell]))
 			else:
-				_notice("核心通路，放置建筑后请保留通路。" if state.roads.has(cell) else "此空地与核心不通。")
+				_notice(Copy.t(Copy.MAIN_CORE_PATH_HINT) if state.roads.has(cell) else Copy.t(Copy.MAIN_CELL_UNREACHABLE))
 		else:
 			var hit_site := false
 			for site in state.get("sites", []):
 				if not site.get("resolved", false) and cell in site.get("cells", []):
 					if not Events.is_intel_visible(site):
-						_notice("未知事件点（2×2），挖通四邻接任一边并连回核心后揭示。")
+						_notice(Copy.t(Copy.MAIN_UNKNOWN_SITE_HINT))
 					elif str(site.get("kind", "")) == "SHOP":
 						active_site_id = str(site.id)
 						_modal("shop")
@@ -1089,23 +1090,23 @@ func _press(cell: Vector2i) -> void:
 					elif str(site.get("kind", "")) == "CAMP":
 						_open_camp(site)
 					elif not bool(site.get("connected", false)):
-						_notice("【%s】仅已侦察，尚未与核心道路连通，挖通后才可交互。" % str(site.get("name", "事件")))
+						_notice(Copy.t(Copy.MAIN_SITE_SCOUTED_ONLY) % str(site.get("name", Copy.t(Copy.SITE_EVENT))))
 					else:
-						_notice("【%s】已接通核心（交互窗口将在后续子阶段开放）。" % str(site.get("name", "事件")))
+						_notice(Copy.t(Copy.MAIN_SITE_CONNECTED_PLACEHOLDER) % str(site.get("name", Copy.t(Copy.SITE_EVENT))))
 					hit_site = true
 					break
 			if not hit_site:
-				_notice(["黑曜石不可挖掘。","松土需 1 点工作量，按 Q 开始挖掘。","硬岩需 2 点工作量，按 Q 开始挖掘。"][state.terrain[cell]])
+				_notice([Copy.t(Copy.MAIN_OBSIDIAN_CANNOT_DIG),Copy.t(Copy.MAIN_SOIL_DIG_HINT),Copy.t(Copy.MAIN_ROCK_DIG_HINT)][state.terrain[cell]])
 	elif _submit(_cmd()):
 		var instant := debug_building
 		var voucher_hit := bool(state.get("last_voucher_used", false))
 		_tool("select")
 		if instant:
-			_notice("建筑已免费完工。")
+			_notice(Copy.t(Copy.MAIN_DEBUG_BUILD_DONE))
 		elif voucher_hit:
-			_notice("工匠奖券已生效！本座年度怪物建筑立即完工，获得怪物（次月起提供劳力）。")
+			_notice(Copy.t(Copy.MAIN_VOUCHER_TRIGGERED))
 		else:
-			_notice("已支付造价并预留地块。结束月份以推进施工。")
+			_notice(Copy.t(Copy.MAIN_BUILD_PAID))
 
 
 func _release(cell: Vector2i) -> void:
@@ -1119,6 +1120,6 @@ func _release(cell: Vector2i) -> void:
 		# The pointer is now over a reservation. Keep the success notice until it moves.
 		preview_error = ""
 		board.set_preview([], true)
-		_notice("已安排挖掘 %d 格。可继续框选，右键退出。" % (state.orders.size() - before))
+		_notice(Copy.t(Copy.MAIN_DIG_QUEUED) % (state.orders.size() - before))
 	else:
 		_preview()

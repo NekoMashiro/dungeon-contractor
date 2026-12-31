@@ -1,5 +1,6 @@
 extends RefCounted
 ## Compact player observation for small context windows.
+const Copy = preload("res://copy.gd")
 ## Full hover text and map details are fetched with inspect().
 
 const JsonUtil = preload("res://mcp/json_util.gd")
@@ -24,7 +25,7 @@ static func build(session, rules: Dictionary) -> Dictionary:
 		"month": int(view.month),
 		"gold": int(view.gold),
 		"labor": int(view.get("labor", 0)),
-		"hud": "金币 %d · 劳力 %d · 采金 %d · 施工可用 %d · 空闲 %d" % [
+		"hud": Copy.t(Copy.OBSERVE_HUD_LINE) % [
 			int(view.gold), int(view.get("labor", 0)), int(forecast.get("production", 0)),
 			int(forecast.get("available", 0)),
 			int(forecast.get("available", 0)) - int(forecast.get("spent", 0)),
@@ -38,7 +39,7 @@ static func build(session, rules: Dictionary) -> Dictionary:
 		"blueprints": _owned_blueprints(view, rules),
 		"mine_shapes": JsonUtil.to_json(view.get("mine_shapes", [])),
 		"map": _map(view, rules),
-		"look": "细节用 inspect：map / cell / site / unit / building / blueprint / relic / forecast / heroes / places",
+		"look": Copy.t(Copy.OBSERVE_LOOK_INSPECT),
 	}
 	var labor_note := _labor_note(view)
 	if not labor_note.is_empty():
@@ -57,7 +58,7 @@ static func build(session, rules: Dictionary) -> Dictionary:
 		observation.choices = _blueprint_choices(view, rules)
 		var loan_paid := int(view.get("last_loan_repaid", 0))
 		if loan_paid > 0:
-			observation.loan = "贷款自动扣款 -%d 金" % loan_paid
+			observation.loan = Copy.t(Copy.OBSERVE_LOAN_PAID) % loan_paid
 	if not view.get("hero_lineup", {}).is_empty():
 		observation.heroes = _hero_brief(view, rules, limit)
 	if str(view.phase) == "prepare":
@@ -66,7 +67,7 @@ static func build(session, rules: Dictionary) -> Dictionary:
 			"title": str(pred.get("title", "")),
 			"summary": str(pred.get("summary", "")),
 			"won": bool(pred.get("won", false)),
-			"look": "出征或确认前用 predict 取得 oracle_key",
+			"look": Copy.t(Copy.OBSERVE_LOOK_PREDICT),
 		}
 	if str(view.phase) == "report":
 		observation.report = _year_report(view)
@@ -105,7 +106,7 @@ static func inspect(session, rules: Dictionary, params: Dictionary) -> Dictionar
 			return _places(session, view, rules, 12)
 		_:
 			return {
-				"error": "请指定 kind",
+				"error": Copy.t(Copy.OBSERVE_KIND_REQUIRED),
 				"kinds": ["map", "cell", "site", "unit", "building", "blueprint", "relic", "forecast", "heroes", "places"],
 			}
 
@@ -113,26 +114,26 @@ static func inspect(session, rules: Dictionary, params: Dictionary) -> Dictionar
 static func _do_now(view: Dictionary, rules: Dictionary, limit: Dictionary) -> String:
 	match str(view.phase):
 		"pick_gift":
-			return "从 3 件赠礼中选 1 件，提交 pick_gift。说明见 choices。"
+			return Copy.t(Copy.OBSERVE_DO_PICK_GIFT)
 		"pick_blueprints":
-			return "从 4 张本年蓝图中选 2 张，提交 pick_blueprints。说明见 choices。"
+			return Copy.t(Copy.OBSERVE_DO_PICK_BLUEPRINTS)
 		"manage":
-			var text := "经营：挖矿、建金矿/蓝图、分配劳力、处理已接通事件，然后 end。"
+			var text := Copy.t(Copy.OBSERVE_DO_MANAGE)
 			if int(view.month) >= int(rules.globals.WARNING_MONTH):
-				text += " 距离入侵还有 %d 个经营回合。" % (int(rules.globals.MONTHS_YEAR) - int(view.month) + 1)
+				text += Copy.t(Copy.OBSERVE_MONTHS_TO_INVASION) % (int(rules.globals.MONTHS_YEAR) - int(view.month) + 1)
 			if int(view.month) > int(rules.globals.get("CAMP_MAX_MONTH", 10)):
-				text += " 11～12 月禁止营地出征。"
+				text += Copy.t(Copy.OBSERVE_CAMP_LOCKED_MONTHS)
 			return text
 		"prepare":
-			return "防御准备：formation 后看 oracle，再 fight。最多 %d 队，人口上限 %d。未编组不出战。" % [
+			return Copy.t(Copy.OBSERVE_DO_PREPARE) % [
 				int(limit.squads), int(limit.get("population", limit.command)),
 			]
 		"report":
 			if str(view.get("ending", "")) == "continue":
-				return "本年守住。提交 next_year。"
+				return Copy.t(Copy.OBSERVE_DO_NEXT_YEAR)
 			if str(view.get("ending", "")) == "victory":
-				return "三年防御成功，本局结束。"
-			return "防御失败，本局结束。"
+				return Copy.t(Copy.OBSERVE_DO_VICTORY)
+			return Copy.t(Copy.OBSERVE_DO_DEFEAT)
 		_:
 			return str(view.phase)
 
@@ -161,12 +162,12 @@ static func _blueprint_brief(rules: Dictionary, bp_id: String) -> Dictionary:
 	var card := Catalog.blueprint_card(rules, bp_id)
 	var units: Array = []
 	for unit in card.grant_units:
-		var line := "%s×%d 生命%d 攻%d 甲%d 人口%d" % [
+		var line := Copy.t(Copy.OBSERVE_UNIT_GROUP) % [
 			unit.name, int(unit.count), int(unit.hp), int(unit.attack), int(unit.armor), int(unit.population),
 		]
 		var target := str(unit.get("ability_target", ""))
 		var effect := str(unit.get("ability_effect", ""))
-		if not target.is_empty() and target != "攻击最前方的敌人":
+		if not target.is_empty() and target != Copy.t(Copy.OBSERVE_TARGET_FRONT):
 			line += " · " + target
 		if not effect.is_empty():
 			line += " · " + effect
@@ -189,9 +190,9 @@ static func _mine_notice_text(notices: Array) -> String:
 		if bool(notice.get("depleted_now", false)):
 			depleted_count += 1
 	if depleted_count == 1:
-		return "金矿已采空"
+		return Copy.t(Copy.MINE_DEPLETED)
 	if depleted_count > 1:
-		return "%d 座金矿已采空" % depleted_count
+		return Copy.t(Copy.MINES_DEPLETED) % depleted_count
 	return ""
 
 
@@ -207,22 +208,22 @@ static func _labor_note(view: Dictionary) -> String:
 			waiting += 1
 	var parts: Array = []
 	if recovering > 0:
-		parts.append("%d 名怪物疗养中，暂不提供劳力" % recovering)
+		parts.append(Copy.t(Copy.OBSERVE_RECOVERING_LABOR) % recovering)
 	if waiting > 0:
-		parts.append("%d 名新怪物次月才提供劳力" % waiting)
+		parts.append(Copy.t(Copy.OBSERVE_NEW_UNIT_LABOR) % waiting)
 	return "；".join(parts)
 
 
 static func _unit_status(unit: Dictionary, year: int, month: int) -> String:
 	if not Month.is_unit_available(unit, year, month) and unit.has("recover_until"):
 		var until := JsonUtil.cell_array(unit.recover_until)
-		return "疗养至第 %d 年 %02d 月" % [int(until[0]), int(until[1])]
+		return Copy.t(Copy.OBSERVE_RECOVERY_UNTIL) % [int(until[0]), int(until[1])]
 	if Month.is_unit_available(unit, year, month) and not Month.is_unit_working(unit, year, month) and unit.has("labor_from"):
 		var start := JsonUtil.cell_array(unit.labor_from)
-		return "第 %d 年 %02d 月起提供劳力" % [int(start[0]), int(start[1])]
+		return Copy.t(Copy.OBSERVE_LABOR_FROM) % [int(start[0]), int(start[1])]
 	if Month.is_unit_available(unit, year, month):
-		return "可用"
-	return "不可用"
+		return Copy.t(Copy.AVAILABLE)
+	return Copy.t(Copy.UNAVAILABLE)
 
 
 static func _unit_groups(view: Dictionary, rules: Dictionary) -> Array:
@@ -241,7 +242,7 @@ static func _unit_groups(view: Dictionary, rules: Dictionary) -> Array:
 				"ids": [],
 				"available": 0,
 				"status": status,
-				"text": "%s 生命%d 攻%d 甲%d 间隔%s秒 · %s" % [
+				"text": Copy.t(Copy.OBSERVE_UNIT_CARD) % [
 					str(def.get("name", type_id)), int(def.get("hp", 0)), int(def.get("attack", 0)),
 					int(def.get("armor", 0)), str(int(def.get("interval_ms", 0)) / 1000.0), status,
 				],
@@ -278,20 +279,20 @@ static func _buildings(view: Dictionary, rules: Dictionary) -> Array:
 			card.income = int(rep.get("income", 0))
 			card.depleted = rem <= 0
 			if rem <= 0:
-				card.text = "已采空，不消耗劳力，可拆除"
+				card.text = Copy.t(Copy.OBSERVE_MINE_DEPLETED_CARD)
 			else:
-				card.text = "剩%d金 实分%d/%d 最多%d 预计%d金" % [
+				card.text = Copy.t(Copy.OBSERVE_MINE_STATUS_CARD) % [
 					rem, actual, labor_target, max_labor, int(card.income),
 				]
 		elif str(building.type) == "BLUEPRINT":
-			card.text = "驻扎 " + Catalog.grants_text(rules, rules.blueprints.get(str(building.get("bp_id", "")), {}).get("grants", []))
+			card.text = Copy.t(Copy.OBSERVE_GARRISON_PREFIX) + Catalog.grants_text(rules, rules.blueprints.get(str(building.get("bp_id", "")), {}).get("grants", []))
 		out.append(card)
 	return out
 
 
 static func _building_name(building: Dictionary, rules: Dictionary) -> String:
 	if str(building.type) == "BLUEPRINT":
-		return str(building.get("name", "怪物蓝图"))
+		return str(building.get("name", Copy.t(Copy.MONSTER_BLUEPRINT)))
 	if rules.buildings.has(building.type):
 		return str(rules.buildings[building.type].name)
 	return str(building.type)
@@ -299,13 +300,13 @@ static func _building_name(building: Dictionary, rules: Dictionary) -> String:
 
 static func _order_title(order: Dictionary, rules: Dictionary) -> String:
 	if str(order.type) == "DIG" and not order.get("cells", []).is_empty():
-		return "挖掘 %d,%d" % [order.cells[0].x, order.cells[0].y]
+		return Copy.t(Copy.OBSERVE_DIG_ORDER) % [order.cells[0].x, order.cells[0].y]
 	if str(order.type) == "MINE":
-		return "金矿"
+		return Copy.t(Copy.MINE)
 	if str(order.type) == "BLUEPRINT":
-		return str(order.get("name", "怪物蓝图"))
+		return str(order.get("name", Copy.t(Copy.MONSTER_BLUEPRINT)))
 	if str(order.type) == "RUIN":
-		return str(order.get("name", "遗迹工程"))
+		return str(order.get("name", Copy.t(Copy.RUIN_WORK)))
 	if rules.buildings.has(order.type):
 		return str(rules.buildings[order.type].name)
 	return str(order.get("name", order.get("type", "")))
@@ -395,7 +396,7 @@ static func _map(view: Dictionary, rules: Dictionary, detailed := false) -> Dict
 			int(rules.globals.START_DUG_X), int(rules.globals.START_DUG_Y),
 			int(rules.globals.START_DUG_W), int(rules.globals.START_DUG_H),
 		],
-		"legend": "usable=已挖开且能连回核心，可建金矿。dug 为已挖开格子。",
+		"legend": Copy.t(Copy.OBSERVE_MAP_LEGEND_USABLE),
 		"dug": dug,
 		"sites": sites,
 		"ore": ore,
@@ -409,15 +410,15 @@ static func _map(view: Dictionary, rules: Dictionary, detailed := false) -> Dict
 			rows.append(terrain_row)
 		out.terrain = rows
 		out.size = [width, height]
-		out.legend = "地形字符：0黑曜石 1松土 2硬岩。usable=已挖开且能连回核心。"
+		out.legend = Copy.t(Copy.OBSERVE_MAP_LEGEND_TERRAIN)
 	else:
-		out.note = "完整地形请 inspect kind=map。未揭示问号不含类型和奖励。"
+		out.note = Copy.t(Copy.OBSERVE_MAP_NOTE)
 	return out
 
 
 static func _site_lines(site: Dictionary, rules: Dictionary) -> Array:
 	var band_cn: String = str(Catalog.BAND_CN.get(str(site.get("band", "")), ""))
-	var conn_text := "已接通" if bool(site.get("connected", false)) else "未接通"
+	var conn_text := Copy.t(Copy.CONNECTED) if bool(site.get("connected", false)) else Copy.t(Copy.DISCONNECTED)
 	var lines: Array = ["%s · %s" % [band_cn, conn_text]]
 	var payload: Dictionary = site.get("payload", {})
 	match str(site.get("kind", "")):
@@ -426,10 +427,10 @@ static func _site_lines(site: Dictionary, rules: Dictionary) -> Array:
 			for rid in payload.get("relics", []):
 				rnames.append(str(rules.relics.get(str(rid), {}).get("name", str(rid))))
 			var bp_name := str(rules.blueprints.get(str(payload.get("blueprint_id", "")), {}).get("name", ""))
-			lines.append("遗物80金：" + "、".join(rnames))
-			lines.append("蓝图40金：" + bp_name)
+			lines.append(Copy.t(Copy.OBSERVE_SHOP_RELICS) + "、".join(rnames))
+			lines.append(Copy.t(Copy.OBSERVE_SHOP_BLUEPRINT) + bp_name)
 		"RUIN":
-			lines.append("探险得【%s】或拆除得【%s】" % [
+			lines.append(Copy.t(Copy.OBSERVE_RUIN_REWARDS) % [
 				str(rules.relics.get(str(payload.get("relic_id", "")), {}).get("name", "")),
 				str(rules.blueprints.get(str(payload.get("blueprint_id", "")), {}).get("name", "")),
 			])
@@ -442,7 +443,7 @@ static func _site_lines(site: Dictionary, rules: Dictionary) -> Array:
 			var parts: Array = []
 			for enemy_name in counts:
 				parts.append("%s×%d" % [enemy_name, int(counts[enemy_name])])
-			lines.append("守军 %s 奖励【%s】" % ["、".join(parts), relic_name])
+			lines.append(Copy.t(Copy.OBSERVE_CAMP_REWARD) % ["、".join(parts), relic_name])
 	return lines
 
 
@@ -451,7 +452,7 @@ static func _inspect_cell(view: Dictionary, rules: Dictionary, params: Dictionar
 	var width := int(rules.globals.MAP_W)
 	var height := int(rules.globals.MAP_H)
 	if cell.x < 0 or cell.y < 0 or cell.x >= width or cell.y >= height:
-		return {"error": "坐标超出地图"}
+		return {"error": Copy.t(Copy.OBSERVE_CELL_OUT_OF_MAP)}
 	var terrain := int(view.get("terrain", {}).get(cell, 1))
 	var out := {
 		"at": [cell.x, cell.y],
@@ -462,9 +463,9 @@ static func _inspect_cell(view: Dictionary, rules: Dictionary, params: Dictionar
 	if view.get("ore", {}).has(cell):
 		var rem := int(view.ore[cell])
 		out.ore = rem
-		out.ore_text = "该格剩余可采金币：%d 金。" % rem if rem > 0 else "该矿格已采空。"
+		out.ore_text = Copy.t(Copy.MAIN_ORE_REMAINING) % rem if rem > 0 else Copy.t(Copy.MAIN_ORE_CELL_DEPLETED)
 	if not out.dug:
-		out.dig_text = "不可挖掘。" if terrain == 0 else "挖掘需 %d 点工作量。" % terrain
+		out.dig_text = Copy.t(Copy.OBSERVE_CANNOT_DIG) if terrain == 0 else Copy.t(Copy.OBSERVE_DIG_WORK) % terrain
 	for site in view.get("sites", []):
 		if not bool(site.get("resolved", false)) and cell in site.get("cells", []):
 			out.site = _inspect_site(view, rules, str(site.id))
@@ -479,13 +480,13 @@ static func _inspect_cell(view: Dictionary, rules: Dictionary, params: Dictionar
 static func _inspect_site(view: Dictionary, rules: Dictionary, site_id: String) -> Dictionary:
 	var site := Events.find_site(view, site_id)
 	if site.is_empty() or bool(site.get("resolved", false)):
-		return {"error": "事件不存在或已完成"}
+		return {"error": Copy.t(Copy.OBSERVE_SITE_GONE)}
 	if not Events.is_intel_visible(site):
 		return {
 			"id": site_id,
-			"title": "未知事件点（2×2）",
+			"title": Copy.t(Copy.MAIN_UNKNOWN_SITE),
 			"at": JsonUtil.cell_array(site.get("anchor", Vector2i.ZERO)),
-			"lines": ["未处理前不可直接覆盖或拆毁。", "挖通四邻接任一边并连回核心后揭示。"],
+			"lines": [Copy.t(Copy.MAIN_SITE_PROTECTED), Copy.t(Copy.MAIN_SITE_REVEAL_RULE)],
 		}
 	return {
 		"id": site_id,
@@ -506,7 +507,7 @@ static func _site_detail(site: Dictionary, rules: Dictionary, view: Dictionary) 
 				var relic := Catalog.relic_card(rules, str(rid))
 				goods.append({"id": relic.id, "name": relic.name, "desc": relic.desc, "cost": 80, "owned": view.get("relics", []).has(str(rid))})
 			return {
-				"prompt": "每家商店限购 1 件。",
+				"prompt": Copy.t(Copy.OBSERVE_SHOP_LIMIT),
 				"relics": goods,
 				"blueprint": _blueprint_brief(rules, str(payload.get("blueprint_id", ""))),
 			}
@@ -520,7 +521,7 @@ static func _site_detail(site: Dictionary, rules: Dictionary, view: Dictionary) 
 			var camp := Catalog.camp_card(rules, str(payload.get("camp_id", "")))
 			var enemies: Array = []
 			for enemy in camp.enemies:
-				enemies.append("%s 生命%d 攻%d 甲%d" % [enemy.name, enemy.hp, enemy.attack, enemy.armor])
+				enemies.append(Copy.t(Copy.CATALOG_ENEMY_LINE) % [enemy.name, enemy.hp, enemy.attack, enemy.armor])
 			return {"enemies": enemies, "relic": camp.relic}
 	return {}
 
@@ -542,12 +543,12 @@ static func _inspect_unit(view: Dictionary, rules: Dictionary, params: Dictionar
 				if unit.has("labor_from"):
 					card.labor_from = JsonUtil.cell_array(unit.labor_from)
 				return card
-		return {"error": "单位不存在"}
+		return {"error": Copy.t(Copy.UNIT_MISSING)}
 	if rules.monsters.has(type_id):
 		return Catalog.unit_card(rules.monsters[type_id], type_id)
 	if rules.heroes.has(type_id):
 		return Catalog.unit_card(rules.heroes[type_id], type_id)
-	return {"error": "请提供单位 id 或 type"}
+	return {"error": Copy.t(Copy.OBSERVE_UNIT_QUERY_REQUIRED)}
 
 
 static func _inspect_building(view: Dictionary, rules: Dictionary, building_id: int) -> Dictionary:
@@ -568,23 +569,23 @@ static func _inspect_building(view: Dictionary, rules: Dictionary, building_id: 
 			var gold := int(rep.get("income", 0))
 			if rem <= 0:
 				card.lines = [
-					"压矿已采空 · 不再消耗劳力，可拆除释放占地。",
-					"本月实分 0 点劳力 · 产 0 金。",
+					Copy.t(Copy.MAIN_MINE_DEPLETED_DETAIL),
+					Copy.t(Copy.OBSERVE_MINE_ZERO_LABOR),
 				]
 			else:
 				card.lines = [
-					"压矿剩余 %d 金 · 选中可分配 0~%d 点劳力。" % [rem, max_labor],
-					"目标 %d 点劳力 · 本月实分 %d 点 · 产 %d 金。" % [labor_target, actual, gold],
+					Copy.t(Copy.OBSERVE_MINE_REMAINING_ASSIGN) % [rem, max_labor],
+					Copy.t(Copy.OBSERVE_MINE_LABOR_STATUS) % [labor_target, actual, gold],
 				]
 			card.depleted = rem <= 0
 			card.max_labor = max_labor
 		elif str(building.type) == "BLUEPRINT":
 			card.lines = [
-				"驻扎怪物：" + Catalog.grants_text(rules, rules.blueprints.get(str(building.get("bp_id", "")), {}).get("grants", [])),
-				"拆除后释放占地，但会同时失去这些怪物。",
+				Copy.t(Copy.MAIN_GARRISON_LABEL) + Catalog.grants_text(rules, rules.blueprints.get(str(building.get("bp_id", "")), {}).get("grants", [])),
+				Copy.t(Copy.MAIN_DEMOLISH_LOSES_MONSTERS),
 			]
 		return card
-	return {"error": "建筑不存在"}
+	return {"error": Copy.t(Copy.BUILDING_MISSING)}
 
 
 static func _inspect_blueprint(view: Dictionary, rules: Dictionary, params: Dictionary) -> Dictionary:
@@ -596,7 +597,7 @@ static func _inspect_blueprint(view: Dictionary, rules: Dictionary, params: Dict
 				bp_id = str(item.get("bp_id", ""))
 				break
 	if bp_id.is_empty() or not rules.get("blueprints", {}).has(bp_id):
-		return {"error": "蓝图不存在"}
+		return {"error": Copy.t(Copy.BLUEPRINT_MISSING)}
 	return Catalog.blueprint_card(rules, bp_id)
 
 
@@ -622,14 +623,14 @@ static func _hero_brief(view: Dictionary, rules: Dictionary, limit: Dictionary) 
 	return {
 		"name": str(view.hero_lineup.get("name", "")),
 		"list": names,
-		"limit": "最多 %d 队，人口上限 %d" % [int(limit.squads), int(limit.get("population", limit.command))],
-		"look": "详细属性 inspect kind=heroes",
+		"limit": Copy.t(Copy.OBSERVE_DEPLOY_LIMIT) % [int(limit.squads), int(limit.get("population", limit.command))],
+		"look": Copy.t(Copy.OBSERVE_LOOK_HEROES),
 	}
 
 
 static func _hero_detail(view: Dictionary, rules: Dictionary) -> Dictionary:
 	if view.get("hero_lineup", {}).is_empty():
-		return {"visible": false, "reason": "当年勇者阵容在 10 月公开并锁定。"}
+		return {"visible": false, "reason": Copy.t(Copy.OBSERVE_HEROES_HIDDEN)}
 	var heroes: Array = []
 	for i in view.hero_lineup.get("heroes", []).size():
 		var kind := str(view.hero_lineup.heroes[i])
@@ -640,26 +641,26 @@ static func _hero_detail(view: Dictionary, rules: Dictionary) -> Dictionary:
 			"stats": hero.stats_text,
 			"ability": hero.ability_lines,
 		})
-	return {"name": str(view.hero_lineup.get("name", "")), "heroes": heroes, "hint": "普通攻击优先打前排——前排就是编队数组里靠左（下标小）的那些，第 1 位最先挨打；盗贼改打生命最低，弓箭手可能波及前排多名。"}
+	return {"name": str(view.hero_lineup.get("name", "")), "heroes": heroes, "hint": Copy.t(Copy.OBSERVE_HERO_TARGET_HINT)}
 
 
 static func _year_report(view: Dictionary) -> Dictionary:
 	var result: Dictionary = view.get("result", {})
-	var titles := {"continue": "成功守住地下城", "defeat": "地下城失守", "victory": "三年防御成功 · 通关"}
+	var titles := {"continue": Copy.t(Copy.OBSERVE_REPORT_HELD), "defeat": Copy.t(Copy.OBSERVE_REPORT_FALLEN), "victory": Copy.t(Copy.OBSERVE_REPORT_VICTORY)}
 	var encounters: Array = []
 	for row in result.get("encounters", []):
-		encounters.append("战斗用时 %.2f 秒，造成伤害 %d，勇者剩余生命 %d" % [
+		encounters.append(Copy.t(Copy.OBSERVE_FIGHT_SUMMARY) % [
 			float(row.get("duration", 0)) / 1000.0, int(row.get("damage", 0)), int(row.get("remaining", 0)),
 		])
 	var san_waived := bool(view.get("last_recovery", {}).get("waived", false))
 	var note := ""
 	match str(view.get("ending", "")):
 		"continue":
-			note = "王城疗养院已生效：参战怪物免除疗养，次年 1 月即可开工。" if san_waived else "参战怪物次年 1～2 月疗养、3 月初归队。疗养期间这些怪物不提供劳力，次年开局劳力会下降。"
+			note = Copy.t(Copy.OBSERVE_SANATORIUM_NOTE) if san_waived else Copy.t(Copy.OBSERVE_RECOVERY_NOTE)
 		"victory":
-			note = "连续三年击退全部勇者，地下城已完成防御任务。"
+			note = Copy.t(Copy.OBSERVE_VICTORY_NOTE)
 		"defeat":
-			note = "第 %d 年防御失败，本局结束。" % int(view.year)
+			note = Copy.t(Copy.OBSERVE_DEFEAT_NOTE) % int(view.year)
 	return {
 		"title": str(titles.get(str(view.get("ending", "")), "")),
 		"won": bool(result.get("won", false)),
@@ -675,7 +676,7 @@ static func _places(session, view: Dictionary, rules: Dictionary, limit: int = 4
 	var mines: Array = []
 	var blueprints: Array = []
 	if str(view.phase) != "manage":
-		return {"mines": mines, "blueprints": blueprints, "note": "只能在经营阶段查询可建位置"}
+		return {"mines": mines, "blueprints": blueprints, "note": Copy.t(Copy.OBSERVE_PLACES_MANAGE_ONLY)}
 	var dug_cells: Array = view.get("dug", {}).keys()
 	for shape in view.get("mine_shapes", []):
 		for anchor in dug_cells:
@@ -733,7 +734,7 @@ static func _places(session, view: Dictionary, rules: Dictionary, limit: int = 4
 	return {
 		"mines": mines,
 		"blueprints": blueprints,
-		"note": "这些是当前可提交的合法落位。更多位置用 inspect kind=places。",
+		"note": Copy.t(Copy.OBSERVE_PLACES_NOTE),
 	}
 
 

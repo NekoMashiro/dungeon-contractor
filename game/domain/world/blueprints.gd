@@ -1,5 +1,6 @@
 extends RefCounted
 ## Annual monster blueprints (4-pick-2) and unified small-blueprint inventory (v0.0.3 §2).
+const Copy = preload("res://copy.gd")
 
 const Army = preload("res://domain/army/army.gd")
 
@@ -51,19 +52,19 @@ static func open_year_offer(state: Dictionary, rules: Dictionary) -> void:
 
 static func validate_pick(state: Dictionary, rules: Dictionary, ids: Variant) -> String:
 	if state.get("phase", "") != "pick_blueprints":
-		return "当前不在年度选图阶段"
+		return Copy.t(Copy.BLUEPRINT_WRONG_PHASE)
 	if not ids is Array or ids.size() != 2:
-		return "请选择 2 张不同的年度怪物蓝图"
+		return Copy.t(Copy.BLUEPRINT_PICK_TWO_DISTINCT)
 	var offers: Array = state.get("annual_offers", [])
 	var seen := {}
 	for raw in ids:
 		if not raw is String:
-			return "蓝图编号无效"
+			return Copy.t(Copy.BLUEPRINT_ID_INVALID)
 		var id: String = raw
 		if seen.has(id):
-			return "不能重复选择同一张蓝图"
+			return Copy.t(Copy.BLUEPRINT_DUPLICATE_PICK)
 		if not offers.has(id) or not rules.get("blueprints", {}).has(id):
-			return "所选蓝图不在本年候选中"
+			return Copy.t(Copy.BLUEPRINT_NOT_IN_OFFERS)
 		seen[id] = true
 	return ""
 

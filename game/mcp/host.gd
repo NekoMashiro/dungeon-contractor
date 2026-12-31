@@ -1,5 +1,6 @@
 extends SceneTree
 ## Headless GameSession host for the MCP server. Speaks newline-delimited JSON on localhost.
+const Copy = preload("res://copy.gd")
 
 const Session = preload("res://app/session.gd")
 const JsonUtil = preload("res://mcp/json_util.gd")
@@ -81,7 +82,7 @@ func _read_port() -> int:
 
 func _reply(peer: StreamPeerTCP, line: String) -> void:
 	var parsed = JSON.parse_string(line)
-	var response := {"id": null, "ok": false, "error": "请求必须是 JSON 对象"}
+	var response := {"id": null, "ok": false, "error": Copy.t(Copy.HOST_NEED_JSON_OBJECT)}
 	if parsed is Dictionary:
 		response.id = parsed.get("id", null)
 		response = _handle(parsed)
@@ -116,15 +117,15 @@ func _handle(req: Dictionary) -> Dictionary:
 		"predict":
 			return _predict(req, params)
 		_:
-			return {"id": req.get("id", null), "ok": false, "error": "未知方法：%s" % method}
+			return {"id": req.get("id", null), "ok": false, "error": Copy.t(Copy.HOST_UNKNOWN_METHOD) % method}
 
 
 func _command(req: Dictionary, params: Dictionary, commit: bool) -> Dictionary:
 	var raw: Dictionary = params.get("command", params)
 	if not raw is Dictionary or str(raw.get("op", "")).is_empty():
-		return {"id": req.get("id", null), "ok": false, "error": "缺少 command.op"}
+		return {"id": req.get("id", null), "ok": false, "error": Copy.t(Copy.HOST_MISSING_OP)}
 	if str(raw.op).begins_with("debug_") and not _allow_debug:
-		return {"id": req.get("id", null), "ok": false, "error": "当前 host 关闭了作弊指令"}
+		return {"id": req.get("id", null), "ok": false, "error": Copy.t(Copy.HOST_DEBUG_DISABLED)}
 	var cmd := JsonUtil.coerce_command(raw)
 	if not cmd.has("revision"):
 		cmd.revision = int(_session.view().revision)

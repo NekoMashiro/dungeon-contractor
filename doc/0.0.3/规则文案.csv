@@ -1,0 +1,130 @@
+section,id,field,text,watch
+buildings,CORE,name,地下城核心,
+buildings,MINE,name,金矿,
+monsters,GOBLIN,name,哥布林,
+monsters,SKELETON,name,骷髅战士,
+monsters,ORC,name,兽人,
+monsters,TROLL,name,巨魔,
+monsters,SLIME,name,史莱姆,
+monsters,BAT_SWARM,name,蝙蝠群,
+monsters,SKELETON_GIANT,name,骷髅巨人,
+heroes,GUARD,name,盾卫,
+heroes,KNIGHT,name,骑士,
+heroes,SCOUT,name,斥候,
+heroes,ROGUE,name,盗贼,
+heroes,ARCHER,name,弓箭手,
+heroes,EXECUTIONER,name,处刑人,
+blueprints,BP_WORKSHOP,name,苦工棚,
+blueprints,BP_BONE_PILE,name,骨头堆,
+blueprints,BP_IRON_POST,name,铁骨岗哨,
+blueprints,BP_OOZE_BONES,name,粘液骨堆,
+blueprints,BP_ORC_DEN,name,恶臭兽人房,
+blueprints,BP_SLIME_PIT,name,史莱姆坑,
+blueprints,BP_BAT_CAVE,name,蝙蝠洞穴,
+blueprints,BP_CAULDRON,name,沸腾大锅,
+blueprints,BP_GIANT_BONES,name,巨骨堆,
+blueprints,BP_GREENSKIN,name,绿皮窝点,
+blueprints,BP_DRIP_CAVE,name,滴水洞穴,
+blueprints,BP_BAT_SHACK,name,蝠栖破屋,
+blueprints,SM_GOBLIN,name,哥布林小窝,
+blueprints,SM_SKELETON,name,碎骨小堆,
+blueprints,SM_ORC,name,兽人哨棚,
+blueprints,SM_BAT_SWARM,name,蝙蝠栖架,
+blueprints,SM_SLIME,name,粘液浅洼,
+camp_monsters,WOLF,name,狼,
+camp_monsters,DIRE_WOLF,name,恐狼,
+camp_monsters,GOLEM_S,name,小石头人,
+camp_monsters,GOLEM_M,name,中石头人,
+camp_monsters,GOLEM_L,name,大石头人,
+camp_monsters,BANDIT,name,强盗,
+camp_monsters,DWARF,name,矮人,
+camp_monsters,BLAST_MINER,name,雷管矿工,
+camp_monsters,MURLOC_SWORD,name,持剑鱼人,
+camp_monsters,MURLOC_HOOK,name,鱼人钩手,
+camp_monsters,GHOST,name,幽灵,
+camp_monsters,SHELL_BEETLE,name,硬壳甲虫,
+camp_monsters,PULSING_FLESH,name,搏动血肉,
+camp_monsters,PLAGUE_VINE,name,疫藤,
+ruins,RUIN_ECHO,name,和鸣大殿,
+ruins,RUIN_TERRACOTTA,name,列阵俑室,
+ruins,RUIN_MIRROR,name,照影武场,
+ruins,RUIN_ALTAR,name,殉战祭台,
+ruins,RUIN_BATTERY,name,残火炮垒,
+ruins,RUIN_SEAL,name,封门石室,
+camps,CAMP_WOLVES,name,狼穴,
+camps,CAMP_ROCKS,name,岩石堆,
+camps,CAMP_BANDITS,name,强盗营地,
+camps,CAMP_DWARVES,name,矮人雷管队,
+camps,CAMP_MURLOCS,name,鱼人巢穴,
+camps,CAMP_GHOSTS,name,幽灵宅邸,
+camps,CAMP_BEETLES,name,硬壳虫窟,
+camps,CAMP_FLESH,name,搏动肉窖,
+camps,CAMP_VINES,name,瘴藤囚笼,
+relics,GIFT_LOAN,name,地城发展贷款,"params=[100, 50, 2]"
+relics,GIFT_LOAN,desc,开局+100金；第2、3年1月初各自动扣50金（可扣负）,"params=[100, 50, 2]"
+relics,GIFT_TEMP_LABOR,name,临时劳工,"params=[2, 1]"
+relics,GIFT_TEMP_LABOR,desc,第1年1~12月每月额外+2通用劳力,"params=[2, 1]"
+relics,GIFT_EXTRA_BP,name,额外蓝图,params=[1]
+relics,GIFT_EXTRA_BP,desc,开局获得1张随机小型蓝图,params=[1]
+relics,GIFT_COMPASS,name,斥候罗盘,params=[3]
+relics,GIFT_COMPASS,desc,开局揭示最近3处问号（按最少挖掘工作量排序），不挖通,params=[3]
+relics,GIFT_PICKAXE,name,采矿工具,"params=[1, 1]"
+relics,GIFT_PICKAXE,desc,第1年内金矿每点实际采矿劳力额外+1金，照常扣储量,"params=[1, 1]"
+relics,GIFT_VOUCHER,name,工匠奖券,"params=[1, 1]"
+relics,GIFT_VOUCHER,desc,第1年首座年度怪物建筑付费合法落位后立即完工（限1次）,"params=[1, 1]"
+relics,GIFT_SANATORIUM,name,王城疗养院,params=[1]
+relics,GIFT_SANATORIUM,desc,本局首场实际战斗后自动消耗，我方参战者免疗养（仍受同月不重战限制）,params=[1]
+relics,SHOP_TACTICS,name,怪物兵法,params=[1]
+relics,SHOP_TACTICS,desc,单队出战人口容量上限+1（12→13），年防与营地均生效,params=[1]
+relics,SHOP_STEEL_SHIELD,name,巨大钢盾,"params=[1, 20]"
+relics,SHOP_STEEL_SHIELD,desc,开场时我方最前1名怪物本场+20护甲,"params=[1, 20]"
+relics,SHOP_WHETSTONE,name,磨刃石,"params=[2, 20]"
+relics,SHOP_WHETSTONE,desc,开场时我方最后2名怪物本场各+20攻击,"params=[2, 20]"
+relics,SHOP_ARMOR_WEDGE,name,破甲锥,"params=[1, 30, 50]"
+relics,SHOP_ARMOR_WEDGE,desc,开场时敌方最前1名单位本场-30护甲（最低为0），同时我方最前1名怪物本场+50攻击,"params=[1, 30, 50]"
+relics,SHOP_DULL_CURSE,name,钝刃咒,"params=[2, 8]"
+relics,SHOP_DULL_CURSE,desc,开场时最后2名敌方单位本场各-8攻击，最低为0,"params=[2, 8]"
+relics,RUIN_ECHO_BELL,name,回声钟,params=[6]
+relics,RUIN_ECHO_BELL,desc,开场时上阵每种怪物中站位最靠左的1只本场+6攻击,params=[6]
+relics,RUIN_TERRACOTTA,name,陶俑军令,params=[30]
+relics,RUIN_TERRACOTTA,desc,开场时上阵只数最多的兵种每名成员生命+30%（向下取整，同数取最左种）,params=[30]
+relics,CAMP_WAR_CRY,name,战争怒吼,"params=[2000, 20]"
+relics,CAMP_WAR_CRY,desc,开战起2000ms内（含2000ms）本队所有单位+20攻击,"params=[2000, 20]"
+relics,CAMP_SHATTER_CANNON,name,碎甲炮,"params=[2, 10, 30]"
+relics,CAMP_SHATTER_CANNON,desc,开场时摧毁敌方最前2名单位10点护甲（最低为0），并各造成30点直接生命伤害（无视护甲与飘渺）,"params=[2, 10, 30]"
+relics,SHOP_DUST_TRAP,name,沙尘陷阱,params=[1000]
+relics,SHOP_DUST_TRAP,desc,所有敌方单位首次行动延后1000ms,params=[1000]
+relics,CAMP_BOULDER_TOSS,name,巨石投掷,"params=[3, 5000]"
+relics,CAMP_BOULDER_TOSS,desc,开场时眩晕敌方最前3名单位5000ms,"params=[3, 5000]"
+relics,CAMP_AMBUSH,name,暗处偷袭,params=[6]
+relics,CAMP_AMBUSH,desc,本队前6次造成生命伤害的攻击无视目标护甲（腐蚀不计）,params=[6]
+relics,CAMP_DEEP_SLASH,name,深海斩击,"params=[4, 180]"
+relics,CAMP_DEEP_SLASH,desc,本队前4次造成生命伤害的攻击暴击（攻击提升至180%再减甲，腐蚀不计）,"params=[4, 180]"
+relics,CAMP_ETHEREAL,name,飘渺形态,params=[4]
+relics,CAMP_ETHEREAL,desc,本队前4次受到的攻击不造成生命伤害（开场直伤不计）,params=[4]
+relics,CAMP_SHELL_CHIME,name,叠壳催鸣,"params=[20, 100]"
+relics,CAMP_SHELL_CHIME,desc,本队每名单位每次出手后自身间隔-20ms，最低100ms,"params=[20, 100]"
+relics,CAMP_FLESH_SURGE,name,腐肉回涌,"params=[1000, 1]"
+relics,CAMP_FLESH_SURGE,desc,每1000ms本队存活单位回复最大生命的1%（向上取整）,"params=[1000, 1]"
+relics,CAMP_MIASMA,name,蚀力瘴毒,"params=[2500, 1]"
+relics,CAMP_MIASMA,desc,每2500ms所有存活敌方单位攻击-1，最低0,"params=[2500, 1]"
+relics,RUIN_TWIN_MIRROR,name,双生镜,"params=[4000, 25]"
+relics,RUIN_TWIN_MIRROR,desc,开场在首位身前召出镜像存在4000ms，25%攻/最大生命（向下取整），完整继承甲/间隔/技能,"params=[4000, 25]"
+relics,SHOP_FIREBALL_TRAP,name,火球陷阱,"params=[2, 25, 200]"
+relics,SHOP_FIREBALL_TRAP,desc,开场对最前2名在场敌方各造成当前生命25%直接伤害（独立向下取整至整数生命、单目标上限200，无视护甲），早于放逐,"params=[2, 25, 200]"
+relics,RUIN_BANISH_SEAL,name,放逐门印,params=[6000]
+relics,RUIN_BANISH_SEAL,desc,开场火球后炮阵前将最前敌方移出战场6000ms，暂停计时不可选中,params=[6000]
+relics,RUIN_ASH_BATTERY,name,灰烬炮阵,params=[60]
+relics,RUIN_ASH_BATTERY,desc,开场对所有在场敌方造成60点伤害（独立减甲，最低0）,params=[60]
+relics,SHOP_HASTE_CHARM,name,加速护符,"params=[2, 80]"
+relics,SHOP_HASTE_CHARM,desc,开场初始化后选我方最后2名在场单位0ms立即出手1次（无视眩晕，最终生命伤害×80%向下取整）,"params=[2, 80]"
+relics,RUIN_DEATH_DRUM,name,绝响战鼓,params=[80]
+relics,RUIN_DEATH_DRUM,desc,我方怪物阵亡时立即按有效攻击出手1次，最终生命伤害×80%向下取整（镜像不触发）,params=[80]
+wave_pools,Y1,name,均衡,year=1
+wave_pools,Y1_RUSH,name,快攻,year=1
+wave_pools,Y2,name,均衡,year=2
+wave_pools,Y2_ARMORED,name,重甲,year=2
+wave_pools,Y2_ROGUES,name,双盗贼,year=2
+wave_pools,Y3,name,均衡,year=3
+wave_pools,Y3_ROGUES,name,双盗贼,year=3
+wave_pools,Y3_VOLLEY,name,重甲与齐射,year=3

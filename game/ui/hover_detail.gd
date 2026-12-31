@@ -1,4 +1,5 @@
 extends Control
+const Copy = preload("res://copy.gd")
 
 const Resources = preload("res://ui/resources.gd")
 const FACE = preload("res://fonts/DungeonSC.ttf")
@@ -75,7 +76,7 @@ func _draw() -> void:
 
 static func combat_stats(health: String, attack: int, armor: int, interval_ms: int) -> Array:
 	return [
-		"{hp} %s   {attack_interval} %s 秒" % [health, str(interval_ms / 1000.0)],
+		Copy.t(Copy.HOVER_HP_INTERVAL) % [health, str(interval_ms / 1000.0)],
 		"{attack} %d   {armor} %d" % [attack, armor],
 	]
 
@@ -92,31 +93,31 @@ static func ability_target(unit: Dictionary) -> String:
 	var targets := maxi(1, int(unit.get("target_count", 1)))
 	match unit.get("ability", ""):
 		"corrode":
-			return "腐蚀最靠前的有甲敌人"
+			return Copy.t(Copy.HOVER_TARGET_CORRODE)
 		"lowest_armor":
-			return "攻击护甲最低的敌人" if targets == 1 else "最多打 %d 名最低护甲敌人" % targets
+			return Copy.t(Copy.HOVER_TARGET_LOW_ARMOR) if targets == 1 else Copy.t(Copy.HOVER_TARGET_LOW_ARMOR_N) % targets
 		"lowest_hp":
-			return "攻击剩余生命最低的敌人" if targets == 1 else "攻击剩余生命最低的 %d 名敌人" % targets
+			return Copy.t(Copy.HOVER_TARGET_LOW_HP) if targets == 1 else Copy.t(Copy.HOVER_TARGET_LOW_HP_N) % targets
 		"priority_armor_le":
-			return "优先打护甲≤%d的%d名敌人" % [int(unit.get("effect", 0)), targets]
+			return Copy.t(Copy.HOVER_TARGET_ARMOR_LE) % [int(unit.get("effect", 0)), targets]
 		"rightmost":
-			return "优先攻击最右侧存活敌人"
+			return Copy.t(Copy.HOVER_TARGET_RIGHTMOST)
 	if targets > 1:
-		return "最多打前排 %d 名敌人" % targets
+		return Copy.t(Copy.HOVER_TARGET_FRONT_N) % targets
 	if is_executioner(unit):
-		return "重击最前方的敌人"
-	return "攻击最前方的敌人"
+		return Copy.t(Copy.HOVER_TARGET_FRONT_HEAVY)
+	return Copy.t(Copy.OBSERVE_TARGET_FRONT)
 
 
 static func ability_effect(unit: Dictionary) -> String:
 	var effect := int(unit.get("effect", 0))
 	match unit.get("ability", ""):
 		"corrode":
-			return "每次降低 %d 点护甲，不造成伤害" % effect
+			return Copy.t(Copy.HOVER_EFFECT_CORRODE) % effect
 		"front_armor_break":
-			return "命中后各自摧毁 %d 点护甲（最低为 0）" % effect
+			return Copy.t(Copy.HOVER_EFFECT_ARMOR_BREAK) % effect
 		"stun":
-			return "延后下次攻击 %s 秒" % seconds_text(effect)
+			return Copy.t(Copy.HOVER_EFFECT_STUN) % seconds_text(effect)
 	return ""
 
 
@@ -124,32 +125,32 @@ static func ability_tiebreak(unit: Dictionary) -> String:
 	var targets := maxi(1, int(unit.get("target_count", 1)))
 	match unit.get("ability", ""):
 		"corrode":
-			return "只腐蚀仍有护甲的敌人；都有甲时打最靠前的。"
+			return Copy.t(Copy.HOVER_NOTE_CORRODE)
 		"lowest_armor":
 			if targets > 1:
-				return "护甲相同则打更靠前的。人数不够只打现有目标，不补位。"
-			return "护甲相同则打更靠前的。"
+				return Copy.t(Copy.HOVER_NOTE_LOW_ARMOR_N)
+			return Copy.t(Copy.HOVER_NOTE_TIE_FRONT)
 		"lowest_hp":
-			return "看当前生命值，不看比例。生命值相同则打更靠前的。"
+			return Copy.t(Copy.HOVER_NOTE_LOW_HP)
 		"priority_armor_le":
-			return "先按前排选护甲≤%d的存活敌人。" % int(unit.get("effect", 0))
+			return Copy.t(Copy.HOVER_NOTE_ARMOR_LE) % int(unit.get("effect", 0))
 	if targets > 1:
-		return "人数不够只打现有目标，不补位、不重复命中。"
-	return "只打存活目标。"
+		return Copy.t(Copy.HOVER_NOTE_NO_FILL)
+	return Copy.t(Copy.HOVER_NOTE_ALIVE_ONLY)
 
 
 static func ability_lines(unit: Dictionary) -> Array:
 	var lines := [ability_target(unit) + "。", ability_tiebreak(unit)]
 	var effect := ability_effect(unit)
 	if not effect.is_empty():
-		lines.append("技能：" + effect + "。")
+		lines.append(Copy.t(Copy.HOVER_SKILL_PREFIX) + effect + "。")
 	match unit.get("ability", ""):
 		"corrode":
-			lines.append("护甲降低只在本场战斗中有效。")
+			lines.append(Copy.t(Copy.HOVER_NOTE_ARMOR_BATTLE))
 		"stun":
-			lines.append("只延后仍存活目标的下次攻击，多次命中会叠加。")
+			lines.append(Copy.t(Copy.HOVER_NOTE_STUN_STACK))
 		"priority_armor_le":
-			lines.append("不足 %d 名时从前排补齐，不重复命中。" % maxi(1, int(unit.get("target_count", 1))))
+			lines.append(Copy.t(Copy.HOVER_NOTE_FRONT_FILL) % maxi(1, int(unit.get("target_count", 1))))
 	if is_executioner(unit):
-		lines.append("首击也要等满间隔，伤害仍先扣护甲。")
+		lines.append(Copy.t(Copy.HOVER_NOTE_FIRST_HIT))
 	return lines

@@ -1,4 +1,5 @@
 extends RefCounted
+const Copy = preload("res://copy.gd")
 
 
 # Unit IDs are strictly monotonic and never reused after barracks demolition.
@@ -159,7 +160,7 @@ static func apply_post_battle_recovery(state: Dictionary, rules: Dictionary,
 static func validate_formation(squads: Variant, units: Array, rules: Dictionary,
 		year: int = 1, extra_cap: int = 0, month: int = 0, check_same_month: bool = false) -> String:
 	if not squads is Array:
-		return "编队格式无效"
+		return Copy.t(Copy.ARMY_FORMATION_INVALID)
 	var by_id := {}
 	for u in units:
 		by_id[int(u.id)] = u
@@ -170,47 +171,47 @@ static func validate_formation(squads: Variant, units: Array, rules: Dictionary,
 	var deployed := 0
 	for squad in squads:
 		if not squad is Array:
-			return "小队格式无效"
+			return Copy.t(Copy.ARMY_SQUAD_INVALID)
 		var points := 0
 		for id in squad:
 			if not id is int or not by_id.has(id):
-				return "单位不存在"
+				return Copy.t(Copy.UNIT_MISSING)
 			if used.has(id):
-				return "同一单位不能重复出战"
+				return Copy.t(Copy.ARMY_UNIT_DUPLICATE)
 			var u: Dictionary = by_id[id]
 			if month > 0:
 				if not is_unit_available(u, year, month):
 					var until: Vector2i = u.recover_until
-					return "单位 #%d 正在疗养（第 %d 年 %02d 月初归队），不可编入出战" % [id, until.x, until.y]
+					return Copy.t(Copy.ARMY_UNIT_RECOVERING) % [id, until.x, until.y]
 				if check_same_month and fought_this_month(u, year, month):
-					return "单位 #%d 本月已参战，同月不可重复出征" % id
+					return Copy.t(Copy.ARMY_UNIT_ALREADY_FOUGHT) % id
 			used[id] = true
 			var stats: Dictionary = rules.monsters[u.type]
 			points += int(stats.population if metric == "population" else stats.command)
 			if points > cap:
 				if metric == "population":
-					return "单队人口容量不能超过 %d" % cap
-				return "单队指挥点不能超过 %d" % cap
+					return Copy.t(Copy.ARMY_SQUAD_POP_CAP) % cap
+				return Copy.t(Copy.ARMY_SQUAD_COMMAND_CAP) % cap
 		if not squad.is_empty():
 			deployed += 1
 			if deployed > int(limits.squads):
 				if int(limits.squads) == 1:
-					return "本年只能派出 1 支出战小队"
-				return "出战小队不能超过 %d 支" % int(limits.squads)
+					return Copy.t(Copy.ARMY_ONE_SQUAD_THIS_YEAR)
+				return Copy.t(Copy.ARMY_SQUAD_COUNT_CAP) % int(limits.squads)
 	return ""
 
 
 static func validate_recruit(state: Dictionary, rules: Dictionary, cmd: Dictionary, forecast: Dictionary) -> String:
 	if not cmd.get("type") is String or not rules.monsters.has(cmd.type):
-		return "怪物类型无效"
+		return Copy.t(Copy.SESSION_MONSTER_TYPE_INVALID)
 	if not cmd.get("count") is int or cmd.count <= 0:
-		return "招募数量应为正整数"
+		return Copy.t(Copy.ARMY_RECRUIT_COUNT_INVALID)
 	var stats: Dictionary = rules.monsters[cmd.type]
 	var free: int = int(forecast.capacity) - int(forecast.population) - int(state.reserved)
 	if cmd.count > free or cmd.count * int(stats.population) > free:
-		return "人口容量不足，请先扩建巢穴"
+		return Copy.t(Copy.ARMY_POP_CAP_SHORT)
 	if cmd.count * int(stats.cost) > maxi(0, int(state.gold)):
-		return "可用金币不足"
+		return Copy.t(Copy.GOLD_NOT_ENOUGH)
 	return ""
 
 

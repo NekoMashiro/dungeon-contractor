@@ -1,5 +1,6 @@
 extends Control
 ## Dungeon grid. Only displays snapshots. Cell validity is decided by the session.
+const Copy = preload("res://copy.gd")
 signal hovered(cell: Vector2i)
 signal pressed(cell: Vector2i)
 signal released(cell: Vector2i)
@@ -328,7 +329,7 @@ func _draw_ore_and_sites() -> void:
             var paused := bool(ruin_ord.get("paused", false))
             var prog := int(ruin_ord.get("progress", 0))
             var work := maxi(1, int(ruin_ord.get("work", 10)))
-            var tag := "暂停" if paused else ("探" if str(ruin_ord.get("mode", "")) == "explore" else "拆")
+            var tag := Copy.t(Copy.PAUSE) if paused else (Copy.t(Copy.MARK_EXPLORE) if str(ruin_ord.get("mode", "")) == "explore" else Copy.t(Copy.MARK_DISMANTLE))
             draw_string(font, rect.position + Vector2(0, 29), tag, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 22,
                 Color("#ffcc70") if paused else Color("#fff5e6"))
             draw_string(font, rect.position + Vector2(0, 46), "%d/%d" % [prog, work], HORIZONTAL_ALIGNMENT_CENTER,
@@ -341,7 +342,7 @@ func _draw_ore_and_sites() -> void:
                 Color("#ffcc70") if paused else Color("#79dfba"))
         if (revealed or scouted) and not connected:
             draw_rect(Rect2(rect.position + Vector2(2, 2), Vector2(28, 13)), Color("#10131dd8"))
-            draw_string(font, rect.position + Vector2(2, 12), "未通", HORIZONTAL_ALIGNMENT_CENTER, 28, 10, Color("#acbbd0"))
+            draw_string(font, rect.position + Vector2(2, 12), Copy.t(Copy.MARK_DISCONNECTED), HORIZONTAL_ALIGNMENT_CENTER, 28, 10, Color("#acbbd0"))
 
 
 func _tile(cell: Vector2i, c: Color) -> void:
@@ -424,7 +425,7 @@ func _mine_labor_badge(cells: Array, building: Dictionary) -> void:
     var depleted: bool = int(rep.get("remaining_before", Mining.covered_remaining(_state.get("ore", {}), cells))) <= 0
     var target := int(rep.get("target", int(building.get("labor_target", 0))))
     var actual := int(rep.get("actual", 0))
-    var text := "空" if depleted else ("%d" % actual if actual == target else "%d/%d" % [actual, target])
+    var text := Copy.t(Copy.MARK_EMPTY) if depleted else ("%d" % actual if actual == target else "%d/%d" % [actual, target])
     var tint := Color("#ff9089") if depleted else (Color("#79efc1") if actual > 0 else Color("#acbbd0"))
     var p := Vector2(corner * TILE) + Vector2(2, 2)
     draw_rect(Rect2(p, Vector2(24, 15)), Color("#10131dd8"))

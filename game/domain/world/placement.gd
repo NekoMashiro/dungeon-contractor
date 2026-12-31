@@ -1,5 +1,6 @@
 extends RefCounted
 ## Dig and building placement checks. Session commits only after these previews succeed.
+const Copy = preload("res://copy.gd")
 
 const Grid = preload("res://domain/world/grid.gd")
 const Layout = preload("res://domain/world/layout.gd")
@@ -46,16 +47,16 @@ static func index_of(items: Array, id: int) -> int:
 
 static func preview_dig(state: Dictionary, bounds: Rect2i, cmd: Dictionary) -> Dictionary:
 	if not cmd.get("a") is Vector2i or not cmd.get("b") is Vector2i:
-		return result("缺少挖掘坐标")
+		return result(Copy.t(Copy.PLACE_DIG_COORDS_MISSING))
 	if not bounds.has_point(cmd.a) or not bounds.has_point(cmd.b):
-		return result("请在地图内挖掘")
+		return result(Copy.t(Copy.PLACE_DIG_OUT_OF_MAP))
 	if cmd.a == cmd.b and site_cells(state).has(cmd.a):
-		return result("探索地点不可直接挖掘，请挖至其边缘以揭示", [cmd.a])
+		return result(Copy.t(Copy.PLACE_DIG_SITE_BLOCKED), [cmd.a])
 	var cells := Grid.dig_cells(cmd.a, cmd.b, state.dug, occupied(state))
 	if cells.is_empty():
-		return result("此处已挖掘或已排队")
+		return result(Copy.t(Copy.PLACE_ALREADY_DUG_OR_QUEUED))
 	if cmd.a == cmd.b and state.terrain.get(cmd.a, 0) == 0:
-		return result("黑曜石不可挖掘", cells)
+		return result(Copy.t(Copy.PLACE_OBSIDIAN_BLOCKED), cells)
 	# Only planning can traverse queued digs. Flood from the core again
 	# so a cancelled bridge cannot leave an isolated starting point.
 	var planned: Dictionary = state.dug.duplicate()
@@ -66,16 +67,16 @@ static func preview_dig(state: Dictionary, bounds: Rect2i, cmd: Dictionary) -> D
 	var reachable := Layout.roads(planned, state.buildings, state.orders)
 	var connected := Layout.dig_cells(cells, state.terrain, reachable, free)
 	if connected.is_empty():
-		return result("请从可达道路或与其相连的挖掘规划旁开始", cells)
+		return result(Copy.t(Copy.PLACE_DIG_NEED_FRONTIER), cells)
 	return result("", connected)
 
 
 static func preview_place(state: Dictionary, rules: Dictionary, bounds: Rect2i, cmd: Dictionary, id: int) -> Dictionary:
 	var v3 := is_v003(state, rules)
 	if v3 and cmd.get("op", "") == "move":
-		return result("本版已取消建筑搬迁")
+		return result(Copy.t(Copy.PLACE_MOVE_REMOVED))
 	if not cmd.get("type") is String:
-		return result("缺少建筑类型或形状")
+		return result(Copy.t(Copy.PLACE_BUILD_ARGS_MISSING))
 	var type: String = cmd.type
 	var is_bp := v3 and type == "BLUEPRINT"
 	var shape := ""
@@ -83,21 +84,21 @@ static func preview_place(state: Dictionary, rules: Dictionary, bounds: Rect2i, 
 	var bp_item := {}
 	if is_bp:
 		if not cmd.get("blueprint_uid") is int:
-			return result("请选择要建造的怪物蓝图")
+			return result(Copy.t(Copy.PLACE_PICK_BLUEPRINT))
 		bp_item = Blueprints.find_owned(state, int(cmd.blueprint_uid))
 		if bp_item.is_empty():
-			return result("怪物蓝图不存在")
+			return result(Copy.t(Copy.PLACE_BLUEPRINT_MISSING))
 		if str(bp_item.get("status", "")) != "available":
-			return result("该蓝图已使用或正在建造中")
+			return result(Copy.t(Copy.PLACE_BLUEPRINT_USED))
 		shape = str(bp_item.shape)
 		cost = int(bp_item.cost)
 		if not rules.shapes.has(shape) or not cmd.get("anchor") is Vector2i:
-			return result("建筑形状或位置无效")
+			return result(Copy.t(Copy.PLACE_SHAPE_OR_POS_INVALID))
 	else:
 		if not cmd.get("shape") is String:
-			return result("缺少建筑类型或形状")
+			return result(Copy.t(Copy.PLACE_BUILD_ARGS_MISSING))
 		if type == "CORE" or not rules.buildings.has(type):
-			return result("该建筑不可放置")
+			return result(Copy.t(Copy.PLACE_BUILDING_FORBIDDEN))
 		var definition: Dictionary = rules.buildings[type]
 		shape = cmd.shape
 		cost = int(definition.cost)
@@ -105,27 +106,27 @@ static func preview_place(state: Dictionary, rules: Dictionary, bounds: Rect2i, 
 		if type == "MINE" and allowed_shapes.is_empty() and state.has("mine_shapes"):
 			allowed_shapes = state.mine_shapes
 		if not allowed_shapes.has(shape) or not cmd.get("anchor") is Vector2i:
-			return result("建筑形状或位置无效")
+			return result(Copy.t(Copy.PLACE_SHAPE_OR_POS_INVALID))
 	if not cmd.get("rotation") is int or cmd.rotation < 0 or cmd.rotation > 3 or not cmd.get("mirror") is bool:
-		return result("建筑朝向无效")
+		return result(Copy.t(Copy.PLACE_ROTATION_INVALID))
 	var cells := Grid.footprint(rules.shapes[shape], cmd.anchor, cmd.rotation, cmd.mirror)
 	if cmd.op == "move":
 		var index := index_of(state.buildings, id)
 		if index < 0:
-			return result("建筑不存在", cells)
+			return result(Copy.t(Copy.BUILDING_MISSING), cells)
 		var source: Dictionary = state.buildings[index]
 		if source.type != type or source.shape != shape:
-			return result("搬迁时不可更换建筑种类或形状", cells)
+			return result(Copy.t(Copy.PLACE_MOVE_TYPE_LOCKED), cells)
 	var taken := occupied(state, id if cmd.op == "move" else -1)
 	for cell in cells:
 		if not bounds.has_point(cell):
-			return result("建筑超出边界", cells)
+			return result(Copy.t(Copy.PLACE_OUT_OF_BOUNDS), cells)
 		if cmd.op != "debug_build" and not state.dug.has(cell):
-			return result("请先挖掘地块", cells)
+			return result(Copy.t(Copy.PLACE_NEED_DUG_CELL), cells)
 		if state.terrain.get(cell, 1) == 0:
-			return result("黑曜石不可挖掘", cells)
+			return result(Copy.t(Copy.PLACE_OBSIDIAN_BLOCKED), cells)
 		if taken.has(cell):
-			return result("地块已占用或预留", cells)
+			return result(Copy.t(Copy.PLACE_CELL_OCCUPIED), cells)
 	var extra := {}
 	if is_bp:
 		extra = {
@@ -153,12 +154,12 @@ static func preview_place(state: Dictionary, rules: Dictionary, bounds: Rect2i, 
 		affected.append_array(item.cells)
 	if not Layout.disconnected([candidate], [], roads).is_empty():
 		affected.append_array(cells)
-		var reason := "新建筑无法到达核心" if cmd.op != "move" else "搬迁后建筑无法到达核心"
+		var reason := Copy.t(Copy.PLACE_NEW_UNREACHABLE) if cmd.op != "move" else Copy.t(Copy.PLACE_MOVE_UNREACHABLE)
 		if affected.size() > cells.size():
-			reason += "，且会切断已有建筑的通路"
+			reason += Copy.t(Copy.PLACE_CUTS_PATH_SUFFIX)
 		return result(reason, cells, affected, extra)
 	if not affected.is_empty():
-		return result("会切断已有建筑的通路", cells, affected, extra)
+		return result(Copy.t(Copy.PLACE_CUTS_PATH), cells, affected, extra)
 	if cmd.op == "build" and cost > maxi(0, state.gold):
-		return result("可用金币不足", cells, [], extra)
+		return result(Copy.t(Copy.GOLD_NOT_ENOUGH), cells, [], extra)
 	return result("", cells, [], extra)

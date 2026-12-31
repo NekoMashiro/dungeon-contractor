@@ -1,5 +1,6 @@
 extends RefCounted
 ## Read-only pre-battle forecast. Uses the same combat rules as the official fight.
+const Copy = preload("res://copy.gd")
 
 const Army = preload("res://domain/army/army.gd")
 const Combat = preload("res://domain/combat/battle.gd")
@@ -32,7 +33,7 @@ static func predict_battle(state: Dictionary, rules: Dictionary, options: Dictio
 		return result
 	if Army.nonempty_count(state.squads) == 0:
 		result.status = "empty"
-		result.title = "尚未编组 · 当前无法守住" if setup.mode == "invasion" else "尚未编组 · 无法出征"
+		result.title = Copy.t(Copy.ORACLE_EMPTY_CANNOT_HOLD) if setup.mode == "invasion" else Copy.t(Copy.ORACLE_EMPTY_CANNOT_RAID)
 		return result
 	var want_detail := bool(options.get("detail", false))
 	var cache_key := str(result.key)
@@ -47,7 +48,7 @@ static func predict_battle(state: Dictionary, rules: Dictionary, options: Dictio
 	if not outcome.ok:
 		result.status = "error"
 		result.reason = outcome.reason
-		result.title = "无法预测"
+		result.title = Copy.t(Copy.CANNOT_PREDICT)
 		return result
 	result.won = outcome.won
 	result.remaining = outcome.remaining
@@ -56,11 +57,11 @@ static func predict_battle(state: Dictionary, rules: Dictionary, options: Dictio
 	result.monster_max = fought.max_hp
 	if outcome.won:
 		result.title = _win_title(fought.hp, fought.max_hp)
-		result.summary = "怪物剩余 %d 生命" % fought.hp
+		result.summary = Copy.t(Copy.ORACLE_MONSTER_HP_LEFT) % fought.hp
 	else:
 		result.title = _loss_title(outcome.remaining, outcome.initial)
-		var foe := "守军" if setup.mode == "camp" else "勇者"
-		result.summary = "%s剩余 %d 生命" % [foe, outcome.remaining]
+		var foe := Copy.t(Copy.GARRISON) if setup.mode == "camp" else Copy.t(Copy.HERO)
+		result.summary = Copy.t(Copy.ORACLE_SIDE_HP_LEFT) % [foe, outcome.remaining]
 	result["_detail"] = _detail_of(outcome, rules)
 	if _cache.size() >= CACHE_LIMIT:
 		_cache.clear()
@@ -126,22 +127,22 @@ static func _detail_of(outcome: Dictionary, rules: Dictionary) -> Array:
 			var left := int(event.get("hp", 0))
 			var tags: Array = []
 			if bool(event.get("ambush", false)):
-				tags.append("伏击")
+				tags.append(Copy.t(Copy.AMBUSH))
 			if bool(event.get("crit", false)):
-				tags.append("暴击")
+				tags.append(Copy.t(Copy.CRIT))
 			if bool(event.get("ethereal_blocked", false)):
-				tags.append("虚无免疫")
+				tags.append(Copy.t(Copy.ORACLE_ETHEREAL_IMMUNE))
 			if int(event.get("armor_lost", 0)) > 0:
-				tags.append("破甲 -%d" % int(event.get("armor_lost", 0)))
+				tags.append(Copy.t(Copy.ORACLE_ARMOR_BREAK) % int(event.get("armor_lost", 0)))
 			if int(event.get("delay_ms", 0)) > 0:
-				tags.append("眩晕 +%.1f 秒" % (float(event.get("delay_ms", 0)) / 1000.0))
+				tags.append(Copy.t(Copy.ORACLE_STUN_DELAY) % (float(event.get("delay_ms", 0)) / 1000.0))
 			if bool(event.get("death_drum", false)):
-				tags.append("战鼓")
-			var text := "%.1f 秒 %s 打 %s，%d 伤害（剩 %d）" % [float(event.get("time", 0)) / 1000.0, by, on, damage, left]
+				tags.append(Copy.t(Copy.ORACLE_WAR_DRUM))
+			var text := Copy.t(Copy.ORACLE_HIT_LINE) % [float(event.get("time", 0)) / 1000.0, by, on, damage, left]
 			if not tags.is_empty():
 				text += " · " + "、".join(tags)
 			if bool(event.get("killed", false)):
-				text += " → %s 阵亡" % on
+				text += Copy.t(Copy.ORACLE_HIT_KILL) % on
 				kills.append({"time": int(event.get("time", 0)), "side": 1 - side, "type": on})
 			log.append({"time": int(event.get("time", 0)), "kind": "attack", "text": text})
 			if hits.size() < 40:
@@ -178,19 +179,19 @@ static func _relic_name(relic_id: String, rules: Dictionary) -> String:
 static func _opening_text(event: Dictionary, rules: Dictionary) -> String:
 	var rid := str(event.get("relic", ""))
 	var side := int(event.get("side", 0))
-	var who := "我方" if side == 0 else "敌方"
+	var who := Copy.t(Copy.ALLY) if side == 0 else Copy.t(Copy.ENEMY)
 	var head := "%s【%s】" % [who, _relic_name(rid, rules)]
 	var parts: Array = []
 	if event.has("delay_ms"):
-		parts.append("眩晕 %d 个目标 %.1f 秒" % [event.get("targets", []).size(), float(event.get("delay_ms", 0)) / 1000.0])
+		parts.append(Copy.t(Copy.ORACLE_STUN_TARGETS) % [event.get("targets", []).size(), float(event.get("delay_ms", 0)) / 1000.0])
 	for key in ["armor_delta", "attack_delta"]:
 		if int(event.get(key, 0)) != 0:
-			var label := "护甲" if key == "armor_delta" else "攻击"
-			parts.append("%s %+d（%d 个目标）" % [label, int(event.get(key, 0)), event.get("targets", []).size()])
+			var label := Copy.t(Copy.ARMOR) if key == "armor_delta" else Copy.t(Copy.ATTACK)
+			parts.append(Copy.t(Copy.ORACLE_STAT_DELTA) % [label, int(event.get(key, 0)), event.get("targets", []).size()])
 	if event.has("hp_pct"):
-		parts.append("按 %d%% 复制 %s 上场" % [int(event.get("hp_pct", 0)), str(event.get("type", ""))])
+		parts.append(Copy.t(Copy.ORACLE_MIRROR_SPAWN) % [int(event.get("hp_pct", 0)), str(event.get("type", ""))])
 	if event.has("damage_pct") and event.has("actors"):
-		parts.append("%d 个后排立刻攻击（%d%% 伤害）" % [event.get("actors", []).size(), int(event.get("damage_pct", 0))])
+		parts.append(Copy.t(Copy.ORACLE_BACKLINE_VOLLEY) % [event.get("actors", []).size(), int(event.get("damage_pct", 0))])
 	if event.has("hits"):
 		var total := 0
 		var killed := 0
@@ -198,34 +199,34 @@ static func _opening_text(event: Dictionary, rules: Dictionary) -> String:
 			total += int(hit.get("damage", 0))
 			if bool(hit.get("killed", false)):
 				killed += 1
-		parts.append("命中 %d 个目标，共 %d 伤害%s" % [event.get("hits", []).size(), total, ("，%d 个阵亡" % killed) if killed > 0 else ""])
+		parts.append(Copy.t(Copy.ORACLE_MULTI_HIT) % [event.get("hits", []).size(), total, (Copy.t(Copy.ORACLE_KILLED_COUNT) % killed) if killed > 0 else ""])
 	if event.has("target") and event.has("duration_ms"):
-		parts.append("放逐 1 个目标 %.1f 秒" % (float(event.get("duration_ms", 0)) / 1000.0))
+		parts.append(Copy.t(Copy.ORACLE_BANISH_ONE) % (float(event.get("duration_ms", 0)) / 1000.0))
 	if event.has("expire_at"):
-		parts.append("镜像 %s（%d 血 / %d 攻）持续 %.1f 秒" % [str(event.get("type", "")), int(event.get("hp", 0)), int(event.get("attack", 0)), float(event.get("expire_at", 0)) / 1000.0])
+		parts.append(Copy.t(Copy.ORACLE_MIRROR_STATS) % [str(event.get("type", "")), int(event.get("hp", 0)), int(event.get("attack", 0)), float(event.get("expire_at", 0)) / 1000.0])
 	if parts.is_empty():
-		return head + "开场触发"
+		return head + Copy.t(Copy.ORACLE_OPENING_TRIGGER)
 	return head + "：" + "，".join(parts)
 
 
 static func _periodic_text(event: Dictionary, rules: Dictionary) -> String:
 	var rid := str(event.get("relic", ""))
 	var side := int(event.get("side", 0))
-	var who := "我方" if side == 0 else "敌方"
+	var who := Copy.t(Copy.ALLY) if side == 0 else Copy.t(Copy.ENEMY)
 	var name := _relic_name(rid, rules)
 	var what := str(event.get("event", ""))
 	if what == "expire":
-		return "%s【%s】镜像到期退场" % [who, name]
+		return Copy.t(Copy.ORACLE_MIRROR_EXPIRE) % [who, name]
 	if what == "return":
-		return "%s【%s】放逐结束，归队" % [who, name]
+		return Copy.t(Copy.ORACLE_BANISH_RETURN) % [who, name]
 	if event.has("heals"):
 		var total := 0
 		for heal in event.get("heals", []):
 			total += int(heal.get("amount", 0))
-		return "%s【%s】回复 %d 生命" % [who, name, total]
+		return Copy.t(Copy.ORACLE_HEAL) % [who, name, total]
 	if event.has("affected"):
-		return "%s【%s】削弱 %d 个目标" % [who, name, event.get("affected", []).size()]
-	return "%s【%s】触发" % [who, name]
+		return Copy.t(Copy.ORACLE_WEAKEN) % [who, name, event.get("affected", []).size()]
+	return Copy.t(Copy.ORACLE_TRIGGER) % [who, name]
 
 
 static func _name_at(roster: Array, side: int, index: int, rules: Dictionary = {}) -> String:
@@ -254,19 +255,19 @@ static func _fought_monsters(outcome: Dictionary) -> Dictionary:
 
 static func _win_title(hp: int, max_hp: int) -> String:
 	if max_hp <= 0:
-		return "取得胜利"
+		return Copy.t(Copy.ORACLE_WIN)
 	if hp * 5 >= max_hp * 3:
-		return "压倒性胜利"
+		return Copy.t(Copy.ORACLE_WIN_OVERWHELMING)
 	if hp * 4 <= max_hp:
-		return "惨烈胜利"
-	return "取得胜利"
+		return Copy.t(Copy.ORACLE_WIN_COSTLY)
+	return Copy.t(Copy.ORACLE_WIN)
 
 
 static func _loss_title(remaining: int, initial: int) -> String:
 	if initial <= 0:
-		return "防守失败"
+		return Copy.t(Copy.ORACLE_LOSS)
 	if remaining * 5 <= initial:
-		return "血战惜败"
+		return Copy.t(Copy.ORACLE_LOSS_NARROW)
 	if remaining * 5 >= initial * 3:
-		return "一败涂地"
-	return "防守失败"
+		return Copy.t(Copy.ORACLE_LOSS_ROUT)
+	return Copy.t(Copy.ORACLE_LOSS)

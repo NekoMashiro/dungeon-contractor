@@ -1,5 +1,6 @@
 extends Control
 ## Playback reads a combat trace. Animation time never feeds back into game state.
+const Copy = preload("res://copy.gd")
 ## Demo-minimal visual cues: clear badges, dimmed banished units, concise floating text, unified timeline log.
 signal finished()
 
@@ -170,19 +171,19 @@ func _relic_name(rid: String) -> String:
 
 
 func _format_targets(target_side: int, indices: Array, allow_all_label := false) -> String:
-	var side_tag := "我方" if target_side == 0 else "敌方"
+	var side_tag := Copy.t(Copy.ALLY) if target_side == 0 else Copy.t(Copy.ENEMY)
 	var valid: Array[int] = []
 	for raw in indices:
 		var idx := int(raw)
 		if idx >= 0 and idx < teams[target_side].size() and not valid.has(idx):
 			valid.append(idx)
 	if valid.is_empty():
-		return "%s目标" % side_tag
+		return Copy.t(Copy.REPLAY_SIDE_TARGET) % side_tag
 	if valid.size() == 1:
 		return "%s%s" % [side_tag, _name_of(target_side, valid[0])]
 	if allow_all_label and valid.size() >= teams[target_side].size():
-		return "%s全体(%d)" % [side_tag, valid.size()]
-	return "%s%s等 %d 名" % [side_tag, _name_of(target_side, valid[0]), valid.size()]
+		return Copy.t(Copy.REPLAY_SIDE_ALL) % [side_tag, valid.size()]
+	return Copy.t(Copy.REPLAY_SIDE_MULTI) % [side_tag, _name_of(target_side, valid[0]), valid.size()]
 
 
 func _flash_unit(uid: int, time_ms: int, tag: String, amount := 0, heal := 0, armor_lost := 0, delay_ms := 0) -> void:
@@ -212,7 +213,7 @@ func _apply_opening(e: Dictionary) -> void:
 	var side := int(e.get("side", 0))
 	var foe := 1 - side
 	var rname := _relic_name(rid)
-	var side_label := "我方" if side == 0 else "敌方"
+	var side_label := Copy.t(Copy.ALLY) if side == 0 else Copy.t(Copy.ENEMY)
 	match rid:
 		"SHOP_STEEL_SHIELD":
 			var sh := _mirror_shift(side)
@@ -233,7 +234,7 @@ func _apply_opening(e: Dictionary) -> void:
 					var lost := mini(int(armor[uid]), maxi(0, -delta))
 					armor[uid] = maxi(0, int(armor[uid]) + delta)
 					if lost > 0:
-						_flash_unit(uid, 0, "破甲", 0, 0, lost)
+						_flash_unit(uid, 0, Copy.t(Copy.ARMOR_BREAK), 0, 0, lost)
 					hit_indices.append(ti)
 			var ally_sh := _mirror_shift(side)
 			var atk_delta := int(e.get("attack_delta", 0))
@@ -244,7 +245,7 @@ func _apply_opening(e: Dictionary) -> void:
 					var uid: int = teams[side][ti].id
 					attack[uid] = int(attack[uid]) + atk_delta
 					ally_indices.append(ti)
-			var note := "敌护甲 %d · %s攻 +%d" % [delta, _format_targets(side, ally_indices, false), atk_delta] if (atk_delta > 0 and not ally_indices.is_empty()) else "开场护甲 %d" % delta
+			var note := Copy.t(Copy.REPLAY_WEDGE_NOTE) % [delta, _format_targets(side, ally_indices, false), atk_delta] if (atk_delta > 0 and not ally_indices.is_empty()) else Copy.t(Copy.REPLAY_OPENING_ARMOR) % delta
 			log_entries.append({
 				"time": 0, "side": side, "actor": "%s【%s】" % [side_label, rname],
 				"target": _format_targets(foe, hit_indices, false),
@@ -275,14 +276,14 @@ func _apply_opening(e: Dictionary) -> void:
 					total_dmg += dmg
 					if bool(h.get("killed", false)):
 						kills += 1
-					_flash_unit(uid, 0, "碎甲", dmg, 0, alost)
+					_flash_unit(uid, 0, Copy.t(Copy.REPLAY_SHATTER), dmg, 0, alost)
 			var direct_dmg := int(e.get("direct_damage", 0))
 			log_entries.append({
 				"time": 0, "side": side, "actor": "%s【%s】" % [side_label, rname],
 				"target": _format_targets(foe, hit_indices, false),
 				"dmg": str(total_dmg) if not cannon_hits.is_empty() else "-",
 				"hp": "-",
-				"note": "护甲 %d · 直伤 %d" % [delta, direct_dmg] if direct_dmg > 0 else "开场护甲 %d" % delta,
+				"note": Copy.t(Copy.REPLAY_SHATTER_NOTE) % [delta, direct_dmg] if direct_dmg > 0 else Copy.t(Copy.REPLAY_OPENING_ARMOR) % delta,
 				"killed": kills > 0,
 			})
 		"SHOP_WHETSTONE", "RUIN_ECHO_BELL":
@@ -304,7 +305,7 @@ func _apply_opening(e: Dictionary) -> void:
 		"CAMP_WAR_CRY":
 			var dur_ms := int(e.get("duration_ms", 2000))
 			var bonus := int(e.get("attack_delta", 20))
-			log_entries.append({"time": 0, "side": side, "actor": "%s【%s】" % [side_label, rname], "target": "%s全队" % side_label, "dmg": "-", "hp": "-", "note": "开战 %.1f 秒内攻击 +%d" % [float(dur_ms) / 1000.0, bonus], "killed": false})
+			log_entries.append({"time": 0, "side": side, "actor": "%s【%s】" % [side_label, rname], "target": Copy.t(Copy.REPLAY_SIDE_TEAM) % side_label, "dmg": "-", "hp": "-", "note": Copy.t(Copy.REPLAY_WARCRY_NOTE) % [float(dur_ms) / 1000.0, bonus], "killed": false})
 		"SHOP_DUST_TRAP":
 			var sh := _mirror_shift(foe)
 			var delay := int(e.get("delay_ms", 0))
@@ -314,12 +315,12 @@ func _apply_opening(e: Dictionary) -> void:
 				if ti < teams[foe].size():
 					var uid: int = teams[foe][ti].id
 					delays[uid] = int(delays.get(uid, 0)) + delay
-					_flash_unit(uid, 0, "沙尘", 0, 0, 0, delay)
+					_flash_unit(uid, 0, Copy.t(Copy.REPLAY_DUST), 0, 0, 0, delay)
 					hit_indices.append(ti)
 			log_entries.append({
 				"time": 0, "side": side, "actor": "%s【%s】" % [side_label, rname],
 				"target": _format_targets(foe, hit_indices, true),
-				"dmg": "-", "hp": "-", "note": "首次攻击延后 %s 秒" % HoverDetail.seconds_text(delay), "killed": false,
+				"dmg": "-", "hp": "-", "note": Copy.t(Copy.REPLAY_FIRST_HIT_DELAY) % HoverDetail.seconds_text(delay), "killed": false,
 			})
 		"CAMP_BOULDER_TOSS":
 			var sh := _mirror_shift(foe)
@@ -330,19 +331,19 @@ func _apply_opening(e: Dictionary) -> void:
 				if ti < teams[foe].size():
 					var uid: int = teams[foe][ti].id
 					delays[uid] = int(delays.get(uid, 0)) + delay
-					_flash_unit(uid, 0, "眩晕", 0, 0, 0, delay)
+					_flash_unit(uid, 0, Copy.t(Copy.STUN), 0, 0, 0, delay)
 					hit_indices.append(ti)
 			log_entries.append({
 				"time": 0, "side": side, "actor": "%s【%s】" % [side_label, rname],
 				"target": _format_targets(foe, hit_indices, false),
-				"dmg": "-", "hp": "-", "note": "眩晕 %s 秒" % HoverDetail.seconds_text(delay), "killed": false,
+				"dmg": "-", "hp": "-", "note": Copy.t(Copy.REPLAY_STUN_SECONDS) % HoverDetail.seconds_text(delay), "killed": false,
 			})
 		"RUIN_TWIN_MIRROR":
 			log_entries.append({
 				"time": 0, "side": side, "actor": "%s【%s】" % [side_label, rname],
 				"target": _format_targets(side, [0], false),
 				"dmg": "-", "hp": str(int(e.get("hp", 0))),
-				"note": "生成 25%% 镜像（持续 %.1f 秒）" % (float(e.get("expire_at", 2000)) / 1000.0), "killed": false,
+				"note": Copy.t(Copy.REPLAY_MIRROR_SPAWN) % (float(e.get("expire_at", 2000)) / 1000.0), "killed": false,
 			})
 		"SHOP_FIREBALL_TRAP":
 			var fb_hits: Array = e.get("hits", [])
@@ -365,10 +366,10 @@ func _apply_opening(e: Dictionary) -> void:
 						kills += 1
 					hit_indices.append(tidx)
 					dmg_parts.append(str(dmg))
-					_flash_unit(uid, 0, "火球", dmg)
+					_flash_unit(uid, 0, Copy.t(Copy.REPLAY_FIREBALL), dmg)
 			if not hit_indices.is_empty():
 				var hp_str := str(hp[teams[foe][hit_indices[0]].id]) if hit_indices.size() == 1 else "-"
-				var note_str := "开场直伤（无视护甲）" if hit_indices.size() == 1 else "各受 25%% 直伤（%s）" % "/".join(dmg_parts)
+				var note_str := Copy.t(Copy.REPLAY_OPENING_TRUE_DAMAGE) if hit_indices.size() == 1 else Copy.t(Copy.REPLAY_FIREBALL_NOTE) % "/".join(dmg_parts)
 				log_entries.append({
 					"time": 0, "side": side, "actor": "%s【%s】" % [side_label, rname],
 					"target": _format_targets(foe, hit_indices, false),
@@ -379,12 +380,12 @@ func _apply_opening(e: Dictionary) -> void:
 			if tidx < teams[foe].size():
 				var uid: int = teams[foe][tidx].id
 				banished[uid] = true
-				_flash_unit(uid, 0, "放逐")
+				_flash_unit(uid, 0, Copy.t(Copy.REPLAY_BANISH))
 				log_entries.append({
 					"time": 0, "side": side, "actor": "%s【%s】" % [side_label, rname],
 					"target": _format_targets(foe, [tidx], false),
 					"dmg": "-", "hp": str(hp[uid]),
-					"note": "放逐 %.1f 秒（暂停计时）" % (float(e.get("duration_ms", 6000)) / 1000.0), "killed": false,
+					"note": Copy.t(Copy.REPLAY_BANISH_NOTE) % (float(e.get("duration_ms", 6000)) / 1000.0), "killed": false,
 				})
 		"RUIN_ASH_BATTERY":
 			var ash_hits: Array = e.get("hits", [])
@@ -403,16 +404,16 @@ func _apply_opening(e: Dictionary) -> void:
 					if bool(h.get("killed", false)):
 						kills += 1
 					hit_indices.append(tidx)
-					_flash_unit(uid, 0, "炮阵", dmg)
+					_flash_unit(uid, 0, Copy.t(Copy.REPLAY_CANNON), dmg)
 			log_entries.append({
 				"time": 0, "side": side, "actor": "%s【%s】" % [side_label, rname],
 				"target": _format_targets(foe, hit_indices, true),
-				"dmg": str(total_dmg), "hp": "-", "note": "全体开场炮击", "killed": kills > 0,
+				"dmg": str(total_dmg), "hp": "-", "note": Copy.t(Copy.REPLAY_CANNON_NOTE), "killed": kills > 0,
 			})
 		"SHOP_HASTE_CHARM":
 			var haste_actors: Array = e.get("actors", [])
 			var dmg_pct := int(e.get("damage_pct", 100))
-			var haste_note := "0 秒首击（生命伤害 %d%%）" % dmg_pct if dmg_pct != 100 else "0 秒立即触发首击"
+			var haste_note := Copy.t(Copy.REPLAY_ZERO_FIRST_HIT) % dmg_pct if dmg_pct != 100 else Copy.t(Copy.REPLAY_ZERO_TRIGGER)
 			log_entries.append({
 				"time": 0, "side": side, "actor": "%s【%s】" % [side_label, rname],
 				"target": _format_targets(side, haste_actors, false),
@@ -425,7 +426,7 @@ func _apply_periodic(e: Dictionary) -> void:
 	var rid := str(e.get("relic", ""))
 	var side := int(e.get("side", 0))
 	var foe := 1 - side
-	var side_label := "我方" if side == 0 else "敌方"
+	var side_label := Copy.t(Copy.ALLY) if side == 0 else Copy.t(Copy.ENEMY)
 	match rid:
 		"RUIN_TWIN_MIRROR":
 			var idx := int(e.get("index", 0))
@@ -433,15 +434,15 @@ func _apply_periodic(e: Dictionary) -> void:
 				var uid: int = teams[side][idx].id
 				hp[uid] = 0
 				expired_mirror[uid] = true
-				_flash_unit(uid, t, "镜像消散")
-				log_entries.append({"time": t, "side": side, "actor": "%s【双生镜】" % side_label, "target": _format_targets(side, [idx], false), "dmg": "-", "hp": "0", "note": "镜像到期退场", "killed": false})
+				_flash_unit(uid, t, Copy.t(Copy.REPLAY_MIRROR_FADE))
+				log_entries.append({"time": t, "side": side, "actor": Copy.t(Copy.REPLAY_TWIN_MIRROR) % side_label, "target": _format_targets(side, [idx], false), "dmg": "-", "hp": "0", "note": Copy.t(Copy.REPLAY_MIRROR_EXPIRE), "killed": false})
 		"RUIN_BANISH_SEAL":
 			var idx := int(e.get("index", 0))
 			if idx < teams[side].size():
 				var uid: int = teams[side][idx].id
 				banished[uid] = false
-				_flash_unit(uid, t, "归位")
-				log_entries.append({"time": t, "side": side, "actor": "【放逐门印】", "target": _format_targets(side, [idx], false), "dmg": "-", "hp": str(hp[uid]), "note": "放逐结束归回原位", "killed": false})
+				_flash_unit(uid, t, Copy.t(Copy.REPLAY_RETURN_SLOT))
+				log_entries.append({"time": t, "side": side, "actor": Copy.t(Copy.REPLAY_BANISH_MARK), "target": _format_targets(side, [idx], false), "dmg": "-", "hp": str(hp[uid]), "note": Copy.t(Copy.REPLAY_BANISH_RETURN), "killed": false})
 		"CAMP_FLESH_SURGE":
 			var heals: Array = e.get("heals", [])
 			if not heals.is_empty():
@@ -457,7 +458,7 @@ func _apply_periodic(e: Dictionary) -> void:
 						heal_indices.append(idx)
 						_flash_unit(uid, t, "", 0, amt)
 				if total_h > 0:
-					log_entries.append({"time": t, "side": side, "actor": "%s【腐肉回涌】" % side_label, "target": _format_targets(side, heal_indices, true), "dmg": "+%d" % total_h, "hp": "-", "note": "定时回复最大生命 1%", "killed": false})
+					log_entries.append({"time": t, "side": side, "actor": Copy.t(Copy.REPLAY_FLESH_SURGE) % side_label, "target": _format_targets(side, heal_indices, true), "dmg": "+%d" % total_h, "hp": "-", "note": Copy.t(Copy.REPLAY_REGEN_NOTE), "killed": false})
 		"CAMP_MIASMA":
 			var affected: Array = e.get("affected", [])
 			if not affected.is_empty():
@@ -468,8 +469,8 @@ func _apply_periodic(e: Dictionary) -> void:
 						var uid: int = teams[foe][idx].id
 						attack[uid] = int(a.get("attack", attack[uid]))
 						aff_indices.append(idx)
-						_flash_unit(uid, t, "攻-1")
-				log_entries.append({"time": t, "side": side, "actor": "%s【蚀力瘴毒】" % side_label, "target": _format_targets(foe, aff_indices, true), "dmg": "-", "hp": "-", "note": "全体攻击 -1", "killed": false})
+						_flash_unit(uid, t, Copy.t(Copy.REPLAY_ATTACK_MINUS_ONE))
+				log_entries.append({"time": t, "side": side, "actor": Copy.t(Copy.REPLAY_MIASMA) % side_label, "target": _format_targets(foe, aff_indices, true), "dmg": "-", "hp": "-", "note": Copy.t(Copy.REPLAY_TEAM_ATTACK_DOWN), "killed": false})
 
 
 func _apply_attack(event: Dictionary) -> void:
@@ -500,23 +501,23 @@ func _apply_attack(event: Dictionary) -> void:
 	var tags := PackedStringArray()
 	var flash_tag := ""
 	if bool(event.get("haste_charm", false)):
-		tags.append("加速首击")
+		tags.append(Copy.t(Copy.REPLAY_HASTE_FIRST))
 	if bool(event.get("death_drum", false)):
-		tags.append("绝响")
-		flash_tag = "绝响"
+		tags.append(Copy.t(Copy.REPLAY_LAST_WORD))
+		flash_tag = Copy.t(Copy.REPLAY_LAST_WORD)
 	if bool(event.get("ambush", false)):
-		tags.append("偷袭破甲")
-		if flash_tag.is_empty(): flash_tag = "偷袭"
+		tags.append(Copy.t(Copy.REPLAY_AMBUSH_BREAK))
+		if flash_tag.is_empty(): flash_tag = Copy.t(Copy.REPLAY_AMBUSH)
 	if bool(event.get("crit", false)):
-		tags.append("深海暴击")
-		if flash_tag.is_empty(): flash_tag = "暴击"
+		tags.append(Copy.t(Copy.REPLAY_DEEP_CRIT))
+		if flash_tag.is_empty(): flash_tag = Copy.t(Copy.CRIT)
 	if bool(event.get("ethereal_blocked", false)):
-		tags.append("飘渺免伤")
-		flash_tag = "免伤"
+		tags.append(Copy.t(Copy.REPLAY_ETHEREAL))
+		flash_tag = Copy.t(Copy.REPLAY_IMMUNE)
 	if lost > 0:
-		tags.append("护甲 -%d（%d→%d）" % [lost, armor_rem + lost, armor_rem])
+		tags.append(Copy.t(Copy.REPLAY_ARMOR_DELTA) % [lost, armor_rem + lost, armor_rem])
 	if delay > 0:
-		tags.append("延后 %s 秒" % HoverDetail.seconds_text(delay))
+		tags.append(Copy.t(Copy.REPLAY_DELAY_SECONDS) % HoverDetail.seconds_text(delay))
 
 	_flash_unit(target, t, flash_tag, int(event.damage), 0, lost, delay)
 	log_entries.append({
@@ -547,25 +548,25 @@ func _update_detail(dt: float) -> void:
 				var definition: Dictionary = rules.monsters.get(unit.type, unit) if side == 0 else _enemy_def(unit.type)
 				lines.append_array(HoverDetail.ability_lines(definition))
 				if bool(unit.get("is_mirror", false)):
-					lines.append("双生镜镜像（不触发绝响）")
+					lines.append(Copy.t(Copy.REPLAY_MIRROR_NO_LAST_WORD))
 				if bool(banished.get(unit.id, false)):
-					lines.append("放逐中：暂离战场、计时暂停")
+					lines.append(Copy.t(Copy.REPLAY_BANISHED_HINT))
 				if side == 1 and int(unit.initial) < int(unit.max_hp):
-					lines.append("本场入场{hp} %d" % int(unit.initial))
+					lines.append(Copy.t(Copy.REPLAY_ENTRY_HP) % int(unit.initial))
 				var base_armor := int(unit.get("base_armor", unit.armor))
 				if int(armor[unit.id]) != base_armor:
-					lines.append("本场护甲：%d → %d" % [base_armor, int(armor[unit.id])])
+					lines.append(Copy.t(Copy.REPLAY_ARMOR_CHANGE) % [base_armor, int(armor[unit.id])])
 				if delays.has(unit.id):
-					lines.append("本场攻击累计延后 %s 秒" % HoverDetail.seconds_text(delays[unit.id]))
+					lines.append(Copy.t(Copy.REPLAY_TOTAL_DELAY) % HoverDetail.seconds_text(delays[unit.id]))
 				if last_targets.has(unit.id):
-					lines.append("上次命中站位：%s" % "、".join(last_targets[unit.id]))
+					lines.append(Copy.t(Copy.REPLAY_LAST_HIT_SLOT) % "、".join(last_targets[unit.id]))
 				if bool(expired_mirror.get(unit.id, false)):
-					lines.append("镜像已到期消散")
+					lines.append(Copy.t(Copy.REPLAY_MIRROR_GONE))
 				elif current == 0:
-					lines.append("已阵亡")
+					lines.append(Copy.t(Copy.REPLAY_ALREADY_DEAD))
 				elif clock >= float(encounter.duration):
-					lines.append("本场战斗已结束")
-				detail.offer("unit:%d" % unit.id, mouse, "%s · 第 %d 位" % [_name_of(side, index), index + 1], lines, dt)
+					lines.append(Copy.t(Copy.REPLAY_BATTLE_OVER))
+				detail.offer("unit:%d" % unit.id, mouse, Copy.t(Copy.REPLAY_SIDE_SLOT) % [_name_of(side, index), index + 1], lines, dt)
 				return
 	detail.clear()
 
@@ -659,27 +660,27 @@ func _draw() -> void:
 	var is_camp := str(result.get("mode", "invasion")) == "camp"
 	var title_str := ""
 	if is_camp:
-		var camp_name := str(rules.get("camps", {}).get(str(result.get("camp_id", "")), {}).get("name", "远古营地"))
-		title_str = "远古营地出征    /    %s" % camp_name
+		var camp_name := str(rules.get("camps", {}).get(str(result.get("camp_id", "")), {}).get("name", Copy.t(Copy.ANCIENT_CAMP)))
+		title_str = Copy.t(Copy.REPLAY_CAMP_TITLE) % camp_name
 		_text(32, 53, title_str, 25, GOLD)
-		_button("skip", 1236, 23, 172, "返回地下城" if ended else "跳过演出", true)
+		_button("skip", 1236, 23, 172, Copy.t(Copy.BACK_TO_DUNGEON) if ended else Copy.t(Copy.REPLAY_SKIP), true)
 	else:
-		title_str = "第 %d 年    /    勇者入侵" % result.year
+		title_str = Copy.t(Copy.REPLAY_INVASION_TITLE) % result.year
 		_text(32, 53, title_str, 25, GOLD)
-		_button("skip", 1236, 23, 172, "查看年报" if ended else "跳过演出", true)
+		_button("skip", 1236, 23, 172, Copy.t(Copy.REPLAY_VIEW_REPORT) if ended else Copy.t(Copy.REPLAY_SKIP), true)
 	var sub_x := maxi(352, 64 + ceili(FACE.get_string_size(title_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 25).x))
 	var p_relics := battle_relics()
-	_button("relics", 726, 23, 126, "遗物 (%d)" % p_relics.size(), relics_open)
+	_button("relics", 726, 23, 126, Copy.t(Copy.PREPARE_RELIC_COUNT) % p_relics.size(), relics_open)
 	if encounter.is_empty():
-		_text(0, 432, "无可出战小队", 36, RED, 1440)
-		_text(0, 480, "未编组的怪物不参与防守。", 20, SUB, 1440)
+		_text(0, 432, Copy.t(Copy.REPLAY_NO_SQUAD), 36, RED, 1440)
+		_text(0, 480, Copy.t(Copy.REPLAY_UNASSIGNED_SKIP), 20, SUB, 1440)
 	else:
 		if result.encounters.size() == 1:
-			_text(sub_x, 51, "营地清理战" if is_camp else "本场防御", 20)
+			_text(sub_x, 51, Copy.t(Copy.REPLAY_CAMP_FIGHT) if is_camp else Copy.t(Copy.REPLAY_THIS_DEFENSE), 20)
 		else:
-			_text(sub_x, 51, "第 %d / %d 场    ·    第 %d 小队" % [round_index + 1, result.encounters.size(), encounter.index + 1], 20)
+			_text(sub_x, 51, Copy.t(Copy.REPLAY_FIGHT_INDEX) % [round_index + 1, result.encounters.size(), encounter.index + 1], 20)
 		if not ended:
-			_button("pause", 866, 23, 92, "继续" if paused else "暂停")
+			_button("pause", 866, 23, 92, Copy.t(Copy.CONTINUE_ACTION) if paused else Copy.t(Copy.PAUSE))
 		for i in 3:
 			var rate := 1 << i
 			_button(str(rate), 973 + 80 * i, 23, 66, "%dx" % rate, speed == rate)
@@ -691,15 +692,15 @@ func _draw() -> void:
 		areas.clear()
 		unit_areas.clear()
 		var e_relics: Array = result.get("enemy_relics", [])
-		var sub := "仅展示本场开战前我方生效遗物（不含战后战利品）；查看期间自动暂停播放。"
+		var sub := Copy.t(Copy.REPLAY_RELIC_HINT)
 		if not e_relics.is_empty():
 			var enames: Array = []
 			for erid in e_relics:
 				enames.append("【%s】" % _relic_name(str(erid)))
-			sub = "本场开战前我方生效遗物（不含战利品） · 敌方遗物：" + "、".join(enames)
+			sub = Copy.t(Copy.REPLAY_RELIC_HEADER) + "、".join(enames)
 		RelicsPanel.draw_modal(
 			self, p_relics, rules, areas, pointer, relics_page, {},
-			"本场我方遗物（%d 件）" % p_relics.size(), sub, "close_relics", "relics_page"
+			Copy.t(Copy.REPLAY_ALLY_RELICS) % p_relics.size(), sub, "close_relics", "relics_page"
 		)
 
 
@@ -719,17 +720,17 @@ func _arena() -> void:
 	_box(24, 337, 1392 * time / maxf(1.0, float(encounter.duration)), 4, GOLD)
 	_box(555, 313, 330, 51, INK)
 	var is_camp := str(result.get("mode", "invasion")) == "camp"
-	var status := "暂停" if paused else "交战中"
+	var status := Copy.t(Copy.PAUSE) if paused else Copy.t(Copy.REPLAY_FIGHTING)
 	if time >= float(encounter.duration):
 		if is_camp:
-			status = "清理成功" if encounter.won else "出征失败"
+			status = Copy.t(Copy.REPLAY_CAMP_WON) if encounter.won else Copy.t(Copy.REPLAY_CAMP_LOST)
 		else:
-			status = "防守成功" if encounter.won else ("防守失败" if ended or result.encounters.size() == 1 else "小队全灭")
-	_text(555, 346, "%s    /    %.2f 秒" % [status, time / 1000.0], 20, GOLD, 330)
-	_text(40, 130, "营地守军    /    敌方" if is_camp else "勇者    /    入侵方", 17, RED)
-	_text(40, 413, "出征队伍    /    我方" if is_camp else "怪物    /    防守方", 17, MINT)
-	_text(1066, 130, "普通攻击优先打前排，遗物与技能可改变目标。", 16, SUB)
-	_text(1115, 413, "阵型按小队内站位从左到右排列", 16, SUB)
+			status = Copy.t(Copy.REPLAY_DEFENSE_WON) if encounter.won else (Copy.t(Copy.ORACLE_LOSS) if ended or result.encounters.size() == 1 else Copy.t(Copy.REPLAY_SQUAD_WIPED))
+	_text(555, 346, Copy.t(Copy.REPLAY_RESULT_TIME) % [status, time / 1000.0], 20, GOLD, 330)
+	_text(40, 130, Copy.t(Copy.REPLAY_CAMP_ENEMY_LABEL) if is_camp else Copy.t(Copy.REPLAY_HERO_INVADER_LABEL), 17, RED)
+	_text(40, 413, Copy.t(Copy.REPLAY_RAID_ALLY_LABEL) if is_camp else Copy.t(Copy.REPLAY_DEFENDER_LABEL), 17, MINT)
+	_text(1066, 130, Copy.t(Copy.REPLAY_TARGET_HINT), 16, SUB)
+	_text(1115, 413, Copy.t(Copy.REPLAY_FORMATION_HINT), 16, SUB)
 
 
 func _enemy_def(type: String) -> Dictionary:
@@ -740,11 +741,11 @@ func _enemy_def(type: String) -> Dictionary:
 
 func _name_of(side: int, i: int) -> String:
 	if side < 0 or side >= teams.size() or i < 0 or i >= teams[side].size():
-		return "效果"
+		return Copy.t(Copy.EFFECT)
 	var unit: Dictionary = teams[side][i]
 	var type: String = unit.type
 	var base := str(rules.monsters.get(type, {"name": type}).name) if side == 0 else str(_enemy_def(type).get("name", type))
-	return (base + "[镜]") if bool(unit.get("is_mirror", false)) else base
+	return (base + Copy.t(Copy.REPLAY_MIRROR_TAG)) if bool(unit.get("is_mirror", false)) else base
 
 
 func _team(side: int) -> void:
@@ -799,10 +800,10 @@ func _team(side: int) -> void:
 			_text(pos.x + 8, pos.y + 47, _name_of(side, i).left(1), 28, Color(PAPER.r, PAPER.g, PAPER.b, alpha), 56)
 		if is_banished and alive:
 			_box(x + 12, y + 48, w - 24, 24, Color("#2a1e44e6"))
-			_text(x, y + 66, "放逐中", 14, VIOLET, w)
+			_text(x, y + 66, Copy.t(Copy.REPLAY_BANISHED), 14, VIOLET, w)
 		_box(x + 10, y + 101, w - 20, 6, EDGE)
 		_box(x + 10, y + 101, (w - 20) * current / maxf(1.0, float(unit.max_hp)), 6, VIOLET if is_banished else tint)
-		var state_txt := "%d / %d" % [current, int(unit.max_hp)] if alive else ("消散" if bool(expired_mirror.get(unit.id, false)) else "阵亡")
+		var state_txt := "%d / %d" % [current, int(unit.max_hp)] if alive else (Copy.t(Copy.REPLAY_FADED) if bool(expired_mirror.get(unit.id, false)) else Copy.t(Copy.KILLED))
 		_text(x, y + 126, state_txt, 14, (VIOLET if is_banished else tint) if alive else SUB, w)
 		if elapsed < 520.0 and not hit.is_empty():
 			var offset := elapsed / 50.0
@@ -822,32 +823,32 @@ func _team(side: int) -> void:
 			if not tag.is_empty() and (amt > 0 or heal_amt > 0):
 				sub_parts.append(tag)
 			if int(hit.get("armor_lost", 0)) > 0:
-				sub_parts.append("甲-%d" % int(hit.armor_lost))
+				sub_parts.append(Copy.t(Copy.REPLAY_ARMOR_MINUS) % int(hit.armor_lost))
 			if int(hit.get("delay_ms", 0)) > 0:
-				sub_parts.append("延%s秒" % HoverDetail.seconds_text(int(hit.delay_ms)))
+				sub_parts.append(Copy.t(Copy.REPLAY_DELAY_SHORT) % HoverDetail.seconds_text(int(hit.delay_ms)))
 			if not sub_parts.is_empty():
 				_text(x, hit_y - 19.0, " ".join(sub_parts), 13, VIOLET, w)
 
 
 func _log() -> void:
 	_box(24, 589, 1392, 210, PANEL)
-	_text(45, 626, "战斗日志", 20, GOLD)
-	_text(180, 625, "行动者", 16, SUB)
-	_text(388, 625, "目标", 16, SUB)
-	_text(596, 625, "伤害/治疗", 16, SUB)
-	_text(713, 625, "剩余生命", 16, SUB)
-	_text(830, 625, "效果 / 遗物", 16, SUB)
-	_text(1120, 625, "%d / %d 条" % [log_end, log_entries.size()], 16, SUB)
+	_text(45, 626, Copy.t(Copy.BATTLE_LOG), 20, GOLD)
+	_text(180, 625, Copy.t(Copy.REPLAY_ACTOR), 16, SUB)
+	_text(388, 625, Copy.t(Copy.TARGET), 16, SUB)
+	_text(596, 625, Copy.t(Copy.REPLAY_DAMAGE_HEAL), 16, SUB)
+	_text(713, 625, Copy.t(Copy.REPLAY_HP_LEFT), 16, SUB)
+	_text(830, 625, Copy.t(Copy.REPLAY_EFFECT_RELIC), 16, SUB)
+	_text(1120, 625, Copy.t(Copy.REPLAY_LOG_COUNT) % [log_end, log_entries.size()], 16, SUB)
 	if log_end > ROWS:
 		_button("earlier", 1280, 599, 52, "↑")
 	if log_end < log_entries.size():
 		_button("later", 1344, 599, 52, "↓")
 	if log_end == 0:
-		_text(44, 675, "等待首次行动", 16, SUB)
+		_text(44, 675, Copy.t(Copy.REPLAY_WAIT_FIRST), 16, SUB)
 	var y := 663
 	for i in range(maxi(0, log_end - ROWS), log_end):
 		var row: Dictionary = log_entries[i]
-		_text(45, y, "%.2f 秒" % (float(row.time) / 1000.0), 16, SUB)
+		_text(45, y, Copy.t(Copy.REPLAY_SECONDS) % (float(row.time) / 1000.0), 16, SUB)
 		_text(180, y, str(row.actor), 16, RED if int(row.side) == 1 else MINT)
 		_text(388, y, str(row.target), 16)
 		var dmg_str := str(row.dmg)
@@ -855,15 +856,15 @@ func _log() -> void:
 		_text(713, y, str(row.hp), 16)
 		_text(830, y, str(row.note), 15, VIOLET)
 		if bool(row.killed):
-			_text(1300, y, "击败", 16, RED)
+			_text(1300, y, Copy.t(Copy.REPLAY_DEFEATED), 16, RED)
 		y += 29
 	if round_index > 0:
-		_button("prev", 26, 825, 124, "上一场")
-	_button("again", 166, 825, 124, "重播本场")
+		_button("prev", 26, 825, 124, Copy.t(Copy.PREV_BATTLE))
+	_button("again", 166, 825, 124, Copy.t(Copy.REPLAY_AGAIN))
 	if round_index + 1 < result.encounters.size():
-		_button("next", 306, 825, 124, "下一场")
-	_text(520, 852, "滚轮查看已发生的行动，翻阅时暂停播放。", 17, SUB)
-	_text(1116, 852, "本场伤害    %d" % _damage(), 19, MINT)
+		_button("next", 306, 825, 124, Copy.t(Copy.NEXT_BATTLE))
+	_text(520, 852, Copy.t(Copy.REPLAY_SCROLL_HINT), 17, SUB)
+	_text(1116, 852, Copy.t(Copy.REPLAY_DAMAGE_TOTAL) % _damage(), 19, MINT)
 
 
 func _damage() -> int:
