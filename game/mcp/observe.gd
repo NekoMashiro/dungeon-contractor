@@ -640,7 +640,7 @@ static func _hero_detail(view: Dictionary, rules: Dictionary) -> Dictionary:
 			"stats": hero.stats_text,
 			"ability": hero.ability_lines,
 		})
-	return {"name": str(view.hero_lineup.get("name", "")), "heroes": heroes, "hint": "普通攻击优先打前排，技能可能改变目标。"}
+	return {"name": str(view.hero_lineup.get("name", "")), "heroes": heroes, "hint": "普通攻击优先打前排——前排就是编队数组里靠左（下标小）的那些，第 1 位最先挨打；盗贼改打生命最低，弓箭手可能波及前排多名。"}
 
 
 static func _year_report(view: Dictionary) -> Dictionary:

@@ -202,6 +202,16 @@ func _detail_and_cache() -> void:
 	var first_hit: Dictionary = detail[0].hits[0] if detail[0].hits.size() > 0 else {}
 	_check(str(first_hit.get("by", "")) != "" and str(first_hit.get("on", "")) != "",
 		"detail resolves attacker and target names")
+	var log: Array = detail[0].get("log", []) if detail.size() > 0 else []
+	_check(log.size() > 0 and str(log[0].get("text", "")).contains("秒"),
+		"detail carries a readable battle log")
+	var lost := int(detail[0].get("lost", -1)) if detail.size() > 0 else -1
+	var counted := 0
+	for kill in detail[0].get("kills", []) if detail.size() > 0 else []:
+		if int(kill.get("side", -1)) == 0:
+			counted += 1
+	_check(lost == counted, "detail reports how many of our units died")
+
 	var again := game.predict({"detail": true})
 	_check(again.get("detail", []) == detail, "cached prediction replays the same detail")
 	var squads: Array = game.view().squads.duplicate(true)

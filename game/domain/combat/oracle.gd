@@ -61,7 +61,7 @@ static func predict_battle(state: Dictionary, rules: Dictionary, options: Dictio
 		result.title = _loss_title(outcome.remaining, outcome.initial)
 		var foe := "守军" if setup.mode == "camp" else "勇者"
 		result.summary = "%s剩余 %d 生命" % [foe, outcome.remaining]
-	result["_detail"] = _detail_of(outcome)
+	result["_detail"] = _detail_of(outcome, rules)
 	if _cache.size() >= CACHE_LIMIT:
 		_cache.clear()
 	_cache[cache_key] = result.duplicate(true)
@@ -93,9 +93,9 @@ static func _snapshot_key_for(state: Dictionary, rules: Dictionary, setup: Dicti
 	})
 
 
-## 简版战斗过程：每场战斗里谁先倒、谁打了谁。给 predict 的 detail 用。
+## 简版战斗日志：照着界面上那份战斗日志的样子，给 MCP 也补一份。
 ## 注意：战斗事件里的 actor / target 是「该方队伍里的下标」，不是单位 id。
-static func _detail_of(outcome: Dictionary) -> Array:
+static func _detail_of(outcome: Dictionary, rules: Dictionary) -> Array:
 	var out: Array = []
 	for encounter in outcome.get("encounters", []):
 		var roster: Array = [[], []]
@@ -105,42 +105,139 @@ static func _detail_of(outcome: Dictionary) -> Array:
 			roster[1].append(str(enemy.get("type", "")))
 		var kills: Array = []
 		var hits: Array = []
+		var log: Array = []
+		for event in encounter.get("opening_events", []):
+			log.append({"time": 0, "kind": "opening", "text": _opening_text(event, rules)})
+		var merged: Array = []
 		for event in encounter.get("events", []):
-			var by := _name_at(roster, int(event.get("side", 0)), int(event.get("actor", -1)))
-			var on := _name_at(roster, 1 - int(event.get("side", 0)), int(event.get("target", -1)))
+			merged.append({"t": int(event.get("time", 0)), "k": 0, "e": event})
+		for event in encounter.get("periodic_events", []):
+			merged.append({"t": int(event.get("time", 0)), "k": 1, "e": event})
+		merged.sort_custom(func(a, b): return int(a.t) < int(b.t) if int(a.t) != int(b.t) else int(a.k) < int(b.k))
+		for item in merged:
+			var event: Dictionary = item.e
+			if int(item.k) == 1:
+				log.append({"time": int(item.t), "kind": "periodic", "text": _periodic_text(event, rules)})
+				continue
+			var side := int(event.get("side", 0))
+			var by := _name_at(roster, side, int(event.get("actor", -1)), rules)
+			var on := _name_at(roster, 1 - side, int(event.get("target", -1)), rules)
+			var damage := int(event.get("damage", 0))
+			var left := int(event.get("hp", 0))
+			var tags: Array = []
+			if bool(event.get("ambush", false)):
+				tags.append("伏击")
+			if bool(event.get("crit", false)):
+				tags.append("暴击")
+			if bool(event.get("ethereal_blocked", false)):
+				tags.append("虚无免疫")
+			if int(event.get("armor_lost", 0)) > 0:
+				tags.append("破甲 -%d" % int(event.get("armor_lost", 0)))
+			if int(event.get("delay_ms", 0)) > 0:
+				tags.append("眩晕 +%.1f 秒" % (float(event.get("delay_ms", 0)) / 1000.0))
+			if bool(event.get("death_drum", false)):
+				tags.append("战鼓")
+			var text := "%.1f 秒 %s 打 %s，%d 伤害（剩 %d）" % [float(event.get("time", 0)) / 1000.0, by, on, damage, left]
+			if not tags.is_empty():
+				text += " · " + "、".join(tags)
 			if bool(event.get("killed", false)):
-				kills.append({
-					"time": int(event.get("time", 0)),
-					"side": 1 - int(event.get("side", 0)),
-					"type": on,
-				})
+				text += " → %s 阵亡" % on
+				kills.append({"time": int(event.get("time", 0)), "side": 1 - side, "type": on})
+			log.append({"time": int(event.get("time", 0)), "kind": "attack", "text": text})
 			if hits.size() < 40:
 				hits.append({
 					"time": int(event.get("time", 0)),
 					"by": by,
 					"on": on,
-					"damage": int(event.get("damage", 0)),
-					"left": int(event.get("hp", 0)),
+					"damage": damage,
+					"left": left,
 				})
+		var lost := 0
+		for kill in kills:
+			if int(kill.get("side", -1)) == 0:
+				lost += 1
 		out.append({
 			"index": int(encounter.get("index", 0)),
 			"duration": int(encounter.get("duration", 0)),
 			"damage": int(encounter.get("damage", 0)),
 			"remaining": int(encounter.get("remaining", 0)),
 			"won": bool(encounter.get("won", false)),
+			"lost": lost,
 			"kills": kills,
 			"hits": hits,
+			"log": log,
 		})
 	return out
 
 
-static func _name_at(roster: Array, side: int, index: int) -> String:
+static func _relic_name(relic_id: String, rules: Dictionary) -> String:
+	var relic: Dictionary = rules.get("relics", {}).get(relic_id, {})
+	return str(relic.get("name", relic_id))
+
+
+static func _opening_text(event: Dictionary, rules: Dictionary) -> String:
+	var rid := str(event.get("relic", ""))
+	var side := int(event.get("side", 0))
+	var who := "我方" if side == 0 else "敌方"
+	var head := "%s【%s】" % [who, _relic_name(rid, rules)]
+	var parts: Array = []
+	if event.has("delay_ms"):
+		parts.append("眩晕 %d 个目标 %.1f 秒" % [event.get("targets", []).size(), float(event.get("delay_ms", 0)) / 1000.0])
+	for key in ["armor_delta", "attack_delta"]:
+		if int(event.get(key, 0)) != 0:
+			var label := "护甲" if key == "armor_delta" else "攻击"
+			parts.append("%s %+d（%d 个目标）" % [label, int(event.get(key, 0)), event.get("targets", []).size()])
+	if event.has("hp_pct"):
+		parts.append("按 %d%% 复制 %s 上场" % [int(event.get("hp_pct", 0)), str(event.get("type", ""))])
+	if event.has("damage_pct") and event.has("actors"):
+		parts.append("%d 个后排立刻攻击（%d%% 伤害）" % [event.get("actors", []).size(), int(event.get("damage_pct", 0))])
+	if event.has("hits"):
+		var total := 0
+		var killed := 0
+		for hit in event.get("hits", []):
+			total += int(hit.get("damage", 0))
+			if bool(hit.get("killed", false)):
+				killed += 1
+		parts.append("命中 %d 个目标，共 %d 伤害%s" % [event.get("hits", []).size(), total, ("，%d 个阵亡" % killed) if killed > 0 else ""])
+	if event.has("target") and event.has("duration_ms"):
+		parts.append("放逐 1 个目标 %.1f 秒" % (float(event.get("duration_ms", 0)) / 1000.0))
+	if event.has("expire_at"):
+		parts.append("镜像 %s（%d 血 / %d 攻）持续 %.1f 秒" % [str(event.get("type", "")), int(event.get("hp", 0)), int(event.get("attack", 0)), float(event.get("expire_at", 0)) / 1000.0])
+	if parts.is_empty():
+		return head + "开场触发"
+	return head + "：" + "，".join(parts)
+
+
+static func _periodic_text(event: Dictionary, rules: Dictionary) -> String:
+	var rid := str(event.get("relic", ""))
+	var side := int(event.get("side", 0))
+	var who := "我方" if side == 0 else "敌方"
+	var name := _relic_name(rid, rules)
+	var what := str(event.get("event", ""))
+	if what == "expire":
+		return "%s【%s】镜像到期退场" % [who, name]
+	if what == "return":
+		return "%s【%s】放逐结束，归队" % [who, name]
+	if event.has("heals"):
+		var total := 0
+		for heal in event.get("heals", []):
+			total += int(heal.get("amount", 0))
+		return "%s【%s】回复 %d 生命" % [who, name, total]
+	if event.has("affected"):
+		return "%s【%s】削弱 %d 个目标" % [who, name, event.get("affected", []).size()]
+	return "%s【%s】触发" % [who, name]
+
+
+static func _name_at(roster: Array, side: int, index: int, rules: Dictionary = {}) -> String:
 	if side < 0 or side > 1 or index < 0:
 		return ""
 	var row: Array = roster[side]
 	if index >= row.size():
 		return ""
-	return str(row[index])
+	var type_id := str(row[index])
+	var table: Dictionary = rules.get("heroes", {}) if side == 1 else rules.get("monsters", {})
+	var definition: Dictionary = table.get(type_id, {})
+	return str(definition.get("name", type_id))
 
 
 static func _fought_monsters(outcome: Dictionary) -> Dictionary:
