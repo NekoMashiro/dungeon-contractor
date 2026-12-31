@@ -47,14 +47,8 @@ static func validate_mine_cells(state: Dictionary, cells: Array, except_id: int 
 
 	for cell in sorted:
 		var dep: String = str(cell_to_dep.get(cell, ""))
-		if not dep.is_empty():
-			if deposit_id.is_empty():
-				deposit_id = dep
-			elif deposit_id != dep:
-				return {
-					"ok": false, "reason": "单座金矿不能同时跨越两处矿床",
-					"deposit_id": "", "ore_cells": [], "extractable": 0,
-				}
+		if deposit_id.is_empty() and not dep.is_empty():
+			deposit_id = dep
 		var rem := int(ore.get(cell, 0))
 		if rem > 0:
 			covered_ore.append(cell)

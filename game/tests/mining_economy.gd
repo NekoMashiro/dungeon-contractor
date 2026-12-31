@@ -158,10 +158,12 @@ func _test_mine_placement_and_no_move() -> void:
 	var rebuild := Placement.preview_place(s, rules, bounds, valid_cmd, -1)
 	_check(rebuild.ok, "after canceling/demolishing, deposit can be mined again")
 
-	# 7. Single mine cannot span two different deposits.
-	var cross_check := Mining.validate_mine_cells(s, [s.deposits[0].cells[0], s.deposits[1].cells[0]])
-	_check(not cross_check.ok and cross_check.reason.contains("跨越两处矿床"),
-		"single mine spanning two deposits is rejected")
+	# 7. Single mine may cover ore from two deposits; overlap is still rejected by placement.
+	var cross_a: Vector2i = s.deposits[0].cells[0]
+	var cross_b: Vector2i = s.deposits[1].cells[0]
+	var cross_check := Mining.validate_mine_cells(s, [cross_a, cross_b])
+	_check(cross_check.ok and int(cross_check.extractable) == int(s.ore[cross_a]) + int(s.ore[cross_b]),
+		"single mine spanning two deposits is allowed and extracts covered ore from both")
 
 	# 8. Fully depleted deposit cannot have a new mine placed on it.
 	for c in s.deposits[0].cells:
